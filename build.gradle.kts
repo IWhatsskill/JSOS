@@ -1,11 +1,3 @@
-// Top-level build file
-plugins {
-    id("com.android.application") version "8.13.2" apply false
-    id("com.android.library") version "8.13.2" apply false
-    id("org.jetbrains.kotlin.android") version "2.1.0" apply false
-    id("org.jetbrains.kotlin.plugin.compose") version "2.1.0" apply false
-}
-
-tasks.register("clean", Delete::class) {
-    delete(rootProject.layout.buildDirectory)
-}
+// Root build. All plugin versions and shared configuration live in build-logic
+// (gradle/libs.versions.toml + build-logic/src/main/kotlin). Modules only apply
+// jsos.* convention plugins; nothing is configured here on purpose.

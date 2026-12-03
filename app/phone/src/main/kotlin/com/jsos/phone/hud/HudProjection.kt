@@ -1,0 +1,1444 @@
+package com.jsos.phone.hud
+
+import com.jsos.core.hud.document.Emphasis
+import com.jsos.core.hud.document.HudDocument
+import com.jsos.core.hud.document.HudDocumentJson
+import com.jsos.core.hud.document.HudDocumentLimits
+import com.jsos.core.hud.document.HudLayouts
+import com.jsos.core.hud.document.HudMenuStyles
+import com.jsos.core.hud.document.HudNode
+import com.jsos.core.hud.document.HudPatch
+import com.jsos.core.hud.document.HudPatchJson
+import com.jsos.core.hud.document.HudValidation
+import com.jsos.core.hud.document.HudNavigation
+import com.jsos.core.hud.document.HudWeather
+import com.jsos.core.hud.document.HudView
+import com.jsos.core.hud.document.ListPanel
+import com.jsos.core.hud.document.ListRow
+import com.jsos.core.hud.document.MenuBar
+import com.jsos.core.hud.document.MenuItem
+import com.jsos.core.hud.document.Message
+import com.jsos.core.hud.document.MessageKind
+import com.jsos.core.hud.document.Panel
+import com.jsos.core.hud.document.Pulse
+import com.jsos.core.hud.document.StagedInput
+import com.jsos.core.hud.document.TextBlock
+import com.jsos.core.hud.document.TopStrip
+import com.jsos.core.hud.document.ViewPosition
+import com.jsos.core.hud.document.validate
+import com.jsos.core.openclaw.AgentActivity
+import com.jsos.core.openclaw.ChatMessage
+import com.jsos.core.openclaw.ConnectionState
+import com.jsos.core.openclaw.OpenClawClient
+import com.jsos.phone.core.AttachmentOwner
+import com.jsos.core.openclaw.Role
+import com.jsos.core.openclaw.SessionInfo
+import com.jsos.core.openclaw.SessionNames
+import com.jsos.design.phone.components.MarkdownLite
+import com.jsos.core.hud.document.isVoicePinnableChat
+import com.jsos.core.hud.document.HudChatHeader
+import com.jsos.core.hud.document.HudCompanionPhase
+import com.jsos.extension.phone.ExtensionHudApp
+import com.jsos.extension.phone.ExtensionHudView
+import com.jsos.phone.ui.FeedSnapshot
+import com.jsos.phone.ui.LinkSnapshot
+import com.jsos.phone.ui.clockTime
+import com.jsos.phone.ui.feedSnapshots
+import com.jsos.phone.ui.linkSnapshots
+import com.jsos.phone.ui.sessionDisplayName
+import com.jsos.phone.ui.withoutHidden
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import com.jsos.phone.tts.HudQueuedReading
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.dropWhile
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+
+/** The visible conversation that owns a reply currently playing through TTS. */
+sealed interface HudReadingSource {
+    data class Chat(val sessionKey: String) : HudReadingSource
+    data class Extension(val id: String) : HudReadingSource
+}
+
+/**
+ * Core's projection of the conversation for the glasses, laid out as JSOS 2.x lays out its HUD:
+ * the top strip, the conversation, the input row with waiting photos, the menu row while the
+ * wearer is in it, and the lists (sessions, options, commands, ...) over everything. Whenever the
+ * feed, the gateway link, the glasses link or the focus changes (debounced, so streaming deltas do
+ * not flood the Bluetooth link), the state becomes one revisioned `HudDocument` and goes out while
+ * the glasses are linked. The HUD only renders it; [focus] is Core's, the router moves it.
+ */
+class HudProjection(
+    private val client: OpenClawClient,
+    private val peer: Flow<String?>,
+    /** True while a voice call runs; the surfaces keep their screen on for it. */
+    private val talking: Flow<Boolean> = flowOf(false),
+    /** The latest spoken line while a call runs, as "you" or the agent said it. */
+    private val spoken: Flow<Pair<String, String>?> = flowOf(null),
+    /** A short word from Core itself ("Live Talk failed: ..."); shown below the conversation. */
+    private val notice: Flow<String?> = flowOf(null),
+    /** Previews of the photos waiting to be sent (base64 JPEG, may be empty strings). */
+    private val staged: Flow<List<String>> = flowOf(emptyList()),
+    /** Text dictated from the glasses for the next message, and whether the phone is listening. */
+    private val dictation: Flow<HudDictation> = flowOf(HudDictation()),
+    /** Previews of photos sent with a message, by message id (2.x shows them on the message). */
+    private val photoNotes: Flow<Map<String, List<String>>> = flowOf(emptyMap()),
+    /** How the wearer wants it drawn; the watch keeps the default. */
+    private val display: Flow<HudDisplay> = flowOf(HudDisplay()),
+    /** Sessions hidden on the phone; the lists on the surface leave them out too. */
+    private val hidden: Flow<Set<String>> = flowOf(emptySet()),
+    /** What the menu shows; null for a surface without a menu (the watch). */
+    private val menu: Flow<HudMenuState>? = null,
+    /** Extensions' views, each a box on the menu (optional module builds); none in the public build. */
+    private val apps: Flow<List<ExtensionHudApp>> = flowOf(emptyList()),
+    /** The approval and question cards (2.x); they stand over everything on a surface with a menu. */
+    private val prompts: HudPrompts? = null,
+    private val menuIdleMs: Long = MENU_IDLE_MS,
+    private val send: (HudDocument) -> Boolean,
+    /** Sends a document as the change from the last one; null for a surface that only takes whole ones. */
+    private val sendPatch: ((HudPatch) -> Boolean)? = null,
+    private val scope: CoroutineScope,
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val debounceMs: Long = DEBOUNCE_MS,
+    private val maxMessages: Int = MAX_MESSAGES,
+    private val maxCharsOlder: Int = MAX_CHARS_OLDER,
+    private val maxCharsLatest: Int = MAX_CHARS_LATEST,
+    private val name: String = "hud",
+    private val log: (String) -> Unit = {},
+    /** Full lowercase model references hidden on the phone. */
+    private val hiddenModels: Flow<Set<String>> = flowOf(emptySet()),
+    private val displayedSessions: StateFlow<List<SessionInfo>> = client.sessions,
+    private val reading: Flow<HudReadingSource?> = flowOf(null),
+    private val queuedReading: Flow<HudQueuedReading?> = flowOf(null),
+    /** Phone-owned spoken words only. They never add glass-side SEND / CLEAR actions. */
+    private val phoneDictation: StateFlow<HudPhoneDictationLine?>? = null,
+    private val weather: Flow<HudWeather?> = flowOf(null),
+    private val weatherEnabled: Flow<Boolean> = flowOf(false),
+    private val navigation: Flow<HudNavigation?> = flowOf(null),
+    private val onPhotoViewChanged: (String?) -> Unit = {},
+    private val failedInputs: Flow<Map<AttachmentOwner, StagedInput>> = flowOf(emptyMap()),
+    private val microphoneTurns: Flow<MeterTurn?> = flowOf(null),
+    private val companionLive: Flow<HudLiveVoice?> = flowOf(null),
+    private val liveInputLevel: (() -> Float)? = null,
+    private val playout: Flow<HudPlayoutTurns> = flowOf(HudPlayoutTurns()),
+    private val outputLevel: ((AttachmentOwner, HudReadingSource?, Long) -> Float)? = null,
+) {
+    private data class FeedEdge(val activity: AgentActivity, val listening: Boolean)
+
+    private var microphoneTurn: MeterTurn? = null
+    private var liveVoice: HudLiveVoice? = null
+    private val liveInputMeter = HudVoiceMeter(scope)
+    private val outputMeter = HudVoiceMeter(scope)
+    private var playing = HudPlayoutTurns()
+
+    internal fun liveAudioSample(turn: Long, now: Long) =
+        liveInputMeter.sample(turn, now) ?: outputMeter.sample(turn, now)
+    private var revision = 0L
+    private var lastRoot: Panel? = null
+    private var lastView: HudView? = null
+    private var view = HudDisplay()
+    private var currentWeather: HudWeather? = null
+    private var showWeather = false
+    private var currentNavigation: HudNavigation? = null
+
+    /** How many entries the wearer scrolled back; 0 means the newest are on screen. */
+    private var offset = 0
+    private data class PickerVisibility(
+        val sessionKeys: Set<String> = emptySet(),
+        val modelRefs: Set<String> = emptySet(),
+        val hiddenSessions: List<SessionInfo> = emptyList(),
+    )
+
+    private var latest: Pair<LinkSnapshot, FeedSnapshot>? = null
+    private var pickerVisibility = PickerVisibility()
+    private var lastPeer: String? = null
+    private var liveCall = false
+    private var readingSource: HudReadingSource? = null
+    private var queuedReply: HudQueuedReading? = null
+    private var spokenLine: Pair<String, String>? = null
+    private var noticeLine: String? = null
+    private var previews: List<String> = emptyList()
+    private var menuState: HudMenuState? = null
+    private var menuIdle: Job? = null
+
+    /** Where the wearer's gestures go right now; see [HudFocus]. */
+    var focus: HudFocus = HudFocus.Content
+        private set
+
+    private var typed = HudDictation()
+    private var photosOnMessages: Map<String, List<String>> = emptyMap()
+
+    /** 2.x: the input row stands while photos or dictated text wait, or the phone listens. */
+    private var failedByOwner: Map<AttachmentOwner, StagedInput> = emptyMap()
+    private val hasLiveInput: Boolean get() = previews.isNotEmpty() || typed.text.isNotBlank() || typed.listening
+    private val failedInput: StagedInput? get() {
+        if (openApp != null || hasLiveInput || failedByOwner.isEmpty()) return null
+        val link = latest?.first ?: return null
+        val gateway = link.gatewayFingerprint ?: return null
+        val session = link.sessionKey ?: OpenClawClient.MAIN_SESSION
+        if (client.currentGatewayFingerprint != gateway || (client.currentSessionKey.value ?: OpenClawClient.MAIN_SESSION) != session) return null
+        return failedByOwner[AttachmentOwner(gateway, session)]
+    }
+
+    private val hasInputRow: Boolean get() = hasLiveInput || failedInput != null
+    val stagedInput: StagedInput get() = failedInput ?: StagedInput(
+        previews.size, typed.text, listening = typed.listening,
+        thumbnails = previews.takeIf { photos -> photos.all { it.isNotEmpty() } }.orEmpty(),
+    )
+
+    /** ASK selects the finalized draft now, even if its flow is still delivering the last partial. */
+    fun focusSend(draft: HudDictation = typed) {
+        typed = draft
+        val row = stagedInput
+        if (hasMenu && row.canSend) focusOn(HudFocus.Input(row.entryIndex))
+    }
+
+    @OptIn(FlowPreview::class)
+    fun start() {
+        scope.launch {
+            var previousEdge: FeedEdge? = null
+            val links =
+                combine(client.linkSnapshots(displayedSessions), hidden, hiddenModels) { link, sessionKeys, modelRefs ->
+                    val visibility =
+                        if (hasMenu) {
+                            PickerVisibility(
+                                sessionKeys,
+                                modelRefs,
+                                link.sessions.filter {
+                                    it.key in sessionKeys &&
+                                        (it.key == link.sessionKey || SessionNames.shouldShowInPicker(it))
+                                },
+                            )
+                        } else {
+                            PickerVisibility()
+                        }
+                    link.withoutHidden(sessionKeys) to visibility
+                }
+            combine(
+                combine(links, client.feedSnapshots(), peer, ::Triple),
+                combine(talking, spoken, dictation, ::Triple),
+                combine(combine(notice, photoNotes, ::Pair), staged, display, phoneDictation ?: flowOf(null)) { notices, photos, drawn, _ ->
+                    Triple(notices, photos, drawn)
+                },
+                menu ?: flowOf(null),
+            ) { (linkAndVisibility, feed, peerSession), (live, line, dictated), (noteAndPhotos, photos, drawn), state ->
+                val (note, sentPhotos) = noteAndPhotos
+                photosOnMessages = sentPhotos
+                // Before the debounce, so a short run still ends in DONE.
+                noteActivity(feed.activity)
+                if (hasMenu && drawn.menuStyle != view.menuStyle) {
+                    menuIdle?.cancel()
+                    if (HudMenuStyles.hasCarousel(drawn.menuStyle)) {
+                        detachApp()
+                        lastLauncher = HudFocus.Apps()
+                        focus = HudFocus.Home
+                    } else if (focus == HudFocus.Home || focus is HudFocus.Apps) {
+                        focus = HudFocus.Content
+                    }
+                }
+                view = drawn
+                typed = dictated
+                liveCall = live
+                spokenLine = line.takeIf { live }
+                noticeLine = note?.takeIf { it.isNotBlank() }
+                previews = photos
+                menuState = state
+                settleFocus()
+                Triple(linkAndVisibility, feed, peerSession)
+            }.debounce { (linkAndVisibility, feed, peerSession) ->
+                val link = linkAndVisibility.first
+                val displayed = latest?.first
+                // Coalesce initial/changed ownership snapshots so the session picker is hydrated.
+                // Only a voice/activity transition in the already displayed chat may skip this wait.
+                val sameChat = peerSession != null && peerSession == lastPeer && displayed != null &&
+                    displayed.gatewayFingerprint == link.gatewayFingerprint && displayed.sessionKey == link.sessionKey &&
+                    displayed.connection == link.connection
+                val edge = FeedEdge(feed.activity, typed.listening)
+                val wait = if (sameChat && previousEdge != null && previousEdge != edge) 0L else debounceMs
+                previousEdge = edge
+                wait
+            }
+                .collect { (linkAndVisibility, feed, peerSession) ->
+                    val (link, visibility) = linkAndVisibility
+                    latest = link to feed
+                    pickerVisibility = visibility
+                    if (link.sessionKey != backlogSession) {
+                        backlogSession = link.sessionKey
+                        backlog = 0
+                        historyStart = false
+                    }
+                    if (peerSession == null) {
+                        liveInputMeter.bind(null)
+                        outputMeter.bind(null)
+                        lastRoot = null
+                        lastView = null
+                        lastPeer = null
+                        return@collect
+                    }
+                    // A surface that restarted has an empty screen and does not know it: send again.
+                    if (peerSession != lastPeer) {
+                        liveInputMeter.bind(null)
+                        outputMeter.bind(null)
+                        lastPeer = peerSession
+                        lastRoot = null
+                        lastView = null
+                        // A restarted surface counts its inputs from one again and has no document.
+                        input = 0
+                        lastInput = 0
+                        lastDocument = null
+                    }
+                    publish(link, feed)
+                }
+        }
+        if (hasMenu) scope.launch {
+            client.agentCatalog.collect {
+                // Only a delivered gateway chat card can gain a new agent label.
+                val shown = lastDocument?.view
+                if (openApp == null && lastPeer != null && shown?.companion != null &&
+                    HudLayouts.isRokidConversation(shown.layout)) republish()
+            }
+        }
+        if (hasMenu) scope.launch {
+            companionLive.collect { voice ->
+                if (voice != liveVoice) {
+                    liveVoice = voice
+                    if (lastPeer != null) republish()
+                }
+            }
+        }
+        if (hasMenu) scope.launch {
+            microphoneTurns.collect { turn ->
+                if (turn != microphoneTurn) {
+                    microphoneTurn = turn
+                    if (lastPeer != null) republish()
+                }
+            }
+        }
+        if (hasMenu) scope.launch {
+            failedInputs.collect { drafts ->
+                if (drafts != failedByOwner) {
+                    failedByOwner = drafts
+                    settleFocus()
+                    if (lastPeer != null) republish()
+                }
+            }
+        }
+        if (hasMenu) scope.launch {
+            combine(weather, navigation, weatherEnabled, ::Triple).collect { (forecast, guidance, enabled) ->
+                showWeather = enabled
+                currentWeather = forecast.takeIf { enabled }
+                currentNavigation = guidance
+                if (lastPeer != null) republish()
+            }
+        }
+        // Playout edges must not wait behind the debounce for streamed chat text.
+        if (hasMenu) scope.launch {
+            combine(reading, queuedReading, playout, ::Triple).collect { (source, queued, turns) ->
+                if (readingSource != source || queuedReply != queued || playing != turns) {
+                    playing = turns
+                    readingSource = source
+                    queuedReply = queued
+                    if (lastPeer != null) republish()
+                }
+            }
+        }
+        scope.launch {
+            apps.collect { registered ->
+                if (hudApps != registered) {
+                    hudApps = registered
+                    if (rokidMenu && (focus == HudFocus.Home || focus is HudFocus.Apps) && lastPeer != null) republish()
+                }
+            }
+        }
+        if (hasMenu) prompts?.let { cards -> scope.launch { cards.changes.collect { republish() } } }
+    }
+
+    // ---- an installed extension's HUD view ----
+
+    private var hudApps: List<ExtensionHudApp> = emptyList()
+    private var appWatch: Job? = null
+    private var deliveredAppView: ExtensionHudView? = null
+    private var deliveredChatOwner: AttachmentOwner? = null
+
+    /** The extension view open on the glasses, or null for the conversation. */
+    var openApp: ExtensionHudApp? = null
+        private set
+
+    /** The list of the open view on screen, by the box that opened it. */
+    private var appList: String? = null
+    private val currentAppList get() = openApp?.view?.value?.lists?.get(appList)
+
+    /** Null leaves an unknown name to the native launcher. Matching never invokes a menu action. */
+    fun openNamedView(name: String): Boolean? {
+        data class Target(val names: List<String>, val unique: Boolean = true, val open: () -> Unit)
+        val choices = buildList {
+            add(Target(listOf("Chat"), open = ::showChat))
+            add(Target(listOf("Home", "Startseite")) { if (rokidMenu) showHome() else toContent() })
+            add(Target(listOf("Apps", "Karussell", "Menü", "Menue")) { if (rokidMenu) showApps() else openMenu() })
+            fun list(which: HudList, vararg labels: String) {
+                add(Target(labels.toList()) { openList(which) })
+            }
+            list(HudList.OPTIONS, "Einstellungen", "Optionen")
+            list(HudList.SESSIONS, "Sitzungen", "Sessions")
+            list(HudList.COMMANDS, "Befehle")
+            list(HudList.MODELS, "Modelle")
+            list(HudList.DISPLAY, "Anzeige", "Display")
+            list(HudList.RING, "Ring Tools", "Ring Werkzeuge")
+            list(HudList.AR, "AR Tools", "AR Werkzeuge")
+            if (menuState?.measurementsAvailable == true) list(HudList.MEASUREMENTS, "Messwerte")
+            val registrations = hudApps.groupingBy { it.id }.eachCount()
+            hudApps.forEach { app -> add(Target(app.voiceNames(), registrations[app.id] == 1) { openApp(app.id) }) }
+        }
+        val matches = matchingVoiceTargets(name, choices, compact = true) { it.names }
+        val choice = matches.singleOrNull() ?: return if (matches.isEmpty()) null else false
+        if (!choice.unique) return false
+        choice.open()
+        return true
+    }
+
+    internal fun selectVoiceSlot(appName: String, slotName: String): Pair<Boolean, String> {
+        val matches = matchingVoiceTargets(appName, hudApps, compact = true, names = ExtensionHudApp::voiceNames)
+        val app = matches.singleOrNull() ?: return false to if (matches.isEmpty()) "Diese JSOS-App ist nicht verfügbar."
+            else "Dieser App-Name ist nicht eindeutig."
+        if (hudApps.count { it.id == app.id } != 1) return false to "Dieser App-Name ist nicht eindeutig."
+        val result = app.selectVoiceSlot(slotName) ?: return false to "Diese App bietet keine Slotwahl an."
+        if (result.first) openApp(app.id)
+        return result
+    }
+
+    internal fun openVoiceSession(name: String, hidden: Set<String>, displayedName: (SessionInfo) -> String): Pair<Boolean, String> {
+        if (client.connectionState.value !is ConnectionState.Connected) return false to "Gateway nicht verbunden."
+        val stamp = client.selectionStamp
+        val gateway = client.currentGatewayFingerprint ?: return false to "Gateway nicht verbunden."
+        val matches = matchingVoiceSessions(name, client.sessions.value, client.currentSessionKey.value, hidden, displayedName)
+        val target = matches.singleOrNull() ?: return false to if (matches.isEmpty()) "Keine sichtbare Sitzung mit diesem Namen."
+            else "Dieser Sitzungsname ist nicht eindeutig."
+        if (client.selectionStamp != stamp) return false to "Die Sitzung hat inzwischen gewechselt."
+        if (client.currentSessionKey.value != target.key)
+            client.switchSession(target.key, expectedSelection = stamp)
+        if (client.currentGatewayFingerprint != gateway || client.currentSessionKey.value != target.key ||
+            client.connectionState.value !is ConnectionState.Connected) return false to "Die Sitzung hat inzwischen gewechselt."
+        showChat()
+        return true to "Sitzung geöffnet: ${displayedName(target)}"
+    }
+
+    internal fun showingPrompt(): Boolean = prompts?.currentPage() != null
+
+    internal fun visiblePinWindow(peer: String): Long? {
+        val doc = lastDocument ?: return null
+        val active = AttachmentOwner(client.currentGatewayFingerprint.orEmpty(),
+            client.currentSessionKey.value ?: OpenClawClient.MAIN_SESSION, openApp?.id)
+        val chatFocus = focus == HudFocus.Content || focus is HudFocus.Input
+        return doc.view.windowId.takeIf {
+            it > 0 && lastPeer == peer && chatFocus && !showingPrompt() && stagedInput.photos == 0 &&
+                deliveredChatOwner == active && it == windowId && doc.isVoicePinnableChat()
+        }
+    }
+
+    /** Opens the view [id] in place of the conversation. */
+    @OptIn(FlowPreview::class)
+    fun openApp(id: String) {
+        val app = hudApps.firstOrNull { it.id == id } ?: return
+        openApp = app
+        onPhotoViewChanged(app.id)
+        if (rokidMenu) lastLauncher = HudFocus.Apps(HudAction.APP, id)
+        appWatch?.cancel()
+        deliveredAppView = null
+        focusOn(HudFocus.Content)
+        val firstSent = deliveredAppView
+        appWatch =
+            scope.launch {
+                var old: HudCompanionPhase? = null
+                // The initial document already carried this exact immutable snapshot. The first
+                // different replay (including an update during send) must still publish at once.
+                app.view.dropWhile { it === firstSent }.debounce { next ->
+                    val phase = next.displayedVoicePhase()
+                    val wait = if (phase == old) debounceMs else 0L
+                    old = phase
+                    wait
+                }.collect { if (openApp === app) republish() }
+            }
+        log("$name view ${app.id} open")
+    }
+
+    /** Back to the conversation (the view's JSOS box), onto the view's box in the menu. */
+    fun closeApp() {
+        val app = openApp ?: return
+        detachApp()
+        log("$name view ${app.id} closed")
+        if (rokidMenu) showApps() else openMenu(boxes().indexOfFirst { it.action == HudAction.APP && it.value == app.id }.coerceAtLeast(0))
+    }
+
+    private fun detachApp() {
+        appWatch?.cancel()
+        appWatch = null
+        openApp = null
+        onPhotoViewChanged(null)
+        appList = null
+    }
+
+    /** Opens the open view's list for its box [action]; false when the view has none for it. */
+    fun openAppList(action: String): Boolean {
+        val list = openApp?.view?.value?.lists?.get(action) ?: return false
+        appList = action
+        focusOn(HudFocus.List(HudList.APP, list.rows.indexOfFirst { it.mark == "*" }.coerceAtLeast(0)))
+        return true
+    }
+
+    // ---- the conversation ----
+
+    /**
+     * One entry back in time; false when the oldest entry is already on screen. The glasses scroll
+     * their conversation themselves and only ask when they are at its top: then they get more of
+     * it, loaded from the gateway when the phone has no more.
+     */
+    fun older(): Boolean =
+        when {
+            openApp != null -> false
+            hasMenu -> moreConversation()
+            else -> moveTo(offset + 1)
+        }
+
+    /** Entries the glasses asked for beyond [CONVERSATION_ENTRIES]; back to none with a new session. */
+    private var backlog = 0
+    private var backlogSession: String? = null
+
+    private fun moreConversation(): Boolean {
+        val (link, feed) = latest ?: return false
+        val all = shown(feed)
+        backlog += BACKLOG_STEP
+        if (conversation(all).size + BACKLOG_STEP > all.size && !loading && !historyStart) {
+            // 2.x LOAD while the gateway sends older history; its end is marked at the top.
+            loading = true
+            scope.launch {
+                val more = runCatching { client.loadMoreHistory() }.getOrNull()
+                loading = false
+                if (more != null && !more.hasMore) historyStart = true
+                republish()
+            }
+        }
+        publish(link, feed)
+        return true
+    }
+
+    /** True while older history loads for the glasses (2.x LOAD). */
+    private var loading = false
+
+    /** The gateway has no older history for this session: the conversation's start is marked (2.x). */
+    private var historyStart = false
+
+    /** 2.x DONE: a reply just finished; the strip says so for a moment. */
+    private var done = false
+    private var lastActivity: AgentActivity? = null
+    private var doneTimer: Job? = null
+
+    private fun noteActivity(activity: AgentActivity) {
+        val finished = lastActivity != null && lastActivity != AgentActivity.Ready && activity == AgentActivity.Ready
+        lastActivity = activity
+        if (!hasMenu) return
+        if (finished) {
+            done = true
+            doneTimer?.cancel()
+            doneTimer =
+                scope.launch {
+                    delay(DONE_MS)
+                    done = false
+                    republish()
+                }
+        } else if (activity != AgentActivity.Ready) {
+            done = false
+        }
+    }
+
+    /** Keep the newest entry even if it alone exceeds the budget. Count before trimming Markdown. */
+    private fun <T> recentEntries(items: List<T>, count: Int, budget: Int, length: (T) -> Int): List<T> {
+        var used = 0
+        return items.takeLast(count).asReversed().takeWhile { entry ->
+            val first = used == 0
+            used += length(entry).coerceAtMost(HudDocumentLimits.MAX_TEXT_CHARS)
+            first || used <= budget
+        }.asReversed()
+    }
+
+    private fun conversation(feed: List<ChatMessage>): List<ChatMessage> =
+        recentEntries(feed, CONVERSATION_ENTRIES + backlog, CONVERSATION_CHARS + backlog * BACKLOG_CHARS_PER_ENTRY) {
+            it.content.length
+        }
+
+    /** One entry forward; false at the newest entry already. */
+    fun newer(): Boolean = moveTo(offset - 1)
+
+    fun newest(): Boolean = moveTo(0)
+
+    private fun moveTo(target: Int): Boolean {
+        val (link, feed) = latest ?: return false
+        val hidden = (shown(feed).size - entries()).coerceAtLeast(0)
+        val next = target.coerceIn(0, hidden)
+        if (next == offset) return false
+        offset = next
+        publish(link, feed)
+        return true
+    }
+
+    // ---- focus (2.x focus areas) ----
+
+    val hasMenu: Boolean get() = menu != null
+    val rokidMenu: Boolean get() = hasMenu && HudMenuStyles.hasCarousel(view.menuStyle)
+
+    private var lastLauncher = HudFocus.Apps()
+
+    fun showHome() {
+        detachApp()
+        focusOn(HudFocus.Home)
+    }
+
+    fun showApps() {
+        val cursor = if (focus == HudFocus.Home) HudFocus.Apps(HudAction.CHAT) else lastLauncher
+        detachApp()
+        focusOn(cursor)
+    }
+
+    fun showChat() {
+        detachApp()
+        lastLauncher = HudFocus.Apps()
+        offset = 0
+        focusOn(HudFocus.Content)
+    }
+
+    fun launcherAction(): HudMenuEntry? =
+        (focus as? HudFocus.Apps)?.let { cursor ->
+            val entries = launcherEntries()
+            entries[launcherIndex(entries, cursor)]
+        }
+
+    private fun launcherIndex(entries: List<HudMenuEntry>, cursor: HudFocus.Apps): Int =
+        entries.indexOfFirst { it.action == cursor.action && it.value == cursor.app }.coerceAtLeast(0)
+
+    private fun launcherEntries() = HudMenus.launcherEntries(menuState ?: HudMenuState(), hudApps)
+
+    /**
+     * Down from the conversation, as 2.x pushes through: into the input row when photos wait
+     * (on SEND), otherwise onto the first menu box. False on a surface without a menu.
+     */
+    fun enterBelowContent(): Boolean {
+        if (!hasMenu) return false
+        val index = stagedInput.entryIndex
+        when {
+            index >= 0 -> focusOn(HudFocus.Input(index))
+            rokidMenu && openApp == null -> showApps()
+            else -> openMenu()
+        }
+        return true
+    }
+
+    /** Up from the menu, as 2.x leaves it: into the input row when photos wait, else the conversation. */
+    fun leaveMenuUpwards() {
+        val index = stagedInput.entryIndex
+        if (index >= 0) focusOn(HudFocus.Input(index)) else toContent()
+    }
+
+    /** 2.x: a double tap in the menu asks whether to close JSOS on the glasses. */
+    fun confirmExit() {
+        val menuIndex = (focus as? HudFocus.Menu)?.index ?: 0
+        focusOn(HudFocus.Exit(menuIndex))
+    }
+
+    fun openMenu(index: Int = 0) {
+        if (rokidMenu && openApp == null) showApps()
+        else focusOn(HudFocus.Menu(index.coerceIn(0, boxes().lastIndex)))
+    }
+
+    /** The menu's pages right now: the conversation's (with the extensions' boxes) or the open view's. */
+    private fun pages(): List<List<HudMenuEntry>> {
+        val state = menuState ?: HudMenuState()
+        val app = openApp ?: return HudMenus.pages(state, hudApps.map { HudMenuEntry(HudAction.APP, it.label, it.icon, it.id) })
+        return HudMenus.extensionPages(state, app.view.value.menu)
+    }
+
+    private fun boxes(): List<HudMenuEntry> = pages().flatten()
+
+    fun toContent() {
+        menuIdle?.cancel()
+        menuIdle = null
+        if (focus == HudFocus.Content) return
+        focus = HudFocus.Content
+        republish()
+    }
+
+    /** Opens [list] on its current row (the open session, the model in use), remembering where from. */
+    fun openList(
+        list: HudList,
+        parent: HudList? = null,
+    ) {
+        val rows = rows(list)
+        val parentOrigin = (focus as? HudFocus.List)?.takeIf { it.list == parent }?.parent
+        val opened = HudFocus.List(list, rows.indexOfFirst { it.mark == "*" }.coerceAtLeast(0), parent, parentOrigin)
+        focusOn(opened)
+        if (list == HudList.MODELS || list == HudList.THINK || list == HudList.FAST) {
+            scope.launch {
+                if (focus === opened && client.connectionState.value is ConnectionState.Connected) {
+                    runCatching { client.refreshModels() }
+                }
+            }
+        }
+    }
+
+    /** Back from a list: to the list it came from, or to the menu box that opened it. */
+    fun backFromList() {
+        val current = focus as? HudFocus.List ?: return
+        val parent = current.parent
+        if (parent != null) {
+            val index = rows(parent).indexOfFirst { opens(it) == current.list }.coerceAtLeast(0)
+            focusOn(HudFocus.List(parent, index, current.parentOrigin))
+            return
+        }
+        if (current.list == HudList.APP) {
+            val from = appList
+            appList = null
+            openMenu(boxes().indexOfFirst { it.action == HudAction.APP_ACTION && it.value == from }.coerceAtLeast(0))
+            return
+        }
+        val box =
+            when (current.list) {
+                HudList.MEASUREMENTS -> HudAction.MEASUREMENTS
+                HudList.SESSIONS -> HudAction.SESSIONS
+                HudList.AR -> HudAction.AR_TOOLS
+                HudList.COMMANDS -> HudAction.COMMANDS
+                else -> HudAction.MORE
+            }
+        openMenu(boxes().indexOfFirst { it.action == box }.coerceAtLeast(0))
+    }
+
+    /** One step on ([step] +1) or back (-1) in the row, menu or list; false at its end. */
+    fun move(step: Int): Boolean {
+        val next =
+            when (val current = focus) {
+                HudFocus.Home, HudFocus.Content, is HudFocus.Exit -> return false
+                is HudFocus.Apps -> {
+                    val entries = launcherEntries()
+                    val at = launcherIndex(entries, current)
+                    val selected = entries[(at + step).mod(entries.size)]
+                    HudFocus.Apps(selected.action, selected.value)
+                }
+                is HudFocus.Input -> HudFocus.Input((current.index + step).coerceIn(0, stagedInput.lastIndex))
+                is HudFocus.Menu -> HudFocus.Menu((current.index + step).coerceIn(0, boxes().lastIndex))
+                is HudFocus.List -> {
+                    val last = (rows(current.list).size - 1).coerceAtLeast(0)
+                    current.copy(index = (current.index + step).coerceIn(0, last))
+                }
+            }
+        if (next == focus) {
+            armIdle()
+            return false
+        }
+        focusOn(next)
+        return true
+    }
+
+    /** The selected menu box, or null outside the menu. */
+    fun menuAction(): HudMenuEntry? = (focus as? HudFocus.Menu)?.let { boxes().getOrNull(it.index) }
+
+    /** The selected list row, or null outside a list. */
+    fun selectedRow(): HudRow? = (focus as? HudFocus.List)?.let { rows(it.list).getOrNull(it.index) }
+
+    /** The list a row opens, if it opens one: the OPTIONS rows lead into their sub-lists. */
+    fun opens(row: HudRow): HudList? =
+        when (row.action) {
+            HudAction.AR_TOOLS -> HudList.AR
+            HudAction.DISPLAY -> HudList.DISPLAY
+            HudAction.RING_TOOLS -> HudList.RING
+            HudAction.TALK_VISUAL -> HudList.TALK_VISUAL
+            HudAction.APP_NOTICES -> HudList.APP_NOTICES
+            HudAction.REVEAL_SESSIONS -> HudList.HIDDEN_SESSIONS
+            HudAction.REVEAL_MODELS -> HudList.HIDDEN_MODELS
+            HudAction.COMMAND ->
+                when (row.value) {
+                    "/model" -> HudList.MODELS
+                    "/think" -> HudList.THINK
+                    "/fast" -> HudList.FAST
+                    else -> null
+                }
+            else -> null
+        }
+
+    /** The rows of [list] right now. */
+    fun rows(list: HudList): List<HudRow> =
+        when (list) {
+            HudList.SESSIONS -> sessionRows()
+            HudList.MODELS -> modelRows()
+            HudList.HIDDEN_SESSIONS -> hiddenSessionRows()
+            HudList.HIDDEN_MODELS -> modelRows(showHidden = true)
+            HudList.APP ->
+                currentAppList?.rows.orEmpty().map { row ->
+                    HudRow(
+                        HudAction.APP_ROW,
+                        row.label,
+                        row.detail,
+                        row.mark,
+                        row.value,
+                        app = row.action,
+                        stays = row.stays,
+                    )
+                }
+            else -> HudMenus.rows(list, menuState ?: HudMenuState(), latest?.second?.models)
+        }
+
+    private fun sessionRows(): List<HudRow> {
+        val (link, _) = latest ?: return emptyList()
+        // 2.x's "+ NEW" on top of the list.
+        return listOf(HudRow(HudAction.NEW_SESSION, NEW_SESSION_LABEL, "New session")) +
+            pickerSessions(link).map { info ->
+                HudRow(
+                    action = HudAction.SESSION,
+                    label = info.name,
+                    detail = info.updatedAt?.let { HudMenus.relativeTime(it, clock()) }.orEmpty(),
+                    mark =
+                        when {
+                            info.key == link.sessionKey -> "*"
+                            (link.unread[info.key] ?: 0) > 0 -> "!"
+                            else -> ""
+                        },
+                    value = info.key,
+                )
+            } + showHidden(HudAction.REVEAL_SESSIONS, pickerVisibility.hiddenSessions.size)
+    }
+
+    private fun hiddenSessionRows(): List<HudRow> =
+        pickerVisibility.hiddenSessions.map { session ->
+            HudRow(HudAction.RESTORE_SESSION, session.name, "Show session", value = session.key)
+        }
+
+    private fun modelRows(showHidden: Boolean = false): List<HudRow> {
+        val (_, feed) = latest ?: return emptyList()
+        val (concealed, visible) =
+            feed.models.options
+                .sortedBy { it.provider }
+                .partition { it.ref.lowercase() in pickerVisibility.modelRefs }
+        if (showHidden) {
+            return concealed.map { option ->
+                HudRow(
+                    HudAction.RESTORE_MODEL,
+                    option.label,
+                    option.provider.ifBlank { "Show model" },
+                    value = option.ref.lowercase(),
+                )
+            }
+        }
+        return visible.map { option ->
+            HudRow(
+                action = HudAction.MODEL,
+                label = option.label,
+                detail = option.provider.ifBlank { option.description },
+                mark = if (option.ref == feed.models.currentRef) "*" else "",
+                value = option.command,
+            )
+        } + showHidden(HudAction.REVEAL_MODELS, concealed.size)
+    }
+
+    private fun showHidden(action: HudAction, count: Int): List<HudRow> =
+        if (count == 0) emptyList() else listOf(HudRow(action, "SHOW HIDDEN ($count)"))
+
+    /** Keeps the focus valid when pending photos or the connected surface change. */
+    private fun settleFocus() {
+        val current = focus
+        if (current is HudFocus.Input) {
+            val last = stagedInput.lastIndex
+            focus = if (last < 0) HudFocus.Content else HudFocus.Input(current.index.coerceIn(0, last))
+        } else if (current is HudFocus.List &&
+            ((current.list == HudList.TALK_VISUAL && menuState?.talkVisualLabel == null) ||
+                (current.list == HudList.APP_NOTICES && menuState?.appNoticesEnabled == null) ||
+                (current.list == HudList.MEASUREMENTS && menuState?.measurementsAvailable != true) ||
+                (current.list == HudList.OPTIONS && current.index >= rows(HudList.OPTIONS).size))
+        ) {
+            focus = HudFocus.Menu(boxes().indexOfFirst { it.action == HudAction.MORE }.coerceAtLeast(0))
+        }
+    }
+
+    private fun focusOn(next: HudFocus) {
+        focus = next
+        if (next is HudFocus.Apps) lastLauncher = next
+        armIdle()
+        republish()
+    }
+
+    /** A menu or list left open by accident must not keep the gestures: it closes after a quiet while. */
+    private fun armIdle() {
+        menuIdle?.cancel()
+        if (focus == HudFocus.Home || focus is HudFocus.Apps) {
+            menuIdle = null
+            return
+        }
+        menuIdle =
+            scope.launch {
+                delay(menuIdleMs)
+                menuIdle = null
+                if (focus != HudFocus.Content) {
+                    log("$name menu closed after $menuIdleMs ms without input")
+                    focus = HudFocus.Content
+                    republish()
+                }
+            }
+    }
+
+    private fun republish() {
+        val (link, feed) = latest ?: return
+        publish(link, feed)
+    }
+
+    /** The session picker offers user chats and the open session, excluding hidden keys. */
+    private fun pickerSessions(link: LinkSnapshot): List<SessionInfo> {
+        val hidden = pickerVisibility.sessionKeys
+        val listed = link.sessions.filter { SessionNames.shouldShowInPicker(it) && it.key !in hidden }
+        val open = link.sessionKey?.takeIf { key -> key !in hidden && listed.none { it.key == key } } ?: return listed
+        return listOf(link.sessions.firstOrNull { it.key == open } ?: SessionInfo(open)) + listed
+    }
+
+    /** The feed as the wearer wants it: without their own messages when they turned them off. */
+    private fun shown(feed: FeedSnapshot) =
+        if (view.showOwn) feed.messages else feed.messages.filterNot { it.role == Role.User }
+
+    /** Entries that fit the chosen part of the display: all below the band, one less mid, one below. */
+    private fun entries(): Int =
+        when (view.position) {
+            ViewPosition.FULL -> maxMessages
+            ViewPosition.MID -> (maxMessages - 1).coerceAtLeast(1)
+            ViewPosition.BOTTOM -> 1
+        }
+
+    private fun chars(base: Int): Int = (base * view.textFactor).toInt()
+
+    /**
+     * The wearer's last input by the glasses' count, echoed in every document so the glasses drop
+     * the guesses Core has answered ([com.jsos.core.hud.document.HudPrediction]); 0 from surfaces
+     * that do not count.
+     */
+    private var input = 0L
+    private var lastInput = 0L
+
+    /** An input arrived; the documents it leads to carry its number. */
+    fun received(n: Long) {
+        if (n > 0) input = n
+    }
+
+    /** An input was handled; when it changed nothing on screen, a document still says so. */
+    fun answered() {
+        if (input != lastInput) republish()
+    }
+
+    /** The document the surface has, for the next patch; null when it needs a whole one. */
+    private var lastDocument: HudDocument? = null
+
+    /** The surface missed a patch's base: the next document goes whole. */
+    fun resync() {
+        lastDocument = null
+        lastRoot = null
+        republish()
+    }
+
+    /** As a patch when that is shorter, else whole. */
+    private fun deliver(document: HudDocument): Boolean {
+        val patcher = sendPatch
+        val previous = lastDocument
+        if (patcher != null && previous != null) {
+            val patch = HudPatch.between(previous, document)
+            if (patch != null && HudPatchJson.encode(patch).length < HudDocumentJson.encode(document).length) {
+                return patcher(patch)
+            }
+        }
+        return send(document)
+    }
+
+    private data class WindowOrigin(val type: String, val owner: String? = null, val page: String? = null, val subject: HudPrompts.Subject? = null)
+
+    private var deliveredPrompt: HudPrompts.Page? = null
+
+    internal fun matchesPrompt(input: com.jsos.core.protocol.HudPromptTarget?, current: HudPrompts.Page, coreSession: String?): Boolean =
+        input != null && !coreSession.isNullOrBlank() && input.coreSession == coreSession &&
+            input.windowId > 0 && lastDocument?.view?.windowId == input.windowId &&
+            current == deliveredPrompt && current.panel.rows.indexOfFirst { it.selected } == input.row
+
+    private var lastWindow: WindowOrigin? = null
+    private var windowId = 0L
+
+    private fun identifyWindow(link: LinkSnapshot, prompt: HudPrompts.Page?): Long {
+        if (!hasMenu) return 0L
+        val origin = if (prompt != null) {
+            WindowOrigin(prompt.type, prompt.id, prompt.step.toString(), prompt.subject)
+        } else {
+            when (val here = focus) {
+                HudFocus.Home, is HudFocus.Apps -> WindowOrigin("launcher")
+                is HudFocus.Exit -> WindowOrigin("exit")
+                is HudFocus.List -> WindowOrigin(here.list.name, openApp?.id, if (here.list == HudList.APP) appList else null)
+                else -> openApp?.let { WindowOrigin("app", it.id) } ?: WindowOrigin("chat", link.sessionKey)
+            }
+        }
+        if (origin != lastWindow) {
+            lastWindow = origin
+            windowId++
+        }
+        return windowId
+    }
+
+    internal fun showsMeter(peer: String, turn: Long): Boolean {
+        val view = lastDocument?.view ?: return false
+        return turn > 0 && lastPeer == peer && (view.microphoneTurn == turn || view.speakerTurn == turn)
+    }
+
+    private fun speakerTurn(owner: AttachmentOwner, app: ExtensionHudApp?, source: HudReadingSource,
+                            live: HudLiveVoice?, phase: HudCompanionPhase?): Long {
+        if (phase != HudCompanionPhase.SPEAKING) return outputMeter.bind(null)
+        val native = when {
+            live != null -> playing.live?.let { PlayoutOwner(null, it) }
+            readingSource == source -> playing.reading?.let { PlayoutOwner(source, it) }
+            else -> null
+        }
+        if (native != null && outputLevel != null)
+            return outputMeter.bind(owner, voice = native) { outputLevel.invoke(owner, native.reading, native.generation) }
+        // Never attribute another producer's volume to unmeasured Core speech.
+        val remote = app?.speakerLevel?.takeIf { live == null && readingSource != source }
+        return if (remote != null) outputMeter.bind(owner, remote) {
+            if (app.view.value.displayedVoicePhase() == HudCompanionPhase.SPEAKING) remote.value else 0f
+        } else outputMeter.bind(null)
+    }
+
+    private fun dictationTurn(link: LinkSnapshot, appId: String?): Long {
+        val turn = microphoneTurn ?: return 0L
+        val owner = turn.owner
+        val session = link.sessionKey ?: OpenClawClient.MAIN_SESSION
+        if (appId != null) {
+            if (owner?.hudApp != appId || turn.source != "hud" ||
+                owner.gateway != link.gatewayFingerprint.orEmpty() ||
+                (owner.session != session && !(link.gatewayFingerprint == null && owner.session.isEmpty()))) return 0L
+        } else if (owner != null && (owner.hudApp != null || owner.gateway != link.gatewayFingerprint || owner.session != session)) return 0L
+        return when (turn.source) {
+            "hud" -> if (owner != null || link.gatewayFingerprint == null) turn.id else 0L
+            "phone" -> if (owner != null && link.connection is ConnectionState.Connected && !typed.listening && typed.text.isBlank()) turn.id else 0L
+            else -> 0L
+        }
+    }
+
+    private fun publish(link: LinkSnapshot, feed: FeedSnapshot) {
+        val prompt = if (hasMenu) prompts?.currentPage() else null
+        val app = openApp
+        val appView = app?.view?.value
+        val root = build(link, feed, prompt?.panel, app, appView)
+        // The bottom controls leave the card visible; full lists and prompts replace it.
+        val chatCard = hasMenu && prompt == null && HudLayouts.isRokidConversation(view.layout) &&
+            root.children.firstOrNull() is TopStrip && root.children.none { it is ListPanel }
+        val owner = AttachmentOwner(link.gatewayFingerprint.orEmpty(), link.sessionKey ?: OpenClawClient.MAIN_SESSION, app?.id)
+        val live = liveVoice?.takeIf { it.owner == owner }
+        val source = app?.let { HudReadingSource.Extension(it.id) } ?: HudReadingSource.Chat(owner.session)
+        val dictation = if (chatCard) dictationTurn(link, app?.id) else 0L
+        val phase = if (chatCard) companionPhase(
+            dictation > 0L, readingSource == source, live, appView,
+            if (offset == 0) feed.activity else AgentActivity.Ready,
+        ) else null
+        val monitorInput = phase == HudCompanionPhase.LISTENING && dictation == 0L
+        val appLevel = app?.microphoneLevel?.takeIf { monitorInput }
+        val readLevel = if (monitorInput && live != null) liveInputLevel else appLevel?.let { level -> { level.value } }
+        val liveTurn = liveInputMeter.bind(owner, appLevel, read = readLevel)
+        val drawn = HudView(
+            view.size, view.position, view.layout,
+            if (view.menuStyle == HudMenuStyles.JARVIS) HudMenuStyles.ROKID else view.menuStyle, identifyWindow(link, prompt),
+            segmentedLauncher = view.menuStyle == HudMenuStyles.JARVIS,
+            measurement = menuState?.measurement,
+            microphoneTurn = if (dictation != 0L) dictation else liveTurn,
+            companion = phase,
+            chatHeader = if (!chatCard) null else if (app != null) appView?.chatHeader?.displayable()
+                else client.chatSessionMetadata(link.gatewayFingerprint, link.sessionKey)?.let {
+                    HudChatHeader(it.agent, it.model, HudMenus.confirmedThinkingLabel(it.thinking)).displayable()
+                },
+            speakerTurn = speakerTurn(owner, app, source, live, phase),
+            chatHeightControl = hasMenu && openApp == null && prompt == null && offset == 0 &&
+                HudLayouts.isRokidConversation(view.layout) && root.children.firstOrNull() is TopStrip,
+            weather = currentWeather, navigation = currentNavigation, weatherEnabled = showWeather,
+        )
+        if (root == lastRoot && drawn == lastView && input == lastInput) return
+        val document = HudDocument(revision = ++revision, root = root, view = drawn, input = input)
+        when (val check = document.validate()) {
+            is HudValidation.Invalid -> log("hud document r$revision dropped: ${check.reason}")
+            HudValidation.Valid ->
+                if (deliver(document)) {
+                    lastDocument = document
+                    deliveredAppView = appView
+                    deliveredChatOwner = owner.takeIf { chatCard }
+                    deliveredPrompt = prompt
+                    lastRoot = root
+                    lastView = drawn
+                    lastInput = document.input
+                    log("$name document r$revision sent, ${root.children.size} node(s)")
+                } else {
+                    log("$name document r$revision not sent")
+                }
+        }
+    }
+
+    // ---- the document ----
+
+    /** The document for a snapshot; internal so tests can check the mapping without a link. */
+    internal fun build(
+        link: LinkSnapshot,
+        feed: FeedSnapshot,
+        prompt: ListPanel? = if (hasMenu) prompts?.current() else null,
+        app: ExtensionHudApp? = openApp,
+        appView: ExtensionHudView? = app?.view?.value,
+    ): Panel {
+        // A card the gateway waits on stands over everything, whatever the wearer was in (2.x).
+        if (prompt != null) return Panel(outlined = false, children = listOf(prompt))
+        val current = focus
+        if (current == HudFocus.Home || current is HudFocus.Apps) {
+            val entries = launcherEntries()
+            val selected = if (current is HudFocus.Apps) launcherIndex(entries, current) else -1
+            val bar = MenuBar(entries.map(::menuItem), selected = selected, launcher = true)
+            return Panel(outlined = false, children = listOf(bar))
+        }
+        if (current is HudFocus.List) return Panel(outlined = false, children = listOf(listPanel(current)))
+        if (current is HudFocus.Exit) {
+            return Panel(
+                outlined = false,
+                children = listOf(ListPanel(EXIT_TITLE, listOf(ListRow(EXIT_ROW)), EXIT_HINT)),
+            )
+        }
+        val online = link.connection is ConnectionState.Connected
+        val content = hasMenu && current == HudFocus.Content && !hasInputRow
+        val avatarEnabled = menuState?.talkVisualEnabled == true && menuState?.talkVisualLabel != null
+        val visibleReading = readingSource.takeIf { avatarEnabled && content }
+        val queued = queuedReply.takeIf { avatarEnabled && content }
+        if (app != null && appView != null) {
+            val source = HudReadingSource.Extension(app.id)
+            return appPanel(appView, online, current, visibleReading == source, queued?.source == source)
+        }
+        val chatSource = HudReadingSource.Chat(link.sessionKey ?: OpenClawClient.MAIN_SESSION)
+        val readingHere = visibleReading == chatSource
+        val session = shortLabel(sessionDisplayName(link.sessionKey, link.sessions))
+        val pulse =
+            when {
+                !online -> Pulse.ERROR
+                liveCall -> Pulse.LIVE
+                typed.listening && typed.heard -> Pulse.HEAR
+                typed.listening -> Pulse.LISTEN
+                feed.activity != AgentActivity.Ready -> Pulse.THINK
+                loading -> Pulse.LOAD
+                done -> Pulse.DONE
+                else -> Pulse.READY
+            }
+        val strip = TopStrip(pulse, meta(online, session, feed))
+        val queuedId = queued?.takeIf { it.source == chatSource }?.messageId
+        val draftingId = if (avatarEnabled && content && !liveCall &&
+            menuState?.speaking == true && menuState?.ttsOut != "OFF") client.localReplyInProgress else null
+        // Keep the user's dictation and history visible while this reply is being prepared.
+        val feedShown = shown(feed).filterNot { it.id == queuedId || it.id == draftingId }
+        // The glasses carry the conversation whole and scroll it themselves (2.x); the watch shows a window.
+        val recent =
+            if (hasMenu) {
+                conversation(feedShown)
+            } else {
+                feedShown
+                    .dropLast(offset.coerceAtMost((feedShown.size - 1).coerceAtLeast(0)))
+                    .takeLast(entries())
+            }
+        // While a call runs the wearer wants to see what was understood, right now, not after
+        // the transcript has landed in the feed; once it has landed it must not stand twice.
+        val settled = recent.lastOrNull()?.let { MarkdownLite.plainText(it.content).trim() }
+        val live =
+            spokenLine
+                ?.takeIf { offset == 0 && it.second.trim() != settled }
+                ?.takeIf { view.showOwn || !it.first.equals("user", ignoreCase = true) }
+                ?.let { (role, text) ->
+                    val own = role.equals("user", ignoreCase = true)
+                    Message(if (own) "YOU" else session, trim(text, chars(maxCharsLatest), keepTail = true),
+                        MessageKind.STREAMING, own = own)
+                }
+        val phoneLine = phoneDictation?.value?.takeIf {
+            fullConversation && hasMenu && online && !liveCall && !typed.listening && typed.text.isBlank() &&
+                it.owner.gateway == link.gatewayFingerprint && it.owner.session == chatSource.sessionKey &&
+                it.text.isNotBlank() && (it.localMessageId == null || feed.messages.none { row -> row.id == it.localMessageId })
+        }?.let {
+            Message("YOU", trim(it.text, limit = HudDocumentLimits.MAX_TEXT_CHARS - 1, keepTail = true),
+                if (it.listening) MessageKind.STREAMING else MessageKind.RECENT, own = true)
+        }
+        return Panel(
+            outlined = false,
+            children = buildList {
+                add(strip)
+                addAll(start(feedShown, recent))
+                recent.mapIndexedTo(this) { index, message ->
+                    val own = message.role == Role.User
+                    val latest = index == recent.lastIndex
+                    historyMessage(
+                        message.content, session, own, latest, streaming = !own && latest && feed.activity == AgentActivity.Writing,
+                        watchLimit = if (hasMenu) null else chars(if (latest) maxCharsLatest else maxCharsOlder),
+                        thumbnails = if (hasMenu) photosOnMessages[message.id].orEmpty() else emptyList(),
+                    )
+                }
+                live?.let(::add)
+                if (offset == 0 && live == null && feed.activity == AgentActivity.Thinking) {
+                    add(Message(session, feed.task?.let { "Working · $it" } ?: "…", MessageKind.STREAMING))
+                }
+                if (offset == 0) noticeLine?.let { add(noticeMessage(it)) }
+                phoneLine?.let(::add)
+                addChatControls(current)
+            },
+            talkVisual = readingHere || (content && noticeLine == null && online && liveCall),
+            readingVisual = readingHere,
+        )
+    }
+
+    /**
+     * An extension's view, drawn like the conversation: its strip, its entries (whole, the newest
+     * as far as the budget goes; a running one as its end), the input row for SEND, its menu row.
+     */
+    private fun appPanel(
+        app: ExtensionHudView,
+        online: Boolean,
+        current: HudFocus,
+        readingVisual: Boolean,
+        preparingReply: Boolean,
+    ): Panel {
+        val pulse =
+            when {
+                typed.listening && typed.heard -> Pulse.HEAR
+                typed.listening -> Pulse.LISTEN
+                app.busy -> Pulse.THINK
+                else -> Pulse.READY
+            }
+        val strip =
+            TopStrip(
+                pulse,
+                listOf(
+                    if (online) "[OK]" else "[ERR]",
+                    app.title,
+                    clockTime(clock()),
+                ).filter { it.isNotBlank() }.joinToString(" | "),
+            )
+        // Preserve the history up to our last input while the extension prepares this reply.
+        val entries = if (preparingReply) app.entries.dropLastWhile { !it.own } else app.entries
+        val visible = entries.filter { view.showOwn || !it.own }
+        val carried = recentEntries(visible, CONVERSATION_ENTRIES, CONVERSATION_CHARS) { it.text.length }
+        return Panel(
+            outlined = false,
+            children = buildList {
+                add(strip)
+                if (carried.isEmpty() && app.empty.isNotBlank()) add(TextBlock(app.empty, Emphasis.MUTED))
+                carried.mapIndexedTo(this) { index, entry ->
+                    historyMessage(entry.text, shortLabel(entry.label), entry.own, index == carried.lastIndex, entry.streaming)
+                }
+                noticeLine?.let { add(noticeMessage(it)) }
+                addChatControls(current)
+            },
+            talkVisual = readingVisual,
+            readingVisual = readingVisual,
+        )
+    }
+
+    /** Use the Watch's own text limit when present; both glasses chat paths share the same clipping rules. */
+    private fun historyMessage(
+        text: String,
+        speaker: String,
+        own: Boolean,
+        latest: Boolean,
+        streaming: Boolean,
+        watchLimit: Int? = null,
+        thumbnails: List<String> = emptyList(),
+    ): Message {
+        val tier = when {
+            streaming -> MessageKind.STREAMING
+            latest -> MessageKind.RECENT
+            else -> MessageKind.OLDER
+        }
+        val limit = watchLimit ?: if (streaming) streamingTextLimit else HudDocumentLimits.MAX_TEXT_CHARS - 1
+        val keepTail = streaming || (watchLimit == null && fullConversation && latest && !own)
+        return Message(
+            label = if (own) "YOU" else speaker,
+            text = trim(MarkdownLite.plainText(text), limit, keepTail),
+            tier = tier, own = own, thumbnails = thumbnails,
+        )
+    }
+
+    private fun noticeMessage(text: String) =
+        Message(NOTICE_LABEL, trim(text, maxCharsLatest, keepTail = false), MessageKind.RECENT)
+
+    private fun MutableList<HudNode>.addChatControls(current: HudFocus) {
+        if (hasInputRow) {
+            val row = stagedInput
+            add(row.copy(
+                text = trim(row.text, limit = HudDocumentLimits.MAX_TEXT_CHARS - 1, keepTail = true),
+                selected = (current as? HudFocus.Input)?.index ?: -1,
+            ))
+        }
+        if (current is HudFocus.Menu) add(menuBar(current.index))
+    }
+
+    private fun meta(
+        online: Boolean,
+        session: String,
+        feed: FeedSnapshot,
+    ): String {
+        val tts = if (menuState?.speaking == true) "TTS  " else ""
+        // The glasses show the model like 2.x; the watch reads the session from the second field.
+        val model =
+            if (hasMenu) {
+                feed.models.currentLabel
+                    .uppercase()
+                    .take(MAX_MODEL_CHARS)
+            } else {
+                ""
+            }
+        val back = if (offset > 0) " | -$offset" else ""
+        val parts =
+            listOf(
+                if (online) "[OK]" else "[ERR]",
+                model,
+                session,
+                clockTime(clock()),
+            ).filter { it.isNotBlank() }
+        return tts + parts.joinToString(" | ") + back
+    }
+
+    private fun menuItem(entry: HudMenuEntry): MenuItem = MenuItem(
+        entry.label,
+        entry.icon,
+        actionId = if (entry.action == HudAction.EXIT) MenuItem.ACTION_EXIT else "",
+    )
+
+    /** All menu pages, so the glasses can move over them before Core answers. */
+    private fun menuBar(index: Int): MenuBar {
+        val pages = pages()
+        return MenuBar(
+            items = pages.flatten().map(::menuItem),
+            selected = index,
+            pages = pages.map { it.size },
+        )
+    }
+
+    /**
+     * The whole list, so the glasses can move in it before Core answers (they show seven rows around
+     * the selection, as 2.x's overlays scroll); a list longer than a document carries is sent as a
+     * window around the selection.
+     */
+    private fun listPanel(focus: HudFocus.List): ListPanel {
+        val rows = rows(focus.list)
+        val start = (focus.index - LIST_ROWS / 2).coerceIn(0, (rows.size - LIST_ROWS).coerceAtLeast(0))
+        return ListPanel(
+            title =
+                if (focus.list == HudList.APP) {
+                    currentAppList?.title.orEmpty()
+                } else if (focus.list == HudList.TALK_VISUAL) {
+                    menuState?.talkVisualLabel.orEmpty().uppercase().take(MAX_ROW_CHARS)
+                } else {
+                    focus.list.title
+                },
+            rows =
+                rows.drop(start).take(LIST_ROWS).mapIndexed { i, row ->
+                    ListRow(
+                        primary = row.label.take(MAX_ROW_CHARS),
+                        secondary = row.detail.take(if (focus.list == HudList.MEASUREMENTS) 96 else MAX_DETAIL_CHARS),
+                        selected = start + i == focus.index,
+                        mark = row.mark,
+                        actionId = if (row.action == HudAction.CHAT_PIN) ListRow.ACTION_CHAT_PIN else "",
+                    )
+                },
+            hint = LIST_HINT,
+        )
+    }
+
+    /** 2.x's "beginning of conversation" above the first entry, once the gateway has no older one. */
+    private fun start(
+        all: List<ChatMessage>,
+        carried: List<ChatMessage>,
+    ): List<HudNode> =
+        if (hasMenu && historyStart && carried.size == all.size && all.isNotEmpty()) {
+            listOf(TextBlock(BEGINNING, Emphasis.MUTED))
+        } else {
+            emptyList()
+        }
+
+    // Keep the growing answer in the same viewport as its finished version. Other layouts
+    // retain the short streaming preview; full conversations still obey the wire node limit.
+    private val fullConversation: Boolean get() = HudLayouts.isRokidConversation(view.layout)
+    private val streamingTextLimit: Int
+        get() = if (fullConversation) HudDocumentLimits.MAX_TEXT_CHARS - 1 else STREAMING_TAIL_CHARS
+
+    private fun trim(
+        text: String,
+        limit: Int,
+        keepTail: Boolean,
+    ): String {
+        val clean = text.trim()
+        if (clean.length <= limit) return clean
+        return if (keepTail) "…" + clean.takeLast(limit) else clean.take(limit) + "…"
+    }
+
+    companion object {
+        const val DEBOUNCE_MS = 150L
+
+        /**
+         * The glasses (480 x 640) show about fourteen body lines under the strip (E2b proof): three
+         * entries, the older ones short, the latest one longer. Older entries stay on the phone.
+         */
+        const val MAX_MESSAGES = 3
+
+        /**
+         * The conversation the glasses carry and scroll themselves (2.x showed whole replies): the
+         * newest entries up to this many characters in all; the wearer gets more from the top, a
+         * step at a time. A reply being written travels as its last characters.
+         */
+        const val CONVERSATION_ENTRIES = 10
+        const val CONVERSATION_CHARS = 8_000
+        const val BACKLOG_STEP = 5
+        const val BACKLOG_CHARS_PER_ENTRY = 1_000
+        const val STREAMING_TAIL_CHARS = 600
+
+        /** 2.x shows DONE this long after a reply finished. */
+        const val DONE_MS = 3_000L
+        const val BEGINNING = "\u2500\u2500 beginning of conversation \u2500\u2500"
+        const val MAX_CHARS_OLDER = 140
+        const val MAX_CHARS_LATEST = 320
+
+        /** The round watch face fits far less: one older line and the newest answer. */
+        const val WATCH_MESSAGES = 2
+        const val WATCH_CHARS_OLDER = 60
+        const val WATCH_CHARS_LATEST = 160
+        const val MAX_LABEL_CHARS = 9
+        const val MAX_MODEL_CHARS = 14
+
+        /** Label of a notice from Core itself, never an agent's name. */
+        const val NOTICE_LABEL = "JSOS"
+
+        /** An open menu or list without input closes after this long. */
+        const val MENU_IDLE_MS = 20_000L
+
+        /** List rows one document carries, label and detail widths. */
+        const val LIST_ROWS = HudDocumentLimits.MAX_LIST_ROWS
+        const val MAX_ROW_CHARS = 24
+        const val MAX_DETAIL_CHARS = 20
+
+        /** 2.x's exit question. */
+        const val EXIT_TITLE = "EXIT JSOS"
+        const val NEW_SESSION_LABEL = "+ NEW"
+        const val EXIT_ROW = "2XTAP AGAIN TO EXIT"
+        const val EXIT_HINT = "ANY OTHER INPUT CANCELS"
+
+        /** 2.x's overlay footer. */
+        const val LIST_HINT = "SWIPE SELECT  TAP OK  2XTAP BACK"
+
+        /**
+         * The speaker column on the glasses is one short word wide; "Helper · Review" wrapped over
+         * two lines and ate the text column (E3a proof). Keep the last part of the name, capped.
+         */
+        internal fun shortLabel(name: String): String =
+            name
+                .substringAfterLast('·')
+                .trim()
+                .takeIf { it.isNotEmpty() }
+                ?.take(MAX_LABEL_CHARS)
+                ?.uppercase()
+                ?: "AGENT"
+    }
+}

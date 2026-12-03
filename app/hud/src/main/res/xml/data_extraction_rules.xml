@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- JSOS keeps credentials and session state on the device only: no cloud backup, no device transfer. -->
+<data-extraction-rules>
+    <cloud-backup disabled="true" />
+    <device-transfer disabled="true" />
+</data-extraction-rules>

@@ -1,53 +1,59 @@
-# Secrets - NEVER COMMIT
+# JSOS-V2 - default deny. Everything is ignored unless allow-listed below, so
+# secrets, signing material, local properties and generated output can never
+# be added by accident. Add new source types deliberately.
+*
+!*/
+
+# --- allow-listed source and configuration ---
+!.gitignore
+!.gitattributes
+!.editorconfig
+!*.md
+!*.kt
+!*.kts
+!*.toml
+!*.xml
+!*.pro
+!*.json
+!*.sh
+!*.txt
+!LICENSE
+!COPYRIGHT
+!gradlew
+!gradlew.bat
+!gradle.properties
+!**/src/test/roborazzi/*.png
+!**/src/test/resources/robolectric.properties
+# ServiceLoader registrations (extension/phone, overlay modules; extension interfaces)
+!**/src/*/resources/META-INF/services/*
+!docs/**/*.png
+!docs/**/*.svg
+!docs/**/*.html
+!docs/images/v2-*.webp
+!docs/videos/jsos-v2-trailer.mp4
+!docs/videos/hud-journey.mp4
+!**/src/main/res/font/*.ttf
+
+# --- explicit denials that win over the allow-list ---
+build/
+.gradle/
+.gradle-home/
+.kotlin/
+.idea/
+.cxx/
+*.iml
 local.properties
 jsos-release.properties
-signing.properties
 *.keystore
 *.jks
-*.pem
 *.p12
-*.key
-.env
-.env.*
-
-# Claude / tool config
-.claude/
-.claude_settings.json
-.kanblam/
-.worktrees/
-worktrees/
-.auto-claude/
-DEVELOPER_BRIEFING.md
-
-# Android Studio
-.idea/
-.gradle/
-.kotlin/
-build/
-*.iml
-captures/
-.externalNativeBuild/
-.cxx/
-
-# Phone app
-phone-app/build/
-phone-app/.cxx/
-phone-app/src/main/assets/glasses-app-release.apk
-
-# Glasses app
-glasses-app/build/
-glasses-app/.cxx/
-
-# Shared module
-shared/build/
-
-# Server
-server/node_modules/
-server/.env
-
-# Reference repos
-.openclaw-ref/
-
-# OS files
+*.pem
+*.apk
+*.aab
+*.aar
+*.jar
+!gradle/wrapper/gradle-wrapper.jar
+!gradle/wrapper/gradle-wrapper.properties
+!tools/public-source.py
+*.log
 .DS_Store
-Thumbs.db

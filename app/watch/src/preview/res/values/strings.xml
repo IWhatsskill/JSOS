@@ -1,0 +1,4 @@
+<resources>
+    <!-- Preview build (-Pjsos.preview): its own name next to the regular V2 app. -->
+    <string name="app_name">JSOS Watch V2 Test</string>
+</resources>

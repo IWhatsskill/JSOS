@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <permission
+        android:name="${applicationId}.permission.TRANSFER_JSOS_SETTINGS"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="com.jsos.phone.v2test.permission.TRANSFER_JSOS_SETTINGS" />
+
+    <queries>
+        <package android:name="com.jsos.phone.v2test" />
+        <package android:name="com.jsos.phone.v2" />
+    </queries>
+
+    <application>
+        <activity
+            android:name=".data.migration.SettingsExportActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:permission="${applicationId}.permission.TRANSFER_JSOS_SETTINGS" />
+        <activity
+            android:name=".data.migration.SettingsImportActivity"
+            android:excludeFromRecents="true"
+            android:exported="false" />
+    </application>
+</manifest>

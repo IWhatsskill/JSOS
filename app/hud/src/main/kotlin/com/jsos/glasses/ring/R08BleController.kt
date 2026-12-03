@@ -1,0 +1,661 @@
+package com.jsos.glasses.ring
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothGatt
+import android.bluetooth.BluetoothGattCallback
+import android.bluetooth.BluetoothGattCharacteristic
+import android.bluetooth.BluetoothGattDescriptor
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
+import android.bluetooth.BluetoothStatusCodes
+import android.bluetooth.le.BluetoothLeScanner
+import android.bluetooth.le.ScanCallback
+import android.bluetooth.le.ScanResult
+import android.bluetooth.le.ScanSettings
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
+import com.jsos.transport.rokid.hud.R08Packets
+import java.util.ArrayDeque
+import java.util.UUID
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+
+/**
+ * Finds the R08 ring, bonds it and keeps it in "media keys" mode over its custom GATT service - a
+ * Kotlin port of JSOS 2.x `R08BleController`, same UUIDs, packets and timings (device-proven
+ * there): 25 s scan, 18 s GATT timeout, keep-alive every 18 s, reconnects after 3 / 5 / 8 / 12 s.
+ * The ring then shows up as a Bluetooth remote whose media keys reach the glasses' input.
+ * Every call checks the Bluetooth permissions first; logs name the ring by its advertised name only.
+ */
+@SuppressLint("MissingPermission")
+internal class R08BleController(
+    context: Context,
+    private val log: (String) -> Unit,
+    /** The ring came (true) or went (false); for the status Core shows in RING TOOLS. */
+    private val onConnected: (Boolean) -> Unit = {},
+) {
+    private val context = context.applicationContext
+    private val handler = Handler(Looper.getMainLooper())
+    private class RingWrite(
+        val bytes: ByteArray?, // null subscribes to the measurement characteristic
+        val valid: () -> Boolean = { true },
+        val dispatched: () -> Unit = {},
+        val completed: (Boolean) -> Unit = {},
+    )
+    private val writes = ArrayDeque<RingWrite>()
+    private var inFlight: RingWrite? = null
+    private var notifying = false
+    private var waitingForServices: RingWrite? = null
+    private var bondedOnly = false
+    private val meter = R08Meter(CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate), ::subscribe, ::sensorWrite, trace = log)
+    private val writeDeadline = Runnable {
+        if (inFlight != null) {
+            closeGatt()
+            onConnected(false)
+            scheduleReconnect("gatt_write_timeout")
+        }
+    }
+
+
+    private var adapter: BluetoothAdapter? = null
+    private var scanner: BluetoothLeScanner? = null
+    private var gatt: BluetoothGatt? = null
+    private var writeCharacteristic: BluetoothGattCharacteristic? = null
+    private var target: BluetoothDevice? = null
+    private var started = false
+    private var scanning = false
+    private var receiverRegistered = false
+    private var reconnectScheduled = false
+    private var reconnectAttempt = 0
+
+    private val reconnect =
+        Runnable {
+            reconnectScheduled = false
+            if (!started) return@Runnable
+            reconnectAttempt++
+            attemptConnection("retry-$reconnectAttempt")
+        }
+
+    private val scanTimeout =
+        Runnable {
+            if (scanning) {
+                stopScan()
+                log("ring scan timeout")
+                scheduleReconnect("scan_timeout")
+            }
+        }
+
+    private val gattConnectTimeout =
+        Runnable {
+            if (!started || gatt == null || writeCharacteristic != null) return@Runnable
+            log("ring gatt connect timeout after $GATT_CONNECT_TIMEOUT_MS ms")
+            closeGatt()
+            scheduleReconnect("gatt_connect_timeout")
+        }
+
+    private val keepAlive =
+        object : Runnable {
+            override fun run() {
+                if (!started || writeCharacteristic == null) return
+                enqueue(R08Packets.sleepWake(R08Packets.APP_TYPE_MUSIC_KEYS, 1))
+                handler.postDelayed(this, KEEPALIVE_MS)
+            }
+        }
+
+    private val bluetoothReceiver =
+        object : BroadcastReceiver() {
+            override fun onReceive(
+                context: Context,
+                intent: Intent,
+            ) {
+                if (intent.action == BluetoothAdapter.ACTION_STATE_CHANGED) {
+                    val state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
+                    log("ring adapter state=$state")
+                    if (state == BluetoothAdapter.STATE_ON && started) {
+                        cancelReconnect()
+                        reconnectAttempt = 0
+                        attemptConnection("adapter_on")
+                    }
+                    return
+                }
+                if (intent.action != BluetoothDevice.ACTION_BOND_STATE_CHANGED) return
+                val device =
+                    IntentCompat.getParcelableExtra(
+                        intent,
+                        BluetoothDevice.EXTRA_DEVICE,
+                        BluetoothDevice::class.java,
+                    )
+                if (!isRing(device)) return
+                if (bondedOnly && target != device) return
+                val state = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.ERROR)
+                log("ring bond state=$state")
+                if (state == BluetoothDevice.BOND_BONDED && device != null) connect(device)
+            }
+        }
+
+    private val scanCallback =
+        object : ScanCallback() {
+            override fun onScanResult(
+                callbackType: Int,
+                result: ScanResult,
+            ) {
+                val device = result.device
+                if (!isRing(device)) return
+                log("ring found ${safeName(device)}")
+                cancelReconnect()
+                stopScan()
+                target = device
+                bondOrConnect(device)
+            }
+
+            override fun onScanFailed(errorCode: Int) {
+                scanning = false
+                log("ring scan failed code=$errorCode")
+                scheduleReconnect("scan_failed_$errorCode")
+            }
+        }
+
+    private val gattCallback =
+        object : BluetoothGattCallback() {
+            override fun onConnectionStateChange(
+                bluetoothGatt: BluetoothGatt,
+                status: Int,
+                newState: Int,
+            ) {
+                log("ring gatt state=$newState status=$status")
+                if (!started) {
+                    bluetoothGatt.close()
+                    return
+                }
+                if (newState == BluetoothProfile.STATE_CONNECTED) {
+                    if (bluetoothGatt !== gatt) {
+                        log("ring ignoring stale connected callback")
+                        bluetoothGatt.disconnect()
+                        bluetoothGatt.close()
+                        return
+                    }
+                    handler.removeCallbacks(gattConnectTimeout)
+                    gatt = bluetoothGatt
+                    onConnected(true)
+                    writeCharacteristic = null
+                    writes.clear()
+                    inFlight = null
+                    notifying = false
+                    if (!bluetoothGatt.discoverServices()) {
+                        log("ring service discovery did not start")
+                        scheduleReconnect("service_discovery_not_started")
+                    }
+                } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                    if (bluetoothGatt != gatt) {
+                        log("ring ignoring stale disconnected callback")
+                        bluetoothGatt.close()
+                        return
+                    }
+                    closeGatt()
+                    onConnected(false)
+                    scheduleReconnect("gatt_disconnected")
+                }
+            }
+
+            override fun onServicesDiscovered(
+                bluetoothGatt: BluetoothGatt,
+                status: Int,
+            ) {
+                if (!started || gatt != bluetoothGatt) {
+                    log("ring ignoring stale service discovery")
+                    return
+                }
+                if (status != BluetoothGatt.GATT_SUCCESS) {
+                    log("ring service discovery failed status=$status")
+                    scheduleReconnect("service_discovery_failed")
+                    return
+                }
+                val characteristic =
+                    bluetoothGatt
+                        .getService(
+                            R08Packets.SERVICE,
+                        )?.getCharacteristic(R08Packets.WRITE_CHARACTERISTIC)
+                if (characteristic == null) {
+                    log("ring custom service or write characteristic missing")
+                    scheduleReconnect("write_characteristic_missing")
+                    return
+                }
+                writeCharacteristic = characteristic
+                resetReconnectBackoff()
+                log("ring gatt ready")
+                configureMediaKeys("initial")
+                waitingForServices?.takeIf { it.valid() }?.let(::queue)
+                waitingForServices = null
+                handler.postDelayed({ if (gatt === bluetoothGatt) configureMediaKeys("retry-1") }, SETUP_RETRY_1_MS)
+                handler.postDelayed({ if (gatt === bluetoothGatt) configureMediaKeys("retry-2") }, SETUP_RETRY_2_MS)
+                handler.removeCallbacks(keepAlive)
+                handler.postDelayed(keepAlive, KEEPALIVE_MS)
+            }
+
+            override fun onCharacteristicWrite(
+                bluetoothGatt: BluetoothGatt,
+                characteristic: BluetoothGattCharacteristic,
+                status: Int,
+            ) {
+                if (started && gatt === bluetoothGatt && characteristic.uuid == R08Packets.WRITE_CHARACTERISTIC &&
+                    inFlight?.bytes != null) finishWrite(status == BluetoothGatt.GATT_SUCCESS)
+            }
+
+            override fun onDescriptorWrite(bluetoothGatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
+                val current = inFlight ?: return
+                if (!started || gatt !== bluetoothGatt || current.bytes != null || descriptor.uuid != CCCD ||
+                    descriptor.characteristic.uuid != CONTROL_NOTIFY) return
+                notifying = status == BluetoothGatt.GATT_SUCCESS
+                finishWrite(notifying)
+            }
+
+            @Deprecated("Compatibility callback on Android 12 and earlier")
+            override fun onCharacteristicChanged(bluetoothGatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
+                @Suppress("DEPRECATION")
+                characteristic.value?.let { onCharacteristicChanged(bluetoothGatt, characteristic, it) }
+            }
+
+            override fun onCharacteristicChanged(
+                bluetoothGatt: BluetoothGatt,
+                characteristic: BluetoothGattCharacteristic,
+                value: ByteArray,
+            ) {
+                if (started && notifying && gatt === bluetoothGatt && characteristic.uuid == CONTROL_NOTIFY) meter.received(value)
+            }
+        }
+
+    fun start() {
+        if (started) return
+        started = true
+        registerReceiver()
+        attemptConnection("start")
+    }
+
+    fun stop() {
+        started = false
+        handler.removeCallbacksAndMessages(null)
+        reconnectScheduled = false
+        reconnectAttempt = 0
+        stopScan()
+        closeGatt()
+        unregisterReceiver()
+    }
+
+    fun restart() {
+        bondedOnly = false // an explicit Ring Tools connection may use the normal pairing flow
+        cancelReconnect()
+        reconnectAttempt = 0
+        stopScan()
+        closeGatt()
+        if (!started) {
+            start()
+            return
+        }
+        attemptConnection("manual_restart")
+    }
+
+    fun hasBondedRing(): Boolean {
+        ensureAdapter()
+        return adapter != null && findBondedRing() != null
+    }
+
+    /** Removes the ring's bond; Android has no public call for it, 2.x used the same reflection. */
+    @SuppressLint("DiscouragedPrivateApi", "SoonBlockedPrivateApi")
+    fun forgetBondedRing(): Boolean {
+        ensureAdapter()
+        stopScan()
+        closeGatt()
+        target = null
+        val bonded = findBondedRing()
+        if (bonded == null) {
+            log("ring: no bond to forget")
+            return false
+        }
+        return runCatching { BluetoothDevice::class.java.getMethod("removeBond").invoke(bonded) == true }
+            .onSuccess { log("ring forget submitted=$it ${safeName(bonded)}") }
+            .onFailure { log("ring forget failed (${it.javaClass.simpleName})") }
+            .getOrDefault(false)
+    }
+
+    private fun ensureAdapter() {
+        if (adapter != null) return
+        adapter = context.getSystemService(BluetoothManager::class.java)?.adapter
+    }
+
+    private fun registerReceiver() {
+        if (receiverRegistered) return
+        val filter =
+            IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED).apply {
+                addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
+            }
+        ContextCompat.registerReceiver(context, bluetoothReceiver, filter, ContextCompat.RECEIVER_EXPORTED)
+        receiverRegistered = true
+    }
+
+    private fun unregisterReceiver() {
+        if (!receiverRegistered) return
+        runCatching { context.unregisterReceiver(bluetoothReceiver) }
+        receiverRegistered = false
+    }
+
+    private fun attemptConnection(reason: String) {
+        if (!started) return
+        ensureAdapter()
+        val adapter = adapter
+        when {
+            adapter == null -> {
+                log("ring adapter missing ($reason)")
+                scheduleReconnect("adapter_missing")
+            }
+            !hasConnectPermission() -> {
+                log("ring missing BLUETOOTH_CONNECT ($reason)")
+                scheduleReconnect("connect_permission_missing")
+            }
+            !adapter.isEnabled -> {
+                log("ring adapter off ($reason)")
+                scheduleReconnect("adapter_disabled")
+            }
+            bondedOnly -> {
+                // A measurement may reopen only the same bond. Never discover or pair on its behalf.
+                val ring = target?.takeIf { it.bondState == BluetoothDevice.BOND_BONDED }
+                if (ring != null) connect(ring) else onConnected(false)
+            }
+            target != null -> bondOrConnect(target!!)
+            else -> {
+                val bonded = findBondedRing()
+                if (bonded != null) {
+                    target = bonded
+                    connect(bonded)
+                } else {
+                    startScan()
+                }
+            }
+        }
+    }
+
+    private fun findBondedRing(): BluetoothDevice? {
+        val adapter = adapter ?: return null
+        if (!hasConnectPermission()) return null
+        return adapter.bondedDevices?.firstOrNull { isRing(it) }?.also { log("ring using bonded ${safeName(it)}") }
+    }
+
+    private fun startScan() {
+        if (!started || scanning) return
+        val adapter = adapter
+        if (adapter == null) {
+            scheduleReconnect("adapter_missing")
+            return
+        }
+        if (!hasScanPermission()) {
+            log("ring missing BLUETOOTH_SCAN")
+            scheduleReconnect("scan_permission_missing")
+            return
+        }
+        val leScanner = adapter.bluetoothLeScanner
+        if (leScanner == null) {
+            log("ring scanner missing")
+            scheduleReconnect("scanner_missing")
+            return
+        }
+        scanner = leScanner
+        scanning = true
+        leScanner.startScan(
+            null,
+            ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(),
+            scanCallback,
+        )
+        handler.removeCallbacks(scanTimeout)
+        handler.postDelayed(scanTimeout, SCAN_TIMEOUT_MS)
+        log("ring scanning")
+    }
+
+    private fun stopScan() {
+        val leScanner = scanner
+        if (scanning && leScanner != null && hasScanPermission()) leScanner.stopScan(scanCallback)
+        scanning = false
+        handler.removeCallbacks(scanTimeout)
+    }
+
+    private fun bondOrConnect(device: BluetoothDevice) {
+        if (!hasConnectPermission()) {
+            scheduleReconnect("connect_permission_missing")
+            return
+        }
+        if (device.bondState == BluetoothDevice.BOND_NONE) {
+            log("ring creating bond")
+            if (!device.createBond()) connect(device)
+        } else {
+            connect(device)
+        }
+    }
+
+    private fun connect(device: BluetoothDevice) {
+        if (!started) return
+        if (!hasConnectPermission()) {
+            scheduleReconnect("connect_permission_missing")
+            return
+        }
+        cancelReconnect()
+        closeGatt()
+        target = device
+        log("ring connecting ${safeName(device)}")
+        // The handler overload keeps every GATT callback on the main thread, as in 2.x.
+        @Suppress("DEPRECATION")
+        val opened =
+            device.connectGatt(
+                context,
+                false,
+                gattCallback,
+                BluetoothDevice.TRANSPORT_LE,
+                BluetoothDevice.PHY_LE_1M_MASK,
+                handler,
+            )
+        gatt = opened
+        if (opened == null) {
+            log("ring connectGatt returned null")
+            scheduleReconnect("connect_gatt_null")
+        } else {
+            handler.removeCallbacks(gattConnectTimeout)
+            handler.postDelayed(gattConnectTimeout, GATT_CONNECT_TIMEOUT_MS)
+        }
+    }
+
+    private fun closeGatt() {
+        handler.removeCallbacks(writeDeadline)
+        writes.clear()
+        inFlight = null
+        notifying = false
+        waitingForServices = null
+        meter.disconnected()
+        handler.removeCallbacks(gattConnectTimeout)
+        handler.removeCallbacks(keepAlive)
+        writeCharacteristic = null
+        gatt?.let {
+            if (hasConnectPermission()) {
+                it.disconnect()
+                it.close()
+            }
+        }
+        gatt = null
+    }
+
+    private fun scheduleReconnect(reason: String) {
+        if (!started || reconnectScheduled) return
+        val delayMs = RECONNECT_DELAYS_MS[reconnectAttempt.coerceAtMost(RECONNECT_DELAYS_MS.lastIndex)]
+        reconnectScheduled = true
+        handler.postDelayed(reconnect, delayMs)
+        log("ring reconnect in $delayMs ms ($reason)")
+    }
+
+    private fun cancelReconnect() {
+        handler.removeCallbacks(reconnect)
+        reconnectScheduled = false
+    }
+
+    private fun resetReconnectBackoff() {
+        cancelReconnect()
+        reconnectAttempt = 0
+    }
+
+    private fun configureMediaKeys(reason: String) {
+        log("ring configure media keys ($reason)")
+        val owner = gatt ?: return
+        enqueue(R08Packets.touchConfig(R08Packets.APP_TYPE_MUSIC_KEYS, SLEEP_MINUTES))
+        handler.postDelayed({ if (gatt === owner) enqueue(R08Packets.gestureConfig(0, 0)) }, GESTURE_CONFIG_DELAY_MS)
+        handler.postDelayed({ if (gatt === owner) enqueue(R08Packets.sleepWake(R08Packets.APP_TYPE_MUSIC_KEYS, 1)) }, WAKE_DELAY_MS)
+    }
+
+    fun measure(id: String, metric: RingMetric, allowBondedStartup: Boolean = false, report: (RingReading) -> Unit) {
+        if (!hasConnectPermission()) {
+            report(RingReading("denied"))
+            return
+        }
+        ensureAdapter()
+        val hasLink = useBondedMeasurementConnection(gatt != null, allowBondedStartup, ::findBondedRing) { ring ->
+            if (adapter?.isEnabled != true || ring.bondState != BluetoothDevice.BOND_BONDED) return@useBondedMeasurementConnection false
+            if (!started) {
+                started = true
+                bondedOnly = true
+                registerReceiver()
+            }
+            target = ring
+            connect(ring)
+            gatt != null
+        }
+        if (hasLink) meter.start(id, metric, report) else report(RingReading("unavailable"))
+    }
+
+    fun stopMeasurement(id: String) = meter.stop(id)
+
+    private fun subscribe(valid: () -> Boolean, done: (Boolean) -> Unit) {
+        val subscription = RingWrite(null, valid, completed = done)
+        when {
+            notifying -> done(true)
+            writeCharacteristic != null -> queue(subscription)
+            started && gatt != null -> waitingForServices = subscription
+            else -> done(false)
+        }
+    }
+
+    private fun sensorWrite(frame: ByteArray, valid: () -> Boolean, dispatched: () -> Unit, failed: () -> Unit) {
+        queue(RingWrite(frame, valid, dispatched) { success -> if (!success) failed() })
+    }
+
+    private fun enqueue(packet: ByteArray) = queue(RingWrite(packet))
+
+    private fun queue(op: RingWrite) {
+        if (writeCharacteristic == null || gatt == null) {
+            op.completed(false)
+            return
+        }
+        writes.add(op)
+        drainWrites()
+    }
+
+    private fun drainWrites() {
+        val characteristic = writeCharacteristic ?: return
+        val openGatt = gatt ?: return
+        if (inFlight != null) return
+        while (writes.peek()?.valid?.invoke() == false) writes.poll()
+        val op = writes.poll() ?: return
+        inFlight = op
+        val packet = op.bytes
+        val submitted = try {
+            when {
+                !hasConnectPermission() -> false
+                packet == null -> enableHealthNotifications(openGatt)
+                else -> writeBytes(openGatt, characteristic, packet)
+            }
+        } catch (_: SecurityException) { false }
+        if (submitted) {
+            handler.postDelayed(writeDeadline, 4_000)
+            op.dispatched()
+        } else {
+            // An optional missing sensor characteristic must not interrupt gesture configuration.
+            finishWrite(false)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun writeBytes(connection: BluetoothGatt, characteristic: BluetoothGattCharacteristic, bytes: ByteArray): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            connection.writeCharacteristic(characteristic, bytes, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT) ==
+                BluetoothStatusCodes.SUCCESS
+        } else {
+            characteristic.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+            characteristic.value = bytes
+            connection.writeCharacteristic(characteristic)
+        }
+    }
+
+    private fun enableHealthNotifications(connection: BluetoothGatt): Boolean {
+        val notify = connection.getService(R08Packets.SERVICE)?.getCharacteristic(CONTROL_NOTIFY) ?: return false
+        val descriptor = notify.getDescriptor(CCCD) ?: return false
+        if (!connection.setCharacteristicNotification(notify, true)) return false
+        val enabled = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            connection.writeDescriptor(descriptor, enabled) == BluetoothStatusCodes.SUCCESS
+        } else {
+            @Suppress("DEPRECATION")
+            descriptor.value = enabled
+            @Suppress("DEPRECATION")
+            connection.writeDescriptor(descriptor)
+        }
+    }
+
+    private fun finishWrite(success: Boolean) {
+        val completed = inFlight ?: return
+        handler.removeCallbacks(writeDeadline)
+        // Keep the slot occupied while callbacks enqueue follow-up operations.
+        completed.completed(success)
+        inFlight = null
+        handler.postDelayed(::drainWrites, if (success) WRITE_GAP_MS else WRITE_RETRY_MS)
+    }
+
+    private fun isRing(device: BluetoothDevice?): Boolean =
+        device != null && hasConnectPermission() && R08Packets.isRing(device.name)
+
+    private fun safeName(device: BluetoothDevice?): String =
+        if (device == null || !hasConnectPermission()) "?" else device.name ?: "?"
+
+    private fun hasScanPermission(): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            granted(Manifest.permission.BLUETOOTH_SCAN)
+        } else {
+            granted(Manifest.permission.ACCESS_FINE_LOCATION)
+        }
+
+    private fun hasConnectPermission(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.S || granted(Manifest.permission.BLUETOOTH_CONNECT)
+
+    private fun granted(permission: String): Boolean =
+        ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+
+    private companion object {
+        val CONTROL_NOTIFY: UUID = UUID.fromString("6e400003-b5a3-f393-e0a9-e50e24dcca9e")
+        val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
+        const val SCAN_TIMEOUT_MS = 25_000L
+        const val KEEPALIVE_MS = 18_000L
+        const val GATT_CONNECT_TIMEOUT_MS = 18_000L
+        val RECONNECT_DELAYS_MS = longArrayOf(3_000L, 5_000L, 8_000L, 12_000L)
+        const val SETUP_RETRY_1_MS = 700L
+        const val SETUP_RETRY_2_MS = 1_800L
+        const val GESTURE_CONFIG_DELAY_MS = 260L
+        const val WAKE_DELAY_MS = 540L
+        const val WRITE_GAP_MS = 90L
+        const val WRITE_RETRY_MS = 160L
+        const val SLEEP_MINUTES = 5
+    }
+}

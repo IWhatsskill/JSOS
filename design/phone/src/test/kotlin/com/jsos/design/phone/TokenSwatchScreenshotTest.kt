@@ -1,0 +1,26 @@
+package com.jsos.design.phone
+
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onRoot
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.github.takahirom.roborazzi.captureRoboImage
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "w411dp-h891dp-420dpi")
+class TokenSwatchScreenshotTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    @Test
+    fun tokenSwatch() {
+        compose.setContent { JsosPhoneTheme { TokenSwatch() } }
+
+        compose.onRoot().captureRoboImage()
+    }
+}

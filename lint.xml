@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Shared lint baseline for every JSOS-V2 module (warningsAsErrors is on everywhere). -->
+<lint>
+    <!-- compileSdk and targetSdk move separately; raising targetSdk is an explicit migration, not lint noise. -->
+    <issue id="OldTargetApi" severity="ignore" />
+    <!-- Gradle and AGP are pinned (docs/decisions/0002); a newer release is a planned upgrade, not a lint error. -->
+    <issue id="AndroidGradlePluginVersion" severity="ignore" />
+</lint>
