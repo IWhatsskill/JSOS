@@ -10,7 +10,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/IWhatsskill/JSOS/releases/tag/v2.0.41-cxrl-photo-jsos-voice"><strong>Download the preview</strong></a>
+  <a href="https://github.com/IWhatsskill/JSOS/releases/tag/v3.0.0-beta.2"><strong>Try JSOS V2 Beta</strong></a>
+  &nbsp;&nbsp;&middot;&nbsp;&nbsp;
+  <a href="https://github.com/IWhatsskill/JSOS/releases/tag/v2.0.41-cxrl-photo-jsos-voice"><strong>Download JSOS 2.x</strong></a>
   &nbsp;&nbsp;&middot;&nbsp;&nbsp;
   <a href="docs/videos/JSOS-showcase.mp4"><strong>Watch the demo</strong></a>
   &nbsp;&nbsp;&middot;&nbsp;&nbsp;
@@ -31,6 +33,8 @@
 > [!IMPORTANT]
 > JSOS is a development preview for builders and testers. Download it, try it
 > with your own setup, and help shape what comes next.
+
+JSOS V2 uses a redesigned HUD and keeps the selected chat available across Core, glasses, and Watch. [See the V2 features and setup guide](https://github.com/IWhatsskill/JSOS/blob/v3.0.0-beta.2/README.md).
 
 JSOS puts the agents you already work with into the spaces where you work.
 Talk to OpenClaw for conversation, context, and control. Use Codex when you
