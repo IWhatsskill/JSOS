@@ -43,13 +43,21 @@ Choose a color theme in **Core → Settings → Appearance → Color theme**. Th
 
 ## Work with OpenClaw, Codex, and Claude
 
-Choose **New chat** in Core or **+ New** in the HUD session picker to start a separate conversation for the current agent. Select the previous session to return to its history.
+Choose **New chat** in Core to start a separate conversation for the current agent. Select the previous session to return to its history.
 
 In Core, open the chat actions and choose **Switch agent**. Select a connected agent and open its session. The composer’s model picker groups the models your gateway exposes by provider. You can change the model and reasoning level where that route offers those controls.
 
 The example gateway in the screenshot exposes OpenClaw, Codex, and Claude profiles. Your gateway determines which agents, models, tools, and approval choices you see.
 
 ![The Core agent picker and provider-grouped model picker](docs/images/v2-agents.webp)
+
+On the glasses, open **Sessions** from the HUD launcher. Swipe to a conversation and tap with the ring to open it. Choose **+ New** to start another chat for the current agent.
+
+<img src="docs/images/v2-hud-agent-sessions.webp" alt="JSOS HUD session picker with + New and example OpenClaw, Codex, and Claude conversations. Codex is focused." width="480">
+
+The HUD header shows which agent is active. The model and reasoning level appear when the gateway supplies them. The examples below use the same framed HUD layout.
+
+![OpenClaw, Codex, and Claude example conversations shown in the JSOS HUD](docs/images/v2-hud-agent-chats.webp)
 
 ## Use the HUD without pulling out your phone
 

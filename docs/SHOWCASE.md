@@ -16,6 +16,8 @@ In **Core → Settings → Appearance**, use **Color theme** to choose **Absolut
 
 ![The agent list with OpenClaw, Codex, and Claude, and the model provider picker](images/v2-agents.webp)
 
+[See the session picker and agent chats on the HUD](../README.md#work-with-openclaw-codex-and-claude)
+
 ## Make the HUD yours
 
 Open **Core → Settings → Appearance → HUD layout** to choose how the conversation appears on the glasses. **Rokid Chat** shows the framed panel and **Open view** shows the transcript without the outline. In either layout, choose the **Rokid** or **Arc** menu style to use **Voice only** from the chat tools. Choose **Show chat panel** to see your transcript again during the same conversation.
