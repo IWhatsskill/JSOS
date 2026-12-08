@@ -39,6 +39,8 @@ Open [GitHub Releases](https://github.com/IWhatsskill/JSOS/releases) and choose 
 
 The screenshots and walkthrough use native Android UI renders with example data.
 
+Choose a color theme in **Core → Settings → Appearance → Color theme**. The gallery compares all four themes on the same chat and shows the layout and position choices on the monochrome glasses HUD. [Compare Core themes and HUD views](docs/SHOWCASE.md#compare-core-color-themes)
+
 ## Work with OpenClaw, Codex, and Claude
 
 Choose **New chat** in Core or **+ New** in the HUD session picker to start a separate conversation for the current agent. Select the previous session to return to its history.
@@ -78,6 +80,10 @@ Choose **Voice only** in the HUD chat tools for a larger animated companion. Swi
 </table>
 
 [See the full HUD workflow](docs/SHOWCASE.md#read-and-act-on-the-glasses)
+
+## Use JSOS alongside Hi Rokid
+
+Keep Hi Rokid installed and paired for Rokid’s native features. JSOS can use the Hi Rokid connection for HUD setup and operation. Leave the JSOS HUD to open a native feature, then reopen JSOS to continue the selected gateway chat. The active app controls what you see on the glasses. [Switch between Hi Rokid and JSOS](docs/GETTING_STARTED.md#switch-between-hi-rokid-and-jsos)
 
 ## How the devices share a session
 

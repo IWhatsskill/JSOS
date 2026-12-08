@@ -9,6 +9,14 @@ Download the Core, HUD, and optional Watch APKs for the same version from [GitHu
 3. Open Chat, select a session of your own for testing, and send a short message. Wait for the first reply. Chat works without speech provider keys. Enter your own provider keys if you want to use cloud speech features.
 4. On the Deck, open **HUD Link** and authorize the connection to the glasses you already paired in Hi Rokid. Direct Rokid mode requires the appropriate developer credentials. If you use a watch, open its companion app and check that Core is online and the watch shows the same session as the phone.
 
+## Switch between Hi Rokid and JSOS
+
+1. Keep the glasses paired in **Hi Rokid**. If using the Hi Rokid connection in Core, grant authorization from **Deck → HUD Link** when prompted.
+2. To use a native Rokid feature, leave or close the JSOS HUD and open the feature from the glasses or the Hi Rokid app as usual. For example, native navigation comes to the foreground when you start a route in Hi Rokid.
+3. To return to the JSOS conversation, reopen JSOS HUD on the glasses or use **Start HUD** in Core. Open the chat to continue the selected gateway session.
+
+If the Hi Rokid connection needs authorization again, reopen **HUD Link** in Core and repeat authorization. Native Rokid features and the JSOS HUD take turns in the foreground. [How the Hi Rokid connection works](ROKID.md)
+
 ## Check a HUD question or approval
 
 Ask your gateway agent a question from Core and open the same session in the HUD. If a supported **Ask User** card appears, choose one of the answers with the ring. Review the action shown on an **Approval** card before confirming. The available choices depend on your gateway.

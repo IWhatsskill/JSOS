@@ -4,6 +4,12 @@
 
 The gallery uses native Android UI renders with demo data. The agent and model names show an example gateway configuration.
 
+## Compare Core color themes
+
+In **Core → Settings → Appearance**, use **Color theme** to choose **Absolutely**, **Polarlicht**, **Aprikose**, or **Kobalt**. Absolutely is the default dark theme with a warm accent. Polarlicht uses teal, Aprikose uses a light warm palette, and Kobalt pairs a deep blue base with lime accents. Each screenshot shows the same chat.
+
+![The same Core conversation in Absolutely, Polarlicht, Aprikose and Kobalt](images/v2-core-appearances.webp)
+
 ## Choose a workspace agent
 
 **Core · Chat actions · Switch agent** opens the enabled agents from your gateway. Use the composer model control to browse the provider groups. Gateway configuration determines Codex and Claude access, model availability, and reasoning options.
@@ -12,7 +18,19 @@ The gallery uses native Android UI renders with demo data. The agent and model n
 
 ## Make the HUD yours
 
-**HUD · Settings** → **Display** puts reading size and vertical position in separate controls. **Chat & notifications** controls your own messages, how you send a draft, and companion notices. **Voice & audio** controls read aloud, voice provider, and where the sound plays. Ring and AR tools have their own settings groups.
+Open **Core → Settings → Appearance → HUD layout** to choose how the conversation appears on the glasses. **Rokid Chat** shows the framed panel and **Open view** shows the transcript without the outline. In either layout, choose the **Rokid** or **Arc** menu style to use **Voice only** from the chat tools. Choose **Show chat panel** to see your transcript again during the same conversation.
+
+![Rokid Chat, Open view and Voice only rendered by the green monochrome HUD](images/v2-hud-views.webp)
+
+The layout picker also offers **Current layout**, **Focus**, and **Conversation**. These change how the chat is presented. **Menu style** is a separate choice between **Classic**, **Rokid**, and **Arc**.
+
+![Current layout, Focus and Conversation with the same example chat](images/v2-hud-layout-presets.webp)
+
+Use **HUD position** to move the panel within the glasses’ display area. The examples below use the same small panel at the top, middle, and bottom. **Display** also offers reading size controls.
+
+![The same small HUD panel at the top, middle and bottom of the display](images/v2-hud-positions.webp)
+
+**Chat & notifications** controls your own messages, how you send a draft, and companion notices. **Voice & audio** controls read-aloud, voice provider, and where the sound plays. Ring and AR tools have their own settings groups. All HUD examples use the glasses’ green monochrome palette.
 
 ![Native HUD settings panels for Display, Chat & notifications, and Voice & audio](images/v2-hud-settings.webp)
 
@@ -21,6 +39,10 @@ The gallery uses native Android UI renders with demo data. The agent and model n
 Choose the framed layout or clear view, then browse the conversation with your configured glasses controls or ring. **Ask User** presents a question from the gateway. **Approvals** show the requested action before you confirm. **Keep listening** stays on the active normal chat until you stop the microphone from the chat tools.
 
 ![Framed chat, clear view, Ask User and approval shown as separate HUD views](images/v2-hud-workflow.webp)
+
+## Switch between Hi Rokid and JSOS
+
+Use the native Rokid features through Hi Rokid and return to JSOS when you want the agent chat. Both apps can stay installed. In JSOS, reopen the HUD to continue your current session. [Switching and reconnection steps](GETTING_STARTED.md#switch-between-hi-rokid-and-jsos)
 
 ## Continue on the watch
 
