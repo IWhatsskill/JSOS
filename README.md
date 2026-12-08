@@ -34,7 +34,7 @@
 > JSOS is a development preview for builders and testers. Download it, try it
 > with your own setup, and help shape what comes next.
 
-JSOS V2 uses a redesigned HUD and keeps the selected chat available across Core, glasses, and Watch. [See the V2 features and setup guide](https://github.com/IWhatsskill/JSOS/blob/v3.0.0-beta.2/README.md).
+JSOS V2 uses a redesigned HUD and keeps the selected chat available across Core, glasses, and Watch. [See the V2 features and setup guide](https://github.com/IWhatsskill/JSOS/blob/jsos-v2-beta/README.md) · [Compare themes and HUD layouts](https://github.com/IWhatsskill/JSOS/blob/jsos-v2-beta/docs/SHOWCASE.md).
 
 JSOS puts the agents you already work with into the spaces where you work.
 Talk to OpenClaw for conversation, context, and control. Use Codex when you
