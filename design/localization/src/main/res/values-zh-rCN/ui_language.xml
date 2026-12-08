@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ui_language_title">界面语言</string>
+    <string name="ui_language_system">系统语言</string>
+    <string name="ui_language_cancel">取消</string>
+</resources>

@@ -1,5 +1,8 @@
 package com.jsos.design.watch.screens
 
+import com.jsos.design.watch.R
+import com.jsos.design.localization.uiString
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -33,13 +36,13 @@ import com.jsos.design.icons.JsosIcons
 import com.jsos.design.watch.JsosWatchTheme
 import kotlin.math.abs
 
-private data class Tool(val title: String, val page: WatchPage, val icon: ImageVector, val x: Int, val y: Int)
+private data class Tool(val title: Int, val page: WatchPage, val icon: ImageVector, val x: Int, val y: Int)
 
 private val tools = listOf(
-    Tool("Brille", WatchPage.Glasses, JsosIcons.Hud, 0, -1),
-    Tool("Chat", WatchPage.Chat, JsosIcons.Chat, 1, 0),
-    Tool("Sprache", WatchPage.Voice, JsosIcons.Mic, 0, 1),
-    Tool("Sitzungen", WatchPage.Sessions, JsosIcons.List, -1, 0),
+    Tool(R.string.watch_glasses, WatchPage.Glasses, JsosIcons.Hud, 0, -1),
+    Tool(R.string.watch_chat, WatchPage.Chat, JsosIcons.Chat, 1, 0),
+    Tool(R.string.watch_voice, WatchPage.Voice, JsosIcons.Mic, 0, 1),
+    Tool(R.string.watch_sessions, WatchPage.Sessions, JsosIcons.List, -1, 0),
 )
 
 @Composable
@@ -60,7 +63,7 @@ internal fun WatchRegie(onBack: () -> Unit, onOpen: (WatchPage) -> Unit) {
             true
         }.focusRequester(focus).focusable(), horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        WatchPageHeader("Regie", onBack) { onOpen(WatchPage.Tools) }
+        WatchPageHeader(uiString(R.string.watch_controls), onBack) { onOpen(WatchPage.Tools) }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(bottom = 10.dp), contentAlignment = Alignment.Center) {
             val diameter = minOf(maxWidth * .84f, maxHeight)
             RegieWheel(diameter, selectedIndex, { selectedIndex = it }, { onOpen(tools[selectedIndex].page) })
@@ -86,10 +89,11 @@ private fun RegieWheel(diameter: androidx.compose.ui.unit.Dp, selectedIndex: Int
             )
         }
         tools.forEachIndexed { index, tool ->
+            val title = uiString(tool.title)
             val selected = index == selectedIndex
-            Box(Modifier.offset(x = middle * tool.x, y = middle * tool.y)
+            Box(Modifier.absoluteOffset(x = middle * tool.x, y = middle * tool.y)
                 .size(minOf(44.dp, diameter * .30f)).clip(CircleShape)
-                .semantics { contentDescription = tool.title; this.selected = selected }
+                .semantics { contentDescription = title; this.selected = selected }
                 .clickable(role = Role.Button, onClick = { select(index) }),
                 contentAlignment = Alignment.Center) {
                 Icon(tool.icon, null, Modifier.size(minOf(20.dp, diameter * .135f)).testTag("regie-icon-$index"),
@@ -97,9 +101,9 @@ private fun RegieWheel(diameter: androidx.compose.ui.unit.Dp, selectedIndex: Int
             }
         }
         Box(Modifier.size(inner * 1.65f).clip(CircleShape).background(c.surfaceRaised)
-            .clickable(role = Role.Button, onClickLabel = "Öffnen", onClick = execute)
+            .clickable(role = Role.Button, onClickLabel = uiString(R.string.watch_open), onClick = execute)
             .testTag("regie-open"), contentAlignment = Alignment.Center) {
-            Text(tools[selectedIndex].title, color = c.text, fontSize = 11.sp, lineHeight = 13.sp,
+            Text(uiString(tools[selectedIndex].title), color = c.text, fontSize = 11.sp, lineHeight = 13.sp,
                 textAlign = TextAlign.Center)
         }
     }

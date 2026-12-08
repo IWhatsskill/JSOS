@@ -60,24 +60,24 @@ class HudNotificationChoicesTest {
             }
         }
         compose.onNodeWithText("HUD Link").performScrollTo().performClick()
-        compose.onNodeWithText("Benachrichtigungen").performScrollTo().performClick()
-        compose.onNodeWithText("Keine App ausgewählt").assertIsDisplayed()
-        compose.onNodeWithText("Textvorschau").assertIsOff().performClick().assertIsOn()
+        compose.onNodeWithText("Notifications").performScrollTo().performClick()
+        compose.onNodeWithText("No apps selected").assertIsDisplayed()
+        compose.onNodeWithText("Text preview").assertIsOff().performClick().assertIsOn()
         compose.onNodeWithText("de.example.one").assertIsOff().performScrollTo().performClick().assertIsOn()
         compose.onNodeWithText("de.example.two").assertIsOff()
-        compose.onNodeWithText("App-Meldungen").performScrollTo().assertIsOn().performClick().assertIsOff()
-        compose.onNodeWithText("Textvorschau").assertIsOn()
+        compose.onNode(hasText("App notifications") and isToggleable()).assertIsOn().performClick().assertIsOff()
+        compose.onNodeWithText("Text preview").assertIsOn()
         compose.onNodeWithText("de.example.one").assertIsOn()
-        compose.onNodeWithText("App-Meldungen").performClick().assertIsOn()
+        compose.onNode(hasText("App notifications") and isToggleable()).performClick().assertIsOn()
 
         compose.onNode(hasSetTextAction()).performTextReplacement("Uhr")
         compose.onNode(hasText("Uhr") and isToggleable()).assertIsOff().performScrollTo().performClick()
-        compose.onNodeWithText("2 Apps ausgewählt").assertIsDisplayed()
+        compose.onNodeWithText("Selected apps: 2").assertIsDisplayed()
         compose.onNode(hasSetTextAction()).performTextReplacement("de.example.one")
         compose.onNode(hasText("de.example.one") and isToggleable()).assertIsOn().performClick()
         compose.runOnIdle { assertEquals(setOf("de.example.clock"), choices) }
-        compose.onNodeWithText("Zurück").performClick()
-        compose.onNodeWithText("Apps für die Brille auswählen").assertIsDisplayed()
+        compose.onNodeWithText("Back").performClick()
+        compose.onNodeWithText("Choose apps for the glasses").assertIsDisplayed()
     }
 
     @Test fun unavailableCatalogHasAnExplicitRetryThenShowsAnEmptySearch() {
@@ -93,11 +93,11 @@ class HudNotificationChoicesTest {
                 ) { Text("Android-Zugriff") }
             }
         }
-        compose.onNodeWithText("App-Liste konnte nicht geladen werden.").assertIsDisplayed()
-        compose.onNodeWithText("Erneut laden").performClick()
+        compose.onNodeWithText("Could not load the app list.").assertIsDisplayed()
+        compose.onNodeWithText("Reload").performClick()
         compose.onNodeWithText("Nachrichten").assertIsOff()
         compose.onNode(hasSetTextAction()).performTextReplacement("Kein Treffer")
-        compose.onNodeWithText("Keine passende App gefunden.").assertIsDisplayed()
+        compose.onNodeWithText("No matching apps.").assertIsDisplayed()
         compose.runOnIdle { assertEquals(1, retries) }
     }
 }

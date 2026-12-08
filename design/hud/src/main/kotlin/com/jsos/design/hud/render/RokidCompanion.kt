@@ -7,6 +7,7 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
@@ -33,14 +35,17 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import com.jsos.core.hud.document.HudCompanionPhase
 import com.jsos.design.hud.JsosHudTheme
 import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.random.Random
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 
-/** Hearing rings follow input. The mouth follows the separate, validated playback meter. */
+/** Hearing rings follow input. A separate playback meter drives the speaking face. */
 @Composable
 internal fun RokidCompanion(
     phase: HudCompanionPhase,
@@ -48,6 +53,7 @@ internal fun RokidCompanion(
     microphoneLevel: State<Float>? = null,
     blinkRandom: Random = Random.Default,
     speakerLevel: State<Float>? = null,
+    expanded: Boolean = false,
 ) {
     val ink = JsosHudTheme.colors.green
     val listening = phase == HudCompanionPhase.LISTENING
@@ -79,7 +85,7 @@ internal fun RokidCompanion(
         smoothed
     } else null
 
-    val cycle = if (listening && motion) {
+    val cycle = if (listening && motion && !expanded) {
         rememberInfiniteTransition(label = "Companion activity").animateFloat(
             initialValue = 0f,
             targetValue = 1f,
@@ -87,7 +93,7 @@ internal fun RokidCompanion(
             label = "Listening tilt",
         )
     } else null
-    val thought = if (thinking && motion) {
+    val thought = if (thinking && motion && !expanded) {
         rememberInfiniteTransition(label = "Companion thought").animateFloat(
             initialValue = 0f,
             targetValue = 1f,
@@ -95,6 +101,45 @@ internal fun RokidCompanion(
             label = "Head tilt",
         )
     } else null
+
+    // Keep the speaking face through gaps between words. Only a new speaking phase re-arms it.
+    val playbackStarted = remember(speaking) { mutableStateOf(false) }
+    LaunchedEffect(speaking, speakerLevel) {
+        if (speaking) {
+            if (speakerLevel != null) {
+                snapshotFlow { speakerLevel.value.audibleLevel() }.first { it > 0f }
+            }
+            playbackStarted.value = true
+        }
+    }
+    val speakingFace = speaking && playbackStarted.value
+    val turn = remember { Animatable(0f) }
+    LaunchedEffect(speakingFace, motion) {
+        val target = if (speakingFace) 1f else 0f
+        if (motion) {
+            val duration = if (speakingFace) 180 else 150
+            turn.animateTo(target, tween(durationMillis = duration, easing = FastOutSlowInEasing))
+        } else turn.snapTo(target)
+    }
+
+    // On the large view, a pose acknowledges each phase once. Speech keeps the measured bars.
+    val stageMotion = expanded && motion
+    val handIn = tween<Float>(180, easing = LinearOutSlowInEasing)
+    val handOut = tween<Float>(150, easing = FastOutSlowInEasing)
+    val listeningHand = animateFloatAsState(
+        if (stageMotion && listening) 1f else 0f, if (listening) handIn else handOut, label = "Listening palm",
+    )
+    val thinkingLook = animateFloatAsState(
+        if (stageMotion && thinking) 1f else 0f, if (thinking) handIn else handOut, label = "Thinking gaze",
+    )
+    val replyHand = remember { Animatable(0f) }
+    LaunchedEffect(stageMotion, speakingFace) {
+        if (stageMotion && speakingFace) {
+            replyHand.animateTo(1f, handIn)
+            delay(220)
+        }
+        replyHand.animateTo(0f, handOut)
+    }
 
     Box(modifier.drawWithCache {
         // Draw in one coordinate system so fine details, gradients and pen widths scale together.
@@ -127,6 +172,7 @@ internal fun RokidCompanion(
             cubicTo(21.3f, 27.5f, 20.8f, 24.9f, 20.8f, 22.2f)
             close()
         }
+        val hands = if (expanded) RokidCompanionHands(ink) else null
         val rim = Stroke(width = 1.9f, cap = StrokeCap.Round, join = StrokeJoin.Round)
         val waveStroke = Stroke(width = 1.45f, cap = StrokeCap.Round)
         val cushion = Brush.radialGradient(
@@ -136,19 +182,24 @@ internal fun RokidCompanion(
         onDrawBehind {
             if (unit <= 0f) return@onDrawBehind
             val playback = if (speaking) speakerLevel?.value.audibleLevel() else 0f
-            val audio = if (listening) amplitude?.value.audibleLevel() else playback
-            val waveLevel = sqrt(audio)
-            val thoughtPose = thought?.value ?: 0f
-            val listenPose = sin((cycle?.value ?: 0f) * 2.0 * PI).toFloat()
-            val speakPose = if (motion) sqrt(playback) else 0f
-            val lift = -1.45f * listenPose - 3.2f * thoughtPose - 1.65f * speakPose
-            val tilt = 2.4f * listenPose - 5f * thoughtPose + 2.5f * speakPose
+            val waveLevel = sqrt(if (listening) amplitude?.value.audibleLevel() else 0f)
+            val thoughtPose = if (stageMotion) thinkingLook.value else thought?.value ?: 0f
+            val listenPose = if (stageMotion) listeningHand.value * (.24f + waveLevel * .36f)
+                else sin((cycle?.value ?: 0f) * 2.0 * PI).toFloat()
+            val turnProgress = if (motion) turn.value else if (speakingFace) 1f else 0f
+            val showSpeakingFace = turnProgress >= .5f
+            // Project a half turn onto the canvas. A slim edge remains visible at its midpoint.
+            val width = abs(cos(PI * turnProgress).toFloat()).coerceAtLeast(.10f)
+            val faceScaleX = if (showSpeakingFace) -width else width
+            val lift = -1.45f * listenPose - 3.2f * thoughtPose
+            val tilt = 2.4f * listenPose - (if (expanded) 8f else 5f) * thoughtPose
             withTransform({
                 translate(left, top)
                 scale(unit, unit, Offset.Zero)
             }) {
                 // In the reading card the frame meets the companion here. Preserve black gaps.
-                drawRect(Color.Black, Offset(7f, 14f), Size(58f, 17f))
+                if (!expanded) drawRect(Color.Black, Offset(7f, 14f), Size(58f, 17f))
+                if (stageMotion) hands?.draw(this, ink, listeningHand.value, replyHand.value)
                 withTransform({
                     translate(36f, 45f)
                     scale(1f + lift * .045f, .27f, Offset.Zero)
@@ -170,6 +221,7 @@ internal fun RokidCompanion(
                 withTransform({
                     translate(0f, lift)
                     if (tilt != 0f) rotate(tilt, Offset(36f, 27f))
+                    if (faceScaleX != 1f) scale(faceScaleX, 1f, Offset(36f, 27f))
                 }) {
                     val ear = ink.copy(alpha = .78f)
                     drawRoundRect(ear, Offset(13.4f, 17.6f), Size(5.5f, 10.4f), CornerRadius(2.6f))
@@ -178,16 +230,29 @@ internal fun RokidCompanion(
                     drawPath(shell, shellFill)
                     drawPath(shell, shellRim, style = rim)
                     drawPath(face, Color.Black.copy(alpha = .93f))
-                    val height = 5.1f * openness.value
-                    val inset = (5.1f - height) * .5f
-                    val eyes = Size(4f, height)
-                    val corner = CornerRadius(1.9f, minOf(1.9f, height * .5f))
-                    drawRoundRect(ink, Offset(28.1f, 20.2f + inset), eyes, corner)
-                    drawRoundRect(ink, Offset(39.2f, 20.1f + inset), eyes, corner)
-                    if (playback > 0f) {
-                        val opening = if (motion) playback else .45f
-                        val mouthHeight = .85f + 3.8f * opening
-                        drawOval(ink, Offset(32.4f, 29.1f - mouthHeight / 2f), Size(7.2f, mouthHeight))
+                    if (showSpeakingFace) {
+                        val energy = sqrt(playback)
+                        val amplitude = if (motion) energy else 0f
+                        val barInk = ink.copy(alpha = .64f + .36f * energy)
+                        for (bar in -1..1) {
+                            val peak = if (bar == 0) 12f else 7f
+                            val barHeight = 3f + peak * amplitude
+                            drawRoundRect(
+                                barInk,
+                                Offset(34.4f + bar * 6.4f, 24.5f - barHeight / 2f),
+                                Size(3.2f, barHeight),
+                                CornerRadius(1.6f, minOf(1.6f, barHeight / 2f)),
+                            )
+                        }
+                    } else {
+                        val focus = if (stageMotion) thinkingLook.value else 0f
+                        val height = 5.1f * openness.value * (1f - .16f * focus)
+                        val inset = (5.1f - height) * .5f
+                        val eyes = Size(4f, height)
+                        val corner = CornerRadius(1.9f, minOf(1.9f, height * .5f))
+                        val gaze = Offset(2.2f * focus, -3f * focus)
+                        drawRoundRect(ink, Offset(28.1f, 20.2f + inset) + gaze, eyes, corner)
+                        drawRoundRect(ink, Offset(39.2f, 20.1f + inset) + gaze, eyes, corner)
                     }
                 }
             }

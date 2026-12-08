@@ -18,14 +18,34 @@ data class HudInputBody(
     val n: Long = 0,
     /** Only a card actually visible when the gesture started carries a target. */
     val prompt: HudPromptTarget? = null,
+    /** Opaque identity of the notice that owned the input when the gesture started. */
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val noticeId: String? = null,
+    /** Scope of the photo button that was visible when the wearer tapped. */
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val photoTarget: HudPhotoTarget? = null,
 )
 
 @Serializable
 data class HudPromptTarget(val coreSession: String, val windowId: Long, val row: Int)
 
+@Serializable
+data class HudPhotoTarget(val coreSession: String, val windowId: Long)
+
 object HudInputKinds {
+    /** The HUD is hidden locally and cannot offer STOP for an open microphone. */
+    const val HUD_HIDDEN = "hud-hidden"
+
+    const val APP_NOTICE_OPEN = "app-notice.open"
+    const val APP_NOTICE_DISMISS = "app-notice.dismiss"
+
     /** The wearer left the HUD locally; Core ends its active capture and playback. */
     const val EXIT = "exit"
+
+    /** The wearer opened the HUD and wants the current gateway chat at its newest entry. */
+    const val OPEN_CHAT = "openChat"
 
     /** The wearer triggered the configured triple-tap shortcut on the phone. */
     const val RING_EXTENSION = "ring.extension"
@@ -55,6 +75,9 @@ object HudInputKinds {
     /** Take a picture with the glasses camera and send it into the session. */
     const val PHOTO = "photo"
 
+    /** The wearer activated the visible shortcut for a one-shot photo analysis. */
+    const val PHOTO_ANALYSIS = "photo.analysis"
+
     /** Open the menu, or close it again; Core decides what is on it (protocol 3.1). */
     const val MENU = "menu"
 
@@ -75,7 +98,13 @@ object HudInputKinds {
 @Serializable
 data class HudStatusBody(
     val ring: String = "",
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val ringForget: HudRingForgetResult? = null,
 )
+
+@Serializable
+data class HudRingForgetResult(val id: String, val forgotten: Boolean)
 
 object RingStatus {
     /** The ring bridge (accessibility service) is off. */
@@ -89,7 +118,7 @@ object RingStatus {
 /**
  * A command for the glasses from Core, for what only the glasses can do: Rokid's own AR capture
  * lives in a system service on the glasses, the R08 ring is paired to the glasses. The glasses
- * answer nothing; the wearer sees the result. [value] carries the argument where a kind has one.
+ * return status for actions that require confirmation. [value] carries the argument where a kind has one.
  */
 @Serializable
 data class HudCommandBody(
@@ -141,6 +170,7 @@ object HudCommandKinds {
 
     /** Enable voice gestures with a manually dark display; value is on or off. */
     const val DARK_VOICE_ENABLED = "dark-voice-enabled"
+    const val UI_LANGUAGE = "ui.language"
 
     /** Idempotent request; the HUD reports its actual state back with MANUAL_DARK_ON/OFF. */
     const val MANUAL_DARK_SET = "display.manualDark"

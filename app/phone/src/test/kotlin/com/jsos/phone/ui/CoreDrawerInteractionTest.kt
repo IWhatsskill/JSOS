@@ -59,22 +59,22 @@ class CoreDrawerInteractionTest {
         val runtime = TestRuntime(client)
         compose.setContent { JsosPhoneTheme { JsosCoreApp(runtime) } }
         compose.onNodeWithText("Settings").performClick()
-        compose.onNodeWithText("Darstellung").performScrollTo().performClick()
-        compose.onNodeWithText("Ist-Stand").assertIsDisplayed()
+        compose.onNodeWithText("Appearance").performScrollTo().performClick()
+        compose.onNodeWithText("Current layout").assertIsDisplayed()
 
         val sheetOption = hasAnyAncestor(hasScrollToIndexAction())
-        val layouts = listOf("focus" to "Fokus", "dialog" to "Dialog", "glance" to "Freisicht", "rokid_chat" to "Rokid Chat", "classic" to "Ist-Stand")
+        val layouts = listOf("focus" to "Focus", "dialog" to "Conversation", "glance" to "Open view", "rokid_chat" to "Rokid Chat", "classic" to "Current layout")
         for ((id, label) in layouts) {
-            compose.onNodeWithText("HUD-Ansicht").performScrollTo().performClick()
+            compose.onNodeWithText("HUD layout").performScrollTo().performClick()
             compose.onNode(sheetOption and hasText(label)).performClick()
             compose.onNodeWithText(label).assertIsDisplayed()
             assertEquals(id, runtime.hud.hudLayout.value)
             compose.onNodeWithText("Absolutely").assertIsDisplayed()
         }
-        compose.onNodeWithText("Farbstimmung").performClick()
+        compose.onNodeWithText("Color theme").performClick()
         compose.onNode(sheetOption and hasText("Polarlicht")).performClick()
         compose.onNodeWithText("Polarlicht").assertIsDisplayed()
-        compose.onNodeWithText("Ist-Stand").assertIsDisplayed()
+        compose.onNodeWithText("Current layout").assertIsDisplayed()
         assertEquals("classic", runtime.hud.hudLayout.value)
     }
 
@@ -84,10 +84,10 @@ class CoreDrawerInteractionTest {
         runtime.hud.setHudLayout("rokid_chat")
         compose.setContent { JsosPhoneTheme { JsosCoreApp(runtime) } }
         compose.onNodeWithText("Settings").performClick()
-        compose.onNodeWithText("Darstellung").performScrollTo().performClick()
+        compose.onNodeWithText("Appearance").performScrollTo().performClick()
         val isOption = hasAnyAncestor(hasScrollToIndexAction())
-        for ((id, label) in listOf("rokid" to "Rokid", "jarvis" to "Bogen", "classic" to "Klassisch")) {
-            compose.onNodeWithText("Menüstil").performScrollTo().performClick()
+        for ((id, label) in listOf("rokid" to "Rokid", "jarvis" to "Arc", "classic" to "Classic")) {
+            compose.onNodeWithText("Menu style").performScrollTo().performClick()
             compose.onNode(isOption and hasText(label)).performClick()
             compose.onNodeWithText(label).assertIsDisplayed()
             assertEquals(id, runtime.hud.hudMenuStyle.value)
@@ -102,15 +102,15 @@ class CoreDrawerInteractionTest {
         runtime.connect()
         compose.setContent { JsosPhoneTheme { JsosCoreApp(runtime) } }
         compose.waitUntil(5_000) { client.currentSessionKey.value == gateway.mainSessionKey }
-        compose.onNodeWithText("Kontrollraum").assertIsDisplayed()
+        compose.onNodeWithText("Control room").assertIsDisplayed()
 
         compose.onRoot().performTouchInput {
             swipe(Offset(width * 0.06f, height * 0.43f), Offset(width * 0.83f, height * 0.43f), 320L)
         }
-        compose.onNodeWithText("Gespräche").assertIsDisplayed()
+        compose.onNodeWithText("Conversations").assertIsDisplayed()
         compose.onNodeWithTag("core-drawer-list").performScrollToNode(hasText("Voice"))
         val inDrawer = hasAnyAncestor(hasTestTag("core-drawer-list"))
-        compose.onNode(hasText("Einstellungen") and inDrawer).assertDoesNotExist()
+        compose.onNode(hasText("Settings") and inDrawer).assertDoesNotExist()
         compose.onNode(hasText("Settings") and inDrawer).assertDoesNotExist()
         compose.onNode(hasText("Alle Einstellungen") and inDrawer).assertDoesNotExist()
         compose.onNode(hasText("Rokid HUD · Offline") and hasClickAction()).assertDoesNotExist()
@@ -119,18 +119,18 @@ class CoreDrawerInteractionTest {
         compose.onRoot().performTouchInput {
             swipe(Offset(width * 0.78f, height * 0.43f), Offset(width * 0.05f, height * 0.43f), 320L)
         }
-        compose.onNodeWithText("Gespräche").assertDoesNotExist()
+        compose.onNodeWithText("Conversations").assertDoesNotExist()
         compose.onNodeWithText("Settings").performClick()
-        compose.onNodeWithText("Darstellung").assertExists()
+        compose.onNodeWithText("Appearance").assertExists()
         compose.onNodeWithText("Home").performClick()
 
-        compose.onNodeWithText("Chat öffnen").performClick()
+        compose.onNodeWithText("Open chat").performClick()
 
-        compose.onNodeWithContentDescription("Modell").performClick()
-        compose.onNodeWithText("Modell wählen").assertIsDisplayed()
-        compose.onNodeWithText("Schließen").performClick()
-        compose.onNodeWithText("Modell wählen").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Sitzung").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Model").performClick()
+        compose.onNodeWithText("Choose model").assertIsDisplayed()
+        compose.onNodeWithText("Close").performClick()
+        compose.onNodeWithText("Choose model").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Session").assertIsDisplayed()
         assertEquals(gateway.mainSessionKey, client.currentSessionKey.value)
     }
 }

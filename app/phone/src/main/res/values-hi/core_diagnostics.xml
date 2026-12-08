@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="jsos_diagnostics_permissions">अनुमतियाँ</string>
+    <string name="jsos_diagnostics_microphone">माइक्रोफ़ोन</string>
+    <string name="jsos_diagnostics_location">स्थान</string>
+    <string name="jsos_diagnostics_nearby_devices">आस-पास के डिवाइस</string>
+    <string name="jsos_diagnostics_app_notifications">ऐप की सूचनाएँ</string>
+    <string name="jsos_diagnostics_manage_app_access">ऐप की अनुमतियाँ प्रबंधित करें</string>
+    <string name="jsos_diagnostics_settings_unavailable">Android की सेटिंग नहीं खोली जा सकी।</string>
+    <string name="jsos_diagnostics_connecting">कनेक्ट हो रहा है</string>
+    <string name="jsos_diagnostics_pairing_required">पेयर करना ज़रूरी है</string>
+    <string name="jsos_diagnostics_retrying">फिर से कनेक्ट हो रहा है</string>
+    <string name="jsos_diagnostics_connection_error">कनेक्शन में गड़बड़ी</string>
+    <string name="jsos_diagnostics_granted">अनुमति है</string>
+    <string name="jsos_diagnostics_denied">अनुमति नहीं है</string>
+    <string name="jsos_diagnostics_precise">सटीक</string>
+    <string name="jsos_diagnostics_approximate">अनुमानित</string>
+</resources>

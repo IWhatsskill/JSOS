@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hud_local_unpin">إلغاء التثبيت</string>
+    <string name="hud_local_brightness">السطوع %1$d/%2$d</string>
+    <string name="hud_local_brightness_unavailable">السطوع غير متاح</string>
+    <string name="hud_local_link_idle">لم يبدأ الاتصال</string>
+    <string name="hud_local_link_start">بدء جسر CXR</string>
+    <string name="hud_local_link_search">بانتظار JSOS Core على الهاتف</string>
+    <string name="hud_local_link_lost">انقطع الاتصال بالهاتف</string>
+    <string name="hud_local_link_ready">Core %1$s متصل</string>
+    <string name="hud_local_exit">خروج</string>
+    <string name="hud_local_update_core">حدّث JSOS Core للرد هنا.</string>
+    <string name="hud_local_chat_pinned">ثُبّتت المحادثة.</string>
+    <string name="hud_local_chat_unpinned">أُلغي تثبيت المحادثة.</string>
+    <string name="hud_local_app_missing">لا يوجد تطبيق بهذا الاسم على النظارة.</string>
+    <string name="hud_local_app_ambiguous">عدة تطبيقات على النظارة تطابق هذا الاسم.</string>
+    <string name="hud_local_app_open_failed">تعذّر فتح التطبيق على النظارة.</string>
+    <string name="hud_local_ring_regular">تدير تطبيق JSOS العادية الخاتم.</string>
+    <string name="hud_local_ring_unknown">تعذّر تحديد التطبيق الذي يدير الخاتم.</string>
+    <string name="hud_local_state_off">متوقف</string>
+    <string name="hud_local_state_start">بدء</string>
+    <string name="hud_local_state_search">بحث</string>
+    <string name="hud_local_state_ready">جاهز</string>
+    <string name="hud_local_state_lost">انقطع</string>
+    <string name="hud_local_state_failed">فشل</string>
+</resources>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_service_channel">Core bağlantısı</string>
+    <string name="maps_navigation_service">JSOS · Göstergede navigasyon ve bildirimler</string>
+    <string name="pressure_permission_title">JSOS’ta tansiyon</string>
+    <string name="pressure_permission_info">Gözlük menüsünde Tansiyon seçildiğinde JSOS, son 30 günün izin verilen en güncel ölçümünü okur. Değer ve ölçümün özgün saati doğrudan bağlantı üzerinden gözlüğe gönderilir. Ek arka plan erişimi, Pixel kilitliyken okumayı sağlar. Health Connect üzerinden erişimi iptal edebilirsiniz.</string>
+</resources>

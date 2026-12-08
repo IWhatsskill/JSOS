@@ -135,7 +135,9 @@ class HudAppNoticeGeometryTest {
                 assertEquals(frame.left, footer.left, 1f)
                 assertEquals(frame.right, footer.right, 1f)
                 assertEquals(frame.left, base.getValue("hud-clock").left, 1f)
-                assertEquals(frame.right, textBounds("100%").right, 1f)
+                val battery = base.getValue("hud-battery-icon")
+                assertEquals(frame.right, bounds("hud-battery-level").right, 1f)
+                assertEquals(2f, textBounds("100").left - battery.right, 1f)
                 if (menuOpen) {
                     assertEquals(frame.center.x, textBounds("Chat").center.x, 1f)
                     assertTrue(bounds("rokid-selected").bottom < footer.top)
@@ -235,7 +237,7 @@ class HudAppNoticeGeometryTest {
     }
 
     @Test
-    fun brighterChatOutlineKeepsTwoPixelEdgesAndAnAttachedCompanion() {
+    fun fineChatOutlineKeepsOnePixelEdgesAndAnAttachedCompanion() {
         render()
         for (area in ViewPosition.entries) {
             for (preset in ChatPanelSize.entries) {
@@ -253,13 +255,11 @@ class HudAppNoticeGeometryTest {
                 val bitmap = image("rokid-chat-frame")
                 val middleX = bitmap.width / 2
                 val middleY = bitmap.height / 2
-                for (inset in 0..1) {
-                    assertTrue("$area/$preset top outline pixel $inset", Color.green(bitmap.getPixel(middleX, inset)) >= 170)
-                    assertTrue("$area/$preset left outline pixel $inset", Color.green(bitmap.getPixel(inset, middleY)) >= 170)
-                }
+                assertTrue("$area/$preset top outline", Color.green(bitmap.getPixel(middleX, 0)) >= 170)
+                assertTrue("$area/$preset left outline", Color.green(bitmap.getPixel(0, middleY)) >= 170)
                 assertEquals("Frame should have an unlit rounded corner", 0, Color.green(bitmap.getPixel(0, 0)))
-                assertEquals("Two-pixel top edge must not fill the card", 0, Color.green(bitmap.getPixel(middleX, 2)))
-                assertEquals("Two-pixel side edge must not fill the card", 0, Color.green(bitmap.getPixel(2, middleY)))
+                assertEquals("Top edge is one pixel wide", 0, Color.green(bitmap.getPixel(middleX, 1)))
+                assertEquals("Side edge is one pixel wide", 0, Color.green(bitmap.getPixel(1, middleY)))
                 assertEquals(frame.center.x, badge.center.x, 1f)
                 assertTrue("$area/$preset face stays on the lower frame edge", frame.bottom in badge.top..badge.bottom)
 
@@ -282,8 +282,10 @@ class HudAppNoticeGeometryTest {
     }
 
     @Test
-    fun resizesTheDisplayedFrameWithoutMovingNavigationOrControls() {
+    fun repositionsEveryChatHeightWithoutMovingNavigationOrControls() {
         render()
+        val fullSizes = mutableMapOf<ChatPanelSize, Float>()
+        val tops = mutableMapOf<Pair<ViewPosition, ChatPanelSize>, Float>()
         for (area in ViewPosition.entries) {
             compose.runOnIdle {
                 doc.value = document.copy(view = document.view.copy(position = area, size = ViewSize.COMPACT,
@@ -299,10 +301,10 @@ class HudAppNoticeGeometryTest {
             compose.onNodeWithTag("rokid-gesture-hints").assertDoesNotExist()
             compose.onNodeWithText("Weiter: Chathöhe").assertDoesNotExist()
             compose.runOnIdle { heightMode.value = ChatHeightMode.FOCUSED }
-            compose.onNodeWithText("Blättern").assertIsDisplayed()
-            compose.onNodeWithText("Chathöhe").assertIsDisplayed()
-            compose.onNodeWithText("Tippen zum Verstellen").assertIsDisplayed()
-            compose.onNodeWithText("Weiter: Apps").assertIsDisplayed()
+            compose.onNodeWithText("Scroll").assertIsDisplayed()
+            compose.onNodeWithText("Chat height").assertIsDisplayed()
+            compose.onNodeWithText("Tap to adjust").assertIsDisplayed()
+            compose.onNodeWithText("Next: Apps").assertIsDisplayed()
             assertEquals(standard, bounds("rokid-chat-frame"))
             assertEquals(restingFace, bounds("rokid-chat-badge"))
             assertEquals(before, anchors.associateWith(::bounds))
@@ -317,8 +319,17 @@ class HudAppNoticeGeometryTest {
                 assertEquals(frame.center.x, face.center.x, 1f)
                 assertTrue("Face enters edit controls: $face, $hints", face.bottom < hints.top)
                 assertTrue(hints.bottom < bounds("hud-clock").top)
-                compose.onNodeWithText("Chathöhe · ${preset.label}").assertIsDisplayed()
-                compose.onNodeWithText("Tippen zum Speichern").assertIsDisplayed()
+                val name = when (preset) {
+                    ChatPanelSize.SMALL -> "Small"
+                    ChatPanelSize.STANDARD -> "Standard"
+                    ChatPanelSize.LARGE -> "Large"
+                }
+                compose.onNodeWithText("Chat height · $name").assertIsDisplayed()
+                compose.onNodeWithText("Tap to save").assertIsDisplayed()
+                if (area == ViewPosition.FULL) fullSizes[preset] = frame.height
+                assertEquals("$area/$preset preserves the full frame height",
+                    fullSizes.getValue(preset), frame.height, 0f)
+                tops[area to preset] = frame.top
                 saveScreenshot("chat-height-${area.name}-${preset.name}.png")
                 frame.height
             }
@@ -337,9 +348,18 @@ class HudAppNoticeGeometryTest {
             assertEquals(before, anchors.associateWith(::bounds))
         }
 
+        for (preset in ChatPanelSize.entries) {
+            val upper = tops.getValue(ViewPosition.FULL to preset)
+            val middle = tops.getValue(ViewPosition.MID to preset)
+            val lower = tops.getValue(ViewPosition.BOTTOM to preset)
+            assertTrue("$preset stays within the available range: $upper/$middle/$lower", upper <= middle && middle <= lower)
+            assertEquals("$preset MID is centered between its limits", (upper + lower) / 2f, middle, 1f)
+            if (preset == ChatPanelSize.SMALL) assertTrue("Small can use its available travel", upper < middle && middle < lower)
+        }
+
         // Old Core documents and other surfaces have no resize affordance or saved-size override.
         compose.runOnIdle { doc.value = document; heightMode.value = ChatHeightMode.EDITING }
-        compose.onNodeWithText("Tippen zum Speichern").assertDoesNotExist()
+        compose.onNodeWithText("Tap to save").assertDoesNotExist()
         compose.onNodeWithText("Weiter: Chathöhe").assertDoesNotExist()
     }
 
@@ -376,7 +396,7 @@ class HudAppNoticeGeometryTest {
         assertTrue(bounds("hud-arrow-straight").right <= textBounds("80 m").left)
         compose.onNodeWithTag("hud-arrow-left").assertDoesNotExist()
         compose.onNodeWithTag("hud-arrow-right").assertDoesNotExist()
-        compose.onNodeWithText("danach").assertDoesNotExist()
+        compose.onNodeWithText("Then").assertDoesNotExist()
         assertEquals(chat, bounds("rokid-chat-frame"))
 
         show(HudNavigation("Links abbiegen", "left"))
@@ -386,7 +406,7 @@ class HudAppNoticeGeometryTest {
         show(HudNavigation("Im Kreisverkehr die zweite Ausfahrt nehmen", "unknown"))
         compose.onNodeWithText("Im Kreisverkehr die zweite Ausfahrt nehmen").assertIsDisplayed()
         compose.onNodeWithTag("hud-arrow-left").assertDoesNotExist()
-        compose.onNodeWithText("danach").assertDoesNotExist()
+        compose.onNodeWithText("Then").assertDoesNotExist()
 
         show(null)
         compose.onNodeWithTag("hud-navigation").assertDoesNotExist()
@@ -404,7 +424,7 @@ class HudAppNoticeGeometryTest {
             }
             val main = textBounds(clause.orEmpty().ifBlank { "Rechts" })
             assertTrue(main.bottom <= bounds("hud-arrow-left").top)
-            compose.onNodeWithText("danach").assertIsDisplayed()
+            compose.onNodeWithText("Then").assertIsDisplayed()
             compose.onNodeWithText(words).assertDoesNotExist()
             compose.onNodeWithContentDescription(words).assertIsDisplayed()
         }

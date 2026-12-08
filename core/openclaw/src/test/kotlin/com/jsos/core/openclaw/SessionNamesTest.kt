@@ -114,24 +114,24 @@ class SessionNamesTest {
         assertEquals(
             "General",
             SessionNames.stableDisplayName(
-                "agent:main:discord:channel:1234567890123456789",
-                displayName = "1234567890123456789 #general",
+                "agent:main:discord:channel:1200000000000000001",
+                displayName = "1200000000000000001 #general",
             ),
         )
         assertEquals(
             "Discord",
             SessionNames.stableDisplayName(
-                "agent:main:discord:channel:1234567890123456789",
-                displayName = "1234567890123456789",
+                "agent:main:discord:channel:1200000000000000001",
+                displayName = "1200000000000000001",
                 label = "Discord",
             ),
         )
         assertEquals(
-            "Planning · Review",
-            SessionNames.stableDisplayName("agent:review:discord:channel:1234567890123456789", "\uD83E\uDD9E-planning"),
+            "Notes · Review",
+            SessionNames.stableDisplayName("agent:review:discord:channel:1200000000000000001", "\uD83E\uDD9E-notes"),
         )
         val idOnly =
-            SessionInfo(key = "agent:main:discord:channel:1234567890123456789", displayName = "1234567890123456789")
+            SessionInfo(key = "agent:main:discord:channel:1200000000000000001", displayName = "1200000000000000001")
         assertEquals("Discord", idOnly.name)
         assertTrue(SessionNames.shouldShowInPicker(idOnly))
         assertTrue(SessionNames.shouldShowInPicker(SessionInfo(key = "agent:main:telegram:default:direct:42")))

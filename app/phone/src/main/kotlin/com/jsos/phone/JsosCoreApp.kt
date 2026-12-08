@@ -1,5 +1,9 @@
 package com.jsos.phone
 
+import com.jsos.design.localization.uiString
+import com.jsos.design.localization.ProvideUiLanguage
+import com.jsos.design.localization.UiResources
+
 import android.Manifest
 import android.app.NotificationManager
 import android.content.ActivityNotFoundException
@@ -40,6 +44,7 @@ import com.jsos.phone.ui.ToolActivityRow
 import com.jsos.phone.ui.rememberPhoneChatAttachments
 import com.jsos.design.phone.screens.HomeActions
 import com.jsos.design.phone.screens.HomeScreen
+import com.jsos.design.phone.screens.PhoneSettingsLink
 import com.jsos.design.phone.screens.PhoneSettingsPage
 import com.jsos.design.phone.screens.RecognitionCardActions
 import com.jsos.design.phone.screens.SettingsActions
@@ -55,6 +60,7 @@ import com.jsos.phone.core.CoreRuntime
 import com.jsos.phone.ui.ChatViewModel
 import com.jsos.phone.ui.CoreMenuShell
 import com.jsos.phone.ui.HomeViewModel
+import com.jsos.phone.ui.CoreDiagnostics
 import com.jsos.phone.ui.RecognitionSettingsViewModel
 import com.jsos.phone.ui.SettingsViewModel
 import com.jsos.phone.ui.VoiceSettingsViewModel
@@ -67,14 +73,23 @@ import com.jsos.transport.rokid.HiRokidAuthorization
  */
 @Composable
 fun JsosCoreApp(runtime: CoreRuntime) {
+    val uiLanguage by runtime.uiLanguage.collectAsStateWithLifecycle()
+    ProvideUiLanguage(uiLanguage, mirrorLayout = true) {
+        JsosCoreAppContent(runtime, uiLanguage)
+    }
+}
+
+@Composable
+private fun JsosCoreAppContent(runtime: CoreRuntime, uiLanguage: String) {
     var tab by rememberSaveable { mutableStateOf(JsosTab.Home) }
     var chatEntry by remember { mutableIntStateOf(0) }
-    // A screen a optional module added (extension interfaces), open over the tabs; none in the public app.
+    // A screen a private overlay added (docs/decisions/0004), open over the tabs; none in the public app.
     var extensionScreen by rememberSaveable { mutableStateOf<String?>(null) }
     var settingsPage by rememberSaveable { mutableStateOf(PhoneSettingsPage.Overview) }
     var settingsOrigin by rememberSaveable { mutableStateOf<JsosTab?>(null) }
     var originTool by rememberSaveable { mutableStateOf<String?>(null) }
     var originPage by rememberSaveable { mutableStateOf(PhoneSettingsPage.Overview) }
+    var settingsReturnPage by rememberSaveable { mutableStateOf<PhoneSettingsPage?>(null) }
     val onTab: (JsosTab) -> Unit = {
         if (it == JsosTab.Chat && tab == JsosTab.Chat) chatEntry++
         extensionScreen = null
@@ -83,6 +98,7 @@ fun JsosCoreApp(runtime: CoreRuntime) {
         settingsOrigin = null
         originTool = null
         originPage = PhoneSettingsPage.Overview
+        settingsReturnPage = null
     }
     val openSettings: (PhoneSettingsPage) -> Unit = { page ->
         if (tab != JsosTab.Settings || extensionScreen != null) {
@@ -94,13 +110,23 @@ fun JsosCoreApp(runtime: CoreRuntime) {
         settingsPage = page
         tab = JsosTab.Settings
     }
+    fun openDiagnosticsTarget(page: PhoneSettingsPage) {
+        settingsReturnPage = settingsPage
+        settingsPage = page
+    }
     val settingsBack: () -> Unit = {
-        settingsPage = if (originTool == null) PhoneSettingsPage.Overview else originPage
-        extensionScreen = originTool
-        settingsOrigin?.let { tab = it }
-        settingsOrigin = null
-        originTool = null
-        originPage = PhoneSettingsPage.Overview
+        val returnPage = settingsReturnPage
+        if (returnPage != null) {
+            settingsPage = returnPage
+            settingsReturnPage = null
+        } else {
+            settingsPage = if (originTool == null) PhoneSettingsPage.Overview else originPage
+            extensionScreen = originTool
+            settingsOrigin?.let { tab = it }
+            settingsOrigin = null
+            originTool = null
+            originPage = PhoneSettingsPage.Overview
+        }
     }
     BackHandler(enabled = extensionScreen != null || tab != JsosTab.Home) {
         when {
@@ -119,14 +145,15 @@ fun JsosCoreApp(runtime: CoreRuntime) {
     val context = LocalContext.current
     val weatherPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
         runtime.hud.setWeatherEnabled(allowed)
-        if (!allowed) android.widget.Toast.makeText(context, "Standortwetter braucht den ungefähren Standort.", android.widget.Toast.LENGTH_SHORT).show()
+        if (!allowed) android.widget.Toast.makeText(context, UiResources(context, runtime.uiLanguage.value).text(R.string.jsos_core_shell_weather_location), android.widget.Toast.LENGTH_SHORT).show()
     }
     val primaryTool = stringResource(R.string.jsos_home_primary_tool)
     val secondaryTool = stringResource(R.string.jsos_home_secondary_tool)
     val featuredOrder = remember(primaryTool, secondaryTool) { listOf(primaryTool, secondaryTool).filter(String::isNotBlank) }
     val tools = runtime.extensionScreens
     val quickActions = remember(tools, featuredOrder) {
-        tools.sortedBy { tool -> featuredOrder.indexOf(tool.id).takeIf { it >= 0 } ?: Int.MAX_VALUE }
+        tools.filter { it.showInTools }
+            .sortedBy { tool -> featuredOrder.indexOf(tool.id).takeIf { it >= 0 } ?: Int.MAX_VALUE }
             .map { QuickAction(it.label, it.icon, id = "extension:${it.id}") }
     }
     LaunchedEffect(Unit) {
@@ -211,7 +238,7 @@ fun JsosCoreApp(runtime: CoreRuntime) {
                                     HomeActions.HUD -> openSettings(PhoneSettingsPage.Hud)
                                     HomeActions.GATEWAY -> openSettings(PhoneSettingsPage.Gateway)
                                     else ->
-                                        runtime.extensionScreens.firstOrNull { "extension:${it.id}" == id }?.let {
+                                        tools.firstOrNull { it.showInTools && "extension:${it.id}" == id }?.let {
                                             extensionScreen = it.id
                                         }
                                 }
@@ -236,9 +263,9 @@ fun JsosCoreApp(runtime: CoreRuntime) {
                         if (session == null || route == null) {
                             androidx.compose.material3.AlertDialog(
                                 onDismissRequest = dismiss,
-                                title = { androidx.compose.material3.Text("Keine aktive Sitzung") },
-                                text = { androidx.compose.material3.Text("Verbinde zuerst das Gateway und öffne einen Chat.") },
-                                confirmButton = { androidx.compose.material3.TextButton(onClick = dismiss) { androidx.compose.material3.Text("Schließen") } },
+                                title = { androidx.compose.material3.Text(uiString(R.string.jsos_core_shell_no_active_session)) },
+                                text = { androidx.compose.material3.Text(uiString(R.string.jsos_core_shell_connect_and_open)) },
+                                confirmButton = { androidx.compose.material3.TextButton(onClick = dismiss) { androidx.compose.material3.Text(uiString(R.string.jsos_core_shell_close)) } },
                             )
                         } else {
                             val insertForOwner: (String) -> Unit = {
@@ -252,10 +279,10 @@ fun JsosCoreApp(runtime: CoreRuntime) {
                     },
                     attachments = { dismiss ->
                         val choices = listOf(
-                            "Handykamera" to phoneAttachments.camera,
-                            "Galerie" to phoneAttachments.gallery,
-                            "Textdatei einfügen" to phoneAttachments.textFile,
-                            "Standort einfügen" to phoneAttachments.location,
+                            uiString(R.string.jsos_core_shell_phone_camera) to phoneAttachments.camera,
+                            uiString(R.string.jsos_core_shell_gallery) to phoneAttachments.gallery,
+                            uiString(R.string.jsos_core_shell_insert_file) to phoneAttachments.textFile,
+                            uiString(R.string.jsos_core_shell_insert_location) to phoneAttachments.location,
                         )
                         choices.forEach { (label, action) ->
                             androidx.compose.material3.DropdownMenuItem(text = { androidx.compose.material3.Text(label) }, onClick = { dismiss(); action() })
@@ -321,6 +348,8 @@ fun JsosCoreApp(runtime: CoreRuntime) {
                 val hudMenuStyle by runtime.hud.hudMenuStyle.collectAsStateWithLifecycle()
                 SettingsScreen(
                     state = state,
+                    uiLanguageTag = uiLanguage,
+                    onUiLanguageChange = runtime::setUiLanguage,
                     hudLayout = hudLayout,
                     onHudLayoutChange = runtime.hud::setHudLayout,
                     weatherEnabled = weatherEnabled,
@@ -333,6 +362,21 @@ fun JsosCoreApp(runtime: CoreRuntime) {
                     mapsAccess = { NotificationAccessRow(forMaps = true) },
                     measurementAccess = { com.jsos.phone.ui.MeasurementPermissions() },
                     hudNotifications = { HudNotificationPreferences { NotificationAccessRow(forMaps = false) } },
+                    diagnostics = {
+                        CoreDiagnostics(
+                            runtime = runtime,
+                            onOpenGateway = { openDiagnosticsTarget(PhoneSettingsPage.Gateway) },
+                            onOpenHud = { openDiagnosticsTarget(PhoneSettingsPage.Hud) },
+                            notificationAccess = { NotificationAccessRow(forMaps = false) },
+                        )
+                    },
+                    toolSettings =
+                        if (settingsPage == PhoneSettingsPage.Overview) {
+                            tools.mapNotNull { tool ->
+                                val label = tool.settingsLabel ?: return@mapNotNull null
+                                PhoneSettingsLink(title = label(), onOpen = { extensionScreen = tool.id })
+                            }
+                        } else emptyList(),
                     page = settingsPage,
                     onPage = { if (it == PhoneSettingsPage.Overview) settingsBack() else settingsPage = it },
                     onTab = onTab,
@@ -411,13 +455,13 @@ private fun NotificationAccessRow(forMaps: Boolean) {
     }
     SettingsRow(
         SettingsRowState(
-            section = if (forMaps) "Navigation" else "Android",
-            title = if (forMaps) "Google Maps im HUD" else "Benachrichtigungszugriff",
+            section = if (forMaps) uiString(R.string.jsos_core_shell_navigation) else "Android",
+            title = if (forMaps) uiString(R.string.jsos_core_shell_maps_on_hud) else uiString(R.string.jsos_core_shell_notification_access),
             detail = when {
-                !granted && !forMaps -> "In Android erlauben und für Messenger Unterhaltungen freigeben."
-                !granted -> "Benachrichtigungszugriff in Android erlauben"
-                forMaps -> "Zugriff erlaubt · In Android verwalten"
-                else -> "Zugriff erlaubt · Für Messenger in Android auch Unterhaltungen freigeben."
+                !granted && !forMaps -> uiString(R.string.jsos_core_shell_allow_conversations)
+                !granted -> uiString(R.string.jsos_core_shell_allow_notifications)
+                forMaps -> uiString(R.string.jsos_core_shell_allowed_manage_android)
+                else -> uiString(R.string.jsos_core_shell_allowed_messenger)
             },
         ),
     ) {

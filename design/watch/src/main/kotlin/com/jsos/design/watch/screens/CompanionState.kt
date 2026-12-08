@@ -1,5 +1,9 @@
 package com.jsos.design.watch.screens
 
+import androidx.compose.runtime.Composable
+import com.jsos.design.watch.R
+import com.jsos.design.localization.uiString
+
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import com.jsos.core.protocol.WatchMessage
@@ -37,8 +41,11 @@ data class CompanionState(
     fun can(kind: String): Boolean = current && !pending && !(previousSend && kind == WatchWire.SEND) && snapshot?.capabilities?.contains(kind) == true
 }
 
-enum class WatchPage(val title: String) {
-    Deck("JSOS"), Chat("Gespräch"), Voice("Live Talk"), VoiceDetail("Sprachdetails"), Regie("Regie"), Tools("Werkzeuge"),
-    Sessions("Sitzungen"), Channels("Kanäle"), Models("Modelle"), Output("Ausgabe"), Status("Verbindung"),
-    Glasses("Brille"), Draft("Diktat"),
+enum class WatchPage(val titleRes: Int) {
+    Deck(R.string.watch_deck), Chat(R.string.watch_chat), Voice(R.string.watch_live_talk), VoiceDetail(R.string.watch_voice_details),
+    Regie(R.string.watch_controls), Tools(R.string.watch_tools), Sessions(R.string.watch_sessions), Channels(R.string.watch_channels),
+    Models(R.string.watch_models), Output(R.string.watch_output), Status(R.string.watch_connection), Glasses(R.string.watch_glasses),
+    Draft(R.string.watch_dictation), Language(R.string.watch_language);
+
+    val title: String @Composable get() = uiString(titleRes)
 }

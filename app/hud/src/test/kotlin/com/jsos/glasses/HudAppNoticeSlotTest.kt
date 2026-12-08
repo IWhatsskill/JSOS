@@ -2,6 +2,7 @@ package com.jsos.glasses
 
 import com.jsos.core.protocol.HudAppNoticeBody
 import com.jsos.core.protocol.HudAppNoticePacket
+import com.jsos.design.hud.render.HUD_APP_NOTICE_SLIDE_MS
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -45,5 +46,111 @@ class HudAppNoticeSlotTest {
         slot.clear()
         advanceTimeBy(8_000)
         assertEquals(listOf(first,null),seen)
+    }
+
+    @Test
+    fun onlyActionableNoticesRequireAWindow() {
+        assertFalse(first.copy(actionable = true).isValid())
+        assertFalse(first.copy(windowId = 7L).isValid())
+        assertTrue(first.copy(actionable = true, windowId = 7L).isValid())
+    }
+
+    @Test
+    fun openingConsumesTheCardWithoutAnExitAndBlocksAReplay() = runTest {
+        val seen = mutableListOf<HudAppNoticeBody?>()
+        val slot = HudAppNoticeSlot(this, "core", "hud", { 100_000 + testScheduler.currentTime }) { seen += it }
+        val notice = first.copy(actionable = true, windowId = 7L)
+        slot.accept(packet(notice))
+
+        assertTrue(slot.isActionable(notice.id))
+        slot.consume(notice.id, slideAway = false)
+        slot.accept(packet(notice))
+
+        assertFalse(slot.isActionable(notice.id))
+        assertNull(slot.current)
+        assertNull(slot.leaving)
+        assertEquals(listOf(notice, null), seen)
+    }
+
+    @Test
+    fun swipeLeavesOnlyAnExitFrameAndAnEchoDoesNotInterruptIt() = runTest {
+        val slot = HudAppNoticeSlot(this, "core", "hud", { 100_000 + testScheduler.currentTime }) {}
+        val notice = first.copy(actionable = true, windowId = 7L)
+        slot.accept(packet(notice))
+        slot.consume(notice.id, slideAway = true)
+        slot.accept(packet(HudAppNoticeBody(notice.id, "", "", removed = true)))
+
+        assertFalse(slot.isActionable(notice.id))
+        assertNull(slot.current)
+        assertEquals(notice, slot.leaving)
+
+        advanceTimeBy(HUD_APP_NOTICE_SLIDE_MS.toLong() - 1)
+        runCurrent()
+        assertEquals(notice, slot.leaving)
+        advanceTimeBy(1)
+        runCurrent()
+        assertNull(slot.leaving)
+    }
+
+    @Test
+    fun staleActionCannotConsumeAReplacement() = runTest {
+        val slot = HudAppNoticeSlot(this, "core", "hud", { 100_000 + testScheduler.currentTime }) {}
+        val notice = second.copy(actionable = true, windowId = 7L)
+        slot.accept(packet(first.copy(actionable = true, windowId = 7L)))
+        advanceTimeBy(3_000)
+        slot.accept(packet(notice))
+
+        assertFalse(slot.isActionable(first.id))
+        slot.consume(first.id, slideAway = true)
+        assertTrue(slot.isActionable(notice.id))
+        assertEquals(notice, slot.current)
+        assertNull(slot.leaving)
+        slot.clear()
+    }
+
+    @Test
+    fun expiryPreventsInputEvenBeforeTheClearTimerRuns() = runTest {
+        val slot = HudAppNoticeSlot(this, "core", "hud", { 100_000 + testScheduler.currentTime }) {}
+        val notice = first.copy(actionable = true, windowId = 7L)
+        slot.accept(packet(notice))
+
+        advanceTimeBy(HudAppNoticeBody.DISPLAY_MS)
+        assertFalse(slot.isActionable(notice.id))
+        slot.consume(notice.id, slideAway = true)
+        assertNull(slot.leaving)
+        runCurrent()
+        assertNull(slot.current)
+    }
+
+    @Test
+    fun aPassiveNoticeDoesNotAcceptInputOrReplaceAnActionableNotice() = runTest {
+        val slot = HudAppNoticeSlot(this, "core", "hud", { 100_000 + testScheduler.currentTime }) {}
+        slot.accept(packet(first))
+
+        assertFalse(slot.isActionable(first.id))
+        slot.consume(first.id, slideAway = true)
+        assertEquals(first, slot.current)
+
+        val active = second.copy(postedAtMs = 100_000, actionable = true, windowId = 7L)
+        slot.accept(packet(active))
+        slot.accept(packet(first))
+
+        assertEquals(active, slot.current)
+        assertTrue(slot.isActionable(active.id))
+        slot.clear()
+    }
+
+    @Test
+    fun clearAllRemovesTheExitFrameImmediately() = runTest {
+        val slot = HudAppNoticeSlot(this, "core", "hud", { 100_000 + testScheduler.currentTime }) {}
+        val notice = first.copy(actionable = true, windowId = 7L)
+        slot.accept(packet(notice))
+        slot.consume(notice.id, slideAway = true)
+        assertEquals(notice, slot.leaving)
+
+        slot.accept(packet(HudAppNoticeBody.clearAll()))
+        assertNull(slot.current)
+        assertNull(slot.leaving)
+        assertFalse(slot.isActionable(notice.id))
     }
 }

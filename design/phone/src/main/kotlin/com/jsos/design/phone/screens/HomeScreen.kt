@@ -1,5 +1,7 @@
 package com.jsos.design.phone.screens
 
+import com.jsos.design.localization.uiString
+import com.jsos.design.phone.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -63,7 +65,7 @@ fun HomeScreen(
     JsosScaffold(
         activeTab = JsosTab.Home,
         onTab = onTab,
-        subtitle = "Home",
+        subtitle = uiString(R.string.jsos_phone_home),
         headerTrailing = {
             Row(
                 Modifier
@@ -74,7 +76,7 @@ fun HomeScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Dot(if (state.hudOnline) c.ok else c.warn)
-                Text(if (state.hudOnline) "HUD online" else "HUD offline", style = t.bodySmall, color = c.text)
+                Text(if (state.hudOnline) uiString(R.string.jsos_phone_hud_online) else uiString(R.string.jsos_phone_hud_offline), style = t.bodySmall, color = c.text)
             }
         },
     ) {
@@ -84,20 +86,20 @@ fun HomeScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                "Kontrollraum",
+                uiString(R.string.jsos_phone_control_room),
                 style = t.cardTitle.copy(fontSize = 34.sp, lineHeight = 38.sp, letterSpacing = (-1.5).sp),
                 fontWeight = FontWeight.Bold,
                 color = c.text,
                 modifier = Modifier.weight(1f),
             )
             TextButton(onClick = { onTab(JsosTab.Settings) }) {
-                Icon(JsosIcons.Settings, contentDescription = "Einstellungen", tint = c.accentInk)
+                Icon(JsosIcons.Settings, contentDescription = uiString(R.string.jsos_phone_settings), tint = c.accentInk)
             }
         }
         if (!state.gatewayConfigured) {
             DeckRow(
-                label = "Gateway einrichten",
-                detail = "Adresse und Zugang deines OpenClaw-Gateways",
+                label = uiString(R.string.jsos_phone_setup_gateway),
+                detail = uiString(R.string.jsos_phone_gateway_address),
                 icon = JsosIcons.Settings,
                 onClick = { actions.onQuickAction(HomeActions.GATEWAY) },
             )
@@ -108,18 +110,18 @@ fun HomeScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Schnellzugriff", style = t.cardTitle, color = c.text)
+            Text(uiString(R.string.jsos_phone_quick_actions), style = t.cardTitle, color = c.text)
             TextButton(onClick = { toolsOpen = true }) {
-                Text("Alle Werkzeuge", style = t.bodySmall, color = c.accentInk)
+                Text(uiString(R.string.jsos_phone_all_tools), style = t.bodySmall, color = c.accentInk)
                 Icon(JsosIcons.ChevronRight, null, tint = c.accentInk, modifier = Modifier.size(16.dp))
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             DeckTile(
-                state.sessionName, "Chat öffnen", JsosIcons.Chat, Modifier.weight(1.12f),
+                state.sessionName, uiString(R.string.jsos_phone_open_chat), JsosIcons.Chat, Modifier.weight(1.12f),
                 primary = true, onClick = { actions.onQuickAction(HomeActions.CHAT) },
             )
-            DeckTile("Live Talk", "Sprechen", JsosIcons.Voice, Modifier.weight(.88f), onClick = actions.onTalk)
+            DeckTile("Live Talk", uiString(R.string.jsos_phone_speak), JsosIcons.Voice, Modifier.weight(.88f), onClick = actions.onTalk)
         }
         if (extraActions.isNotEmpty()) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -134,8 +136,8 @@ fun HomeScreen(
         }
         val gateway = state.liveState.firstOrNull { it.label == "Gateway" }
         if (state.gatewayConfigured) DeckRow(
-            label = "Gateway",
-            detail = if (state.gatewayOnline) "Verbunden" else gateway?.value ?: "Offline",
+            label = uiString(R.string.jsos_phone_gateway),
+            detail = if (state.gatewayOnline) uiString(R.string.jsos_phone_connected) else gateway?.value ?: uiString(R.string.jsos_phone_offline),
             icon = JsosIcons.Hud,
             onClick = { actions.onQuickAction(HomeActions.GATEWAY) },
         )
@@ -143,8 +145,8 @@ fun HomeScreen(
             LatestCard(latest = it, pendingPhotos = state.pendingPhotos, onOpen = actions.onOpenLatest)
         }
         DeckRow(
-            label = "Steuerung & Status",
-            detail = if (detailsOpen) "Zuklappen" else "Anzeigen",
+            label = uiString(R.string.jsos_phone_controls_status),
+            detail = if (detailsOpen) uiString(R.string.jsos_phone_collapse) else uiString(R.string.jsos_phone_show),
             icon = JsosIcons.Wave,
             onClick = { detailsOpen = !detailsOpen },
         )
@@ -171,8 +173,8 @@ fun HomeScreen(
                     .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text("Werkzeuge", style = t.cardTitle, color = c.text)
-                DeckRow("Foto aufnehmen", null, JsosIcons.Camera) {
+                Text(uiString(R.string.jsos_phone_tools), style = t.cardTitle, color = c.text)
+                DeckRow(uiString(R.string.jsos_phone_take_photo), null, JsosIcons.Camera) {
                     toolsOpen = false
                     actions.onCamera()
                 }

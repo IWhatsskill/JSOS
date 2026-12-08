@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ring_service_description">R08 링의 페어링을 유지하고 JSOS 외부에서도 안경을 조작할 수 있게 합니다.</string>
+</resources>

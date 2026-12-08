@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="jsos_diagnostics_permissions">权限</string>
+    <string name="jsos_diagnostics_microphone">麦克风</string>
+    <string name="jsos_diagnostics_location">位置信息</string>
+    <string name="jsos_diagnostics_nearby_devices">附近设备</string>
+    <string name="jsos_diagnostics_app_notifications">应用通知</string>
+    <string name="jsos_diagnostics_manage_app_access">管理应用权限</string>
+    <string name="jsos_diagnostics_settings_unavailable">无法打开 Android 设置。</string>
+    <string name="jsos_diagnostics_connecting">正在连接</string>
+    <string name="jsos_diagnostics_pairing_required">需要配对</string>
+    <string name="jsos_diagnostics_retrying">正在重新连接</string>
+    <string name="jsos_diagnostics_connection_error">连接错误</string>
+    <string name="jsos_diagnostics_granted">已允许</string>
+    <string name="jsos_diagnostics_denied">未允许</string>
+    <string name="jsos_diagnostics_precise">精确</string>
+    <string name="jsos_diagnostics_approximate">大致</string>
+</resources>

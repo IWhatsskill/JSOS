@@ -89,7 +89,7 @@ class UtteranceRecognitionTest {
     ): SpeechResult {
         val latch = CountDownLatch(1)
         var result: SpeechResult? = null
-        UtteranceRecognition({ transcriber }, capture, { listOf("Assistant", "Review", "Workbench") }, scope)
+        UtteranceRecognition({ transcriber }, capture, { listOf("Assist", "Review", "Workspace") }, scope)
             .listen("de-DE", onPartial = { partials += it }) {
                 result = it
                 latch.countDown()
@@ -100,11 +100,58 @@ class UtteranceRecognitionTest {
 
     @Test
     fun `the whole sentence goes to the recogniser with the language and the words, the text comes back`() {
-        val transcriber = Scripted(Transcript.Text("Assistant, mach das Licht an."))
+        val transcriber = Scripted(Transcript.Text("Assist, mach das Licht an."))
         val partials = mutableListOf<String>()
-        assertEquals(SpeechResult.Text("Assistant, mach das Licht an."), recognize(transcriber, partials = partials))
-        assertEquals(listOf("de" to listOf("Assistant", "Review", "Workbench")), transcriber.heard)
+        assertEquals(SpeechResult.Text("Assist, mach das Licht an."), recognize(transcriber, partials = partials))
+        assertEquals(listOf("de" to listOf("Assist", "Review", "Workspace")), transcriber.heard)
         assertEquals(listOf(UtteranceRecognition.HEARING), partials)
+    }
+
+    @Test
+    fun longDictationShowsCompletedWordsButOnlyFinalizesAfterTheLastPause() {
+        lateinit var feed: (ByteArray) -> Unit
+        val capture = object : PcmCapture {
+            override fun start(onFrame: (ByteArray) -> Unit, onFailed: (String) -> Unit): Boolean {
+                feed = onFrame
+                return true
+            }
+            override fun stop() = Unit
+        }
+        val firstPreview = CountDownLatch(1)
+        val finished = CountDownLatch(1)
+        val partials = CopyOnWriteArrayList<String>()
+        val transcripts = listOf("Der erste Teil.", "Der zweite Teil.").iterator()
+        val transcriber = object : Transcriber {
+            override val id = "scripted"
+            override val label = "SCRIPTED"
+            override fun unavailable(): String? = null
+            override suspend fun transcribe(utterance: Utterance, language: String, vocabulary: List<String>) =
+                Transcript.Text(transcripts.next())
+        }
+        val engine = UtteranceRecognition({ transcriber }, capture, { emptyList() }, scope)
+        var result: SpeechResult? = null
+
+        engine.dictate("de", onLevel = null, onPartial = {
+            if (it != UtteranceRecognition.HEARING) {
+                partials += it
+                firstPreview.countDown()
+            }
+        }) {
+            result = it
+            finished.countDown()
+        }
+        val loud = frame(4_000)
+        val quiet = frame(40)
+        repeat(420) { feed(loud) }
+        repeat(50) { feed(quiet) }
+        assertTrue(firstPreview.await(5, TimeUnit.SECONDS))
+        assertEquals(listOf("Der erste Teil."), partials.toList())
+        assertEquals(1L, finished.count)
+
+        repeat(80) { feed(loud) }
+        repeat(120) { feed(quiet) }
+        assertTrue(finished.await(5, TimeUnit.SECONDS))
+        assertEquals(SpeechResult.Text("Der erste Teil. Der zweite Teil."), result)
     }
 
     @Test

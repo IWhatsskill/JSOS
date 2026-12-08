@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.jsos.core.hud.document.HudLayouts
 import com.jsos.core.hud.document.HudMenuStyles
+import com.jsos.core.hud.document.ViewCompactTextSize
 import com.jsos.core.hud.document.ViewPosition
 import com.jsos.core.hud.document.ViewSize
 import com.jsos.phone.hud.HudDisplay
@@ -38,6 +39,22 @@ class HudDisplayStoreTest {
                 assertEquals(chosen, HudDisplayStore(context).display)
             }
         }
+    }
+
+    @Test
+    fun compactTextRefinementsSurviveReopeningAndClearWhenSelectingNormal() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = context.getSharedPreferences("jsos_hud", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        val store = HudDisplayStore(context)
+        val initial = store.display.copy(position = ViewPosition.MID)
+        for (size in ViewCompactTextSize.entries) {
+            val choice = initial.withTextSize(ViewSize.COMPACT, size)
+            store.display = choice
+            assertEquals(choice, HudDisplayStore(context).display)
+        }
+        store.display = store.display.withTextSize(ViewSize.NORMAL)
+        assertEquals(initial.withTextSize(ViewSize.NORMAL), HudDisplayStore(context).display)
     }
 
     @Test

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hud_local_unpin">Desafixar</string>
+    <string name="hud_local_brightness">Brilho %1$d/%2$d</string>
+    <string name="hud_local_brightness_unavailable">Brilho indisponível</string>
+    <string name="hud_local_link_idle">Conexão não iniciada</string>
+    <string name="hud_local_link_start">Iniciando conexão CXR</string>
+    <string name="hud_local_link_search">Aguardando JSOS Core no celular</string>
+    <string name="hud_local_link_lost">Conexão com o celular perdida</string>
+    <string name="hud_local_link_ready">Core %1$s conectado</string>
+    <string name="hud_local_exit">Sair</string>
+    <string name="hud_local_update_core">Atualize o JSOS Core para responder aqui.</string>
+    <string name="hud_local_chat_pinned">Chat fixado.</string>
+    <string name="hud_local_chat_unpinned">Chat desafixado.</string>
+    <string name="hud_local_app_missing">Não há app com esse nome nos óculos.</string>
+    <string name="hud_local_app_ambiguous">Vários apps dos óculos têm esse nome.</string>
+    <string name="hud_local_app_open_failed">Não foi possível abrir o app nos óculos.</string>
+    <string name="hud_local_ring_regular">O anel é gerenciado pelo app JSOS normal.</string>
+    <string name="hud_local_ring_unknown">Não foi possível verificar qual app gerencia o anel.</string>
+    <string name="hud_local_state_off">DESLIGADO</string>
+    <string name="hud_local_state_start">INICIANDO</string>
+    <string name="hud_local_state_search">BUSCANDO</string>
+    <string name="hud_local_state_ready">PRONTO</string>
+    <string name="hud_local_state_lost">PERDIDO</string>
+    <string name="hud_local_state_failed">FALHA</string>
+</resources>

@@ -16,8 +16,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
@@ -27,13 +29,27 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jsos.design.hud.JsosHudTheme
 
-/** The notice slides into its own clipped header cell. It never handles input. */
+const val HUD_APP_NOTICE_SLIDE_MS = 160
+
+/** A clipped header card. The HUD Activity routes input for the exact visible notice. */
 @Composable
-fun HudAppNoticeCard(app: String, title: String, preview: String) {
+fun HudAppNoticeCard(
+    app: String,
+    title: String,
+    preview: String,
+    noticeId: String = "$app:$title",
+    actionable: Boolean = false,
+    leaving: Boolean = false,
+) {
     val ink = JsosHudTheme.colors.green
     val shape = RoundedCornerShape(7.dp)
-    val entrance = remember(app, title) { Animatable(0f) }
-    LaunchedEffect(entrance) { entrance.animateTo(1f, tween(160, easing = LinearOutSlowInEasing)) }
+    val reducedMotion = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor == 0f
+    val entrance = remember(noticeId, reducedMotion) { Animatable(if (reducedMotion) 1f else 0f) }
+    LaunchedEffect(entrance, leaving) {
+        val target = if (leaving) 0f else 1f
+        if (reducedMotion) entrance.snapTo(target)
+        else entrance.animateTo(target, tween(HUD_APP_NOTICE_SLIDE_MS, easing = LinearOutSlowInEasing))
+    }
     Column(
         Modifier.fillMaxWidth().graphicsLayer { translationX = -size.width * (1f - entrance.value) }
             .testTag("hud-app-notice").background(Color.Black, shape).border(1.dp, ink.copy(alpha = .7f), shape)
@@ -45,7 +61,8 @@ fun HudAppNoticeCard(app: String, title: String, preview: String) {
             if (title.isNotBlank()) Text(title, color = ink, fontSize = 13.sp, lineHeight = 17.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (preview.isNotBlank()) Text(preview, color = ink.copy(alpha = .85f), fontSize = 13.sp, lineHeight = 16.sp,
+        val detail = preview.ifBlank { if (actionable) "Tippen · wegwischen" else "" }
+        if (detail.isNotBlank()) Text(detail, color = ink.copy(alpha = .85f), fontSize = 13.sp, lineHeight = 16.sp,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

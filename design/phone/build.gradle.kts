@@ -9,6 +9,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":design:localization"))
     implementation(project(":design:fonts"))
     implementation(project(":design:icons"))
     implementation(libs.androidx.compose.material3)

@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.core.content.edit
 import com.jsos.core.hud.document.HudLayouts
 import com.jsos.core.hud.document.HudMenuStyles
+import com.jsos.core.hud.document.ViewCompactTextSize
 import com.jsos.core.hud.document.ViewPosition
 import com.jsos.core.hud.document.ViewSize
 import com.jsos.core.protocol.RingTapAction
@@ -24,10 +25,14 @@ class HudDisplayStore(
                 showOwn = prefs.getBoolean(KEY_SHOW_OWN, true),
                 layout = HudLayouts.normalize(prefs.getString(KEY_LAYOUT, HudLayouts.ROKID_CHAT)),
                 menuStyle = HudMenuStyles.normalize(prefs.getString(KEY_MENU_STYLE, HudMenuStyles.ROKID)),
+                compactTextSize = ViewCompactTextSize.entries.firstOrNull {
+                    it.name == prefs.getString(KEY_COMPACT_TEXT_SIZE, null)
+                },
             )
         set(value) =
             prefs.edit {
                 putString(KEY_SIZE, value.size.name)
+                putString(KEY_COMPACT_TEXT_SIZE, value.compactTextSize?.name)
                 putString(KEY_POSITION, value.position.name)
                 putBoolean(KEY_SHOW_OWN, value.showOwn)
                 putString(KEY_LAYOUT, HudLayouts.normalize(value.layout))
@@ -44,6 +49,10 @@ class HudDisplayStore(
         set(value) = prefs.edit { putBoolean(KEY_WAKE_ON_STREAM, value) }
 
     /** Allows voice input while the HUD is deliberately dark. */
+    var uiLanguage: String
+        get() = prefs.getString("ui_language", "").orEmpty()
+        set(value) = prefs.edit { putString("ui_language", value) }
+
     var darkHudVoice: Boolean
         get() = prefs.getBoolean(KEY_DARK_HUD_VOICE, false)
         set(value) = prefs.edit { putBoolean(KEY_DARK_HUD_VOICE, value) }
@@ -57,6 +66,7 @@ class HudDisplayStore(
     private companion object {
         const val PREFS = "jsos_hud"
         const val KEY_SIZE = "size"
+        const val KEY_COMPACT_TEXT_SIZE = "compact_text_size"
         const val KEY_POSITION = "position"
         const val KEY_SHOW_OWN = "show_own"
         const val KEY_LAYOUT = "layout"

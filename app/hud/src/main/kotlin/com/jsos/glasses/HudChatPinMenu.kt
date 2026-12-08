@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import com.jsos.core.hud.document.HudDocument
 import com.jsos.core.hud.document.ListPanel
 import com.jsos.core.hud.document.ListRow
+import com.jsos.core.hud.document.MenuBar
 import com.jsos.core.hud.document.Panel
 import com.jsos.core.hud.document.isVoicePinnableChat
 import com.jsos.core.protocol.HudChatPinCommand
@@ -18,8 +19,12 @@ internal object HudChatPinMenu {
     private fun list(document: HudDocument): ListPanel? =
         ((document.root as? Panel)?.children?.singleOrNull() as? ListPanel)
 
-    fun isSelected(document: HudDocument): Boolean =
-        list(document)?.rows?.singleOrNull { it.selected }?.actionId == ListRow.ACTION_CHAT_PIN
+    fun isSelected(document: HudDocument): Boolean {
+        if (list(document)?.rows?.singleOrNull { it.selected }?.actionId == ListRow.ACTION_CHAT_PIN) return true
+        val menu = (document.root as? Panel)?.children?.filterIsInstance<MenuBar>()
+            ?.singleOrNull()?.takeUnless { it.launcher } ?: return false
+        return menu.items.getOrNull(menu.selected)?.actionId == ListRow.ACTION_CHAT_PIN
+    }
 
     /** A tap on an older frame may still belong to the same updating chat, but never to a new prompt. */
     fun sameTapTarget(displayed: HudDocument, current: HudDocument): Boolean {
@@ -39,12 +44,25 @@ internal object HudChatPinMenu {
         displayed != null && current != null && displayed.isVoicePinnableChat() && current.isVoicePinnableChat() &&
             displayed.windowKey == current.windowKey && request.matches(coreSession, hudSession, displayed.view.windowId)
 
-    fun label(document: HudDocument, pinned: Boolean): HudDocument {
+    fun label(document: HudDocument, pinned: Boolean, unpinLabel: String = "Lösen"): HudDocument {
         if (!pinned) return document
-        val list = list(document) ?: return document
-        if (list.rows.none { it.actionId == ListRow.ACTION_CHAT_PIN }) return document
-        val rows = list.rows.map { if (it.actionId == ListRow.ACTION_CHAT_PIN) it.copy(primary = "Lösen") else it }
-        return document.copy(root = (document.root as Panel).copy(children = listOf(list.copy(rows = rows))))
+        val panel = document.root as? Panel ?: return document
+        fun labelMenu(menu: MenuBar) = menu.copy(items = menu.items.map {
+            if (it.actionId == ListRow.ACTION_CHAT_PIN) it.copy(label = unpinLabel) else it
+        })
+        val children = panel.children.map { node ->
+            when (node) {
+                is ListPanel -> node.copy(rows = node.rows.map {
+                    if (it.actionId == ListRow.ACTION_CHAT_PIN) it.copy(primary = unpinLabel) else it
+                })
+                is MenuBar -> labelMenu(node)
+                else -> node
+            }
+        }
+        // The template also feeds the local prediction of the compact rail.
+        val tools = document.view.chatTools?.let(::labelMenu)
+        if (children == panel.children && tools == document.view.chatTools) return document
+        return document.copy(root = panel.copy(children = children), view = document.view.copy(chatTools = tools))
     }
 }
 

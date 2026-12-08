@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -23,7 +23,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -31,17 +30,18 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jsos.core.hud.document.HudView
 import com.jsos.core.hud.document.MenuBar
+import com.jsos.design.hud.HudLine
 import com.jsos.design.hud.JsosHudTheme
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -63,26 +63,18 @@ internal fun RokidLauncher(menu: MenuBar, view: HudView, appNotice: (@Composable
     val home = menu.selected !in menu.items.indices
     val statusLift = hudStatusLift(view.position)
     Box(Modifier.fillMaxSize().testTag(if (home) "rokid-home" else "rokid-apps")) {
-        if (!home) {
-            Layout(
-                content = { FloatingRail(menu, compact = false, jarvis = view.segmentedLauncher) },
-                modifier = Modifier.fillMaxSize(),
-            ) { children, viewport ->
-                val rail = children.single().measure(viewport.copy(minHeight = 0))
-                val centerTop = (viewport.maxHeight - rail.height) / 2
-                val statusTop = viewport.maxHeight - (statusLift + HudStatusHeight).roundToPx()
-                val maxRailTop = statusTop - HudChatGap.roundToPx() - rail.height
-                layout(viewport.maxWidth, viewport.maxHeight) {
-                    rail.placeRelative(0, minOf(centerTop, maxRailTop).coerceAtLeast(0))
-                }
-            }
-        }
         HudHeader(view.navigation, appNotice, Modifier.align(Alignment.TopCenter))
-        RokidStatusBar(view, Modifier.align(Alignment.BottomCenter).offset(y = -statusLift)) {
+        Column(
+            modifier = Modifier.align(Alignment.BottomCenter).offset(y = -statusLift),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(13.dp),
+        ) {
+            if (!home) FloatingRail(menu, compact = false, jarvis = view.segmentedLauncher)
             Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
                 AreaGlyph("home", "Home", active = home)
                 AreaGlyph("apps", "Apps", active = !home)
             }
+            RokidStatusBar(view)
         }
     }
 }
@@ -111,19 +103,18 @@ internal fun FloatingRail(menu: MenuBar, compact: Boolean, modifier: Modifier = 
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(if (compact) 1.dp else 8.dp),
     ) {
-        val iconHeight = when {
-            compact -> 31.dp
-            jarvis -> 72.dp
-            else -> 64.dp
-        }
+        // Leave room for the header and the separate status and app rows even in BOTTOM.
+        val iconHeight = if (compact) 31.dp else 52.dp
         Canvas(Modifier.fillMaxWidth().height(iconHeight).testTag("rokid-icons")) {
             val current = motion.value
             val pitch = size.width / when {
-                jarvis -> 3.45f
+                jarvis && compact -> 3.45f
                 compact -> 5.4f
                 else -> 5.65f
             }
             val extent = 2.65f
+            val settled = current == current.roundToInt().toFloat()
+            val iconStroke = if (compact) 1.25.dp else HudLine.strong
             for (slot in ceil(current - extent).toInt()..floor(current + extent).toInt()) {
                 if (compact && slot !in items.indices) continue
                 val distance = abs(slot - current)
@@ -139,63 +130,49 @@ internal fun FloatingRail(menu: MenuBar, compact: Boolean, modifier: Modifier = 
                     compact -> 19f + 6f * focus
                     else -> 33f + 13f * focus
                 }.dp.toPx()
-                val luminance = railIconLuminance(distance, compact, jarvis)
+                val luminance = railIconLuminance(distance)
+                val iconX = center.x + (slot - current) * pitch
                 val iconY = center.y - if (jarvis) 1.dp.toPx() else 0f
-                val origin = Offset(center.x + (slot - current) * pitch, iconY)
-                glyph(item.icon, origin, diameter, colors.green.copy(alpha = luminance))
+                // Align the settled rail without snapping the moving icons during a swipe.
+                val origin = Offset(if (settled) iconX.roundToInt().toFloat() else iconX, iconY.roundToInt().toFloat())
+                glyph(item.icon, origin, diameter, colors.green.copy(alpha = luminance), iconStroke)
             }
-            if (jarvis) selectionArc(compact, colors.green)
         }
         Text(
             selectedName, Modifier.testTag("rokid-selected"),
             style = JsosHudTheme.typography.body.copy(
                 fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium,
-                fontSize = if (compact) 13.sp else 20.sp, lineHeight = if (compact) 16.sp else 24.sp,
+                fontSize = if (compact) 13.sp else 18.sp, lineHeight = if (compact) 16.sp else 24.sp,
             ),
             maxLines = 1, overflow = TextOverflow.Ellipsis, color = colors.ink,
         )
     }
 }
 
-/** The footer uses brighter neighbors while preserving smooth changes during a swipe. */
-internal fun railIconLuminance(distance: Float, compact: Boolean, jarvis: Boolean): Float {
-    if (!compact) {
-        val falloff = if (jarvis) .42f else .29f
-        return (1f - falloff * distance).coerceIn(.24f, 1f)
-    }
-    return when {
-        distance <= 1f -> 1f - .30f * distance
-        distance <= 2f -> .70f - .25f * (distance - 1f)
-        else -> .45f
-    }
-}
-
-/** A stationary mark identifies the focus as the glyphs glide past it. */
-private fun DrawScope.selectionArc(compact: Boolean, ink: Color) {
-    val radiusX = (if (compact) 14.dp else 28.dp).toPx()
-    val radiusY = (if (compact) 7.dp else 16.dp).toPx()
-    val bottom = size.height - (if (compact) 3.dp else 11.dp).toPx()
-    drawArc(ink.copy(alpha = .8f), startAngle = 57f, sweepAngle = 66f, useCenter = false,
-        topLeft = Offset(center.x - radiusX, bottom - 2 * radiusY),
-        size = Size(2 * radiusX, 2 * radiusY),
-        style = Stroke(width = (if (compact) 1.dp else 1.5.dp).toPx(), cap = StrokeCap.Round))
+/** The active icon is brightest; neighbors remain readable with smooth changes during a swipe. */
+internal fun railIconLuminance(distance: Float): Float = when {
+    distance <= 1f -> 1f - .30f * distance
+    distance <= 2f -> .70f - .25f * (distance - 1f)
+    else -> .45f
 }
 
 @Composable
 private fun AreaGlyph(icon: String, description: String, active: Boolean) {
     val ink = JsosHudTheme.colors.green
-    val marker = if (active) Modifier.border(1.5.dp, ink, CircleShape) else Modifier
+    val marker = if (active) Modifier.border(1.dp, ink, RoundedCornerShape(8.dp)) else Modifier
     Canvas(Modifier.size(HudStatusHeight).then(marker).semantics { contentDescription = description }) {
-        glyph(icon, center, size.minDimension * .72f, ink)
+        glyph(icon, center, size.minDimension * .72f, ink, 1.25.dp)
     }
 }
 
-private fun DrawScope.glyph(name: String, at: Offset, diameter: Float, color: Color) {
+private fun DrawScope.glyph(name: String, at: Offset, diameter: Float, color: Color, stroke: Dp) {
     val factor = diameter / 24f
+    if (factor <= 0f) return
+    val pathStroke = Stroke(width = stroke.toPx() / factor, cap = StrokeCap.Round, join = StrokeJoin.Round)
     withTransform({
         translate(at.x - diameter / 2, at.y - diameter / 2)
         scale(factor, factor, Offset.Zero)
     }) {
-        drawPath(RokidLauncherGlyphs.path(name), color, style = Stroke(width = 1.65f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawPath(RokidLauncherGlyphs.path(name), color, style = pathStroke)
     }
 }

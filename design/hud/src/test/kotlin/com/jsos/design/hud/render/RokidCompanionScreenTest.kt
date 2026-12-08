@@ -89,7 +89,7 @@ class RokidCompanionScreenTest {
             val bulb = compose.onNodeWithTag("hud-thinking-bulb").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             assertTrue("The $layout bulb follows the question", bulb.top >= question.bottom)
             compose.onNodeWithText("…").assertDoesNotExist()
-            compose.onNodeWithText("Denkt nach").assertIsDisplayed()
+            compose.onNodeWithText("Thinking").assertIsDisplayed()
 
             update { state.value = document(Pulse.THINK, latestQuestion + Message("Agent", "Daneben", MessageKind.STREAMING), layout) }
             compose.onNodeWithTag("hud-thinking-bulb").assertDoesNotExist()
@@ -180,15 +180,21 @@ class RokidCompanionScreenTest {
         compose.onNodeWithTag(THINKING).assertIsDisplayed()
         show(HudCompanionPhase.SPEAKING)
         compose.onNodeWithTag(THINKING).assertDoesNotExist()
-        val paused = pixels(FIGURE)
+        val beforeSpeech = pixels(FIGURE)
         update { output.floatValue = .95f }
-        assertTrue(!paused.contentEquals(pixels(FIGURE)))
+        compose.mainClock.advanceTimeBy(220)
+        val voiced = pixels(FIGURE)
+        assertTrue(!beforeSpeech.contentEquals(voiced))
         update { output.floatValue = 0f }
-        assertTrue(paused.contentEquals(pixels(FIGURE)))
-        update { output.floatValue = 1f }
+        val pause = pixels(FIGURE)
+        assertTrue(!voiced.contentEquals(pause))
+        assertTrue(!beforeSpeech.contentEquals(pause))
+        update { output.floatValue = .95f }
+        assertTrue(voiced.contentEquals(pixels(FIGURE)))
         show(HudCompanionPhase.LISTENING)
         compose.onNodeWithText("Hi, ich höre zu").assertIsDisplayed()
         show(HudCompanionPhase.IDLE)
+        compose.mainClock.advanceTimeBy(190)
         val idle = pixels(FIGURE)
         update { state.value = document(Pulse.LIVE, latestQuestion + Message("Agent", "Text", MessageKind.STREAMING)) }
         compose.mainClock.advanceTimeBy(180)

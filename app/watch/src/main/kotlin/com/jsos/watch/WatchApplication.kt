@@ -1,5 +1,10 @@
 package com.jsos.watch
 
+import androidx.core.content.edit
+import com.jsos.design.localization.UiLanguages
+import com.jsos.design.localization.UiResources
+import com.jsos.design.watch.R
+
 import android.app.Application
 import android.annotation.SuppressLint
 import android.content.SharedPreferences
@@ -31,8 +36,15 @@ class WatchApplication : Application() {
         WearLink("watch", BuildConfig.VERSION_NAME, scope, { WearCarrier(PlayWearMessaging(this, log), scope, log) }, log)
     }
     internal val pulse by lazy { WatchPulseReader(this, scope, link) }
-    private val model = MutableStateFlow(CompanionState(linkLabel = "Core suchen", current = false))
-    val state = model.asStateFlow()
+    private val languagePrefs by lazy { getSharedPreferences("watch-ui", MODE_PRIVATE) }
+    private val language by lazy { MutableStateFlow(UiLanguages.normalizedTag(languagePrefs.getString("tag", "").orEmpty()).orEmpty()) }
+    val uiLanguage by lazy { language.asStateFlow() }
+    private val renderingLanguage by lazy { MutableStateFlow(language.value) }
+    val displayLanguage by lazy { renderingLanguage.asStateFlow() }
+    fun uiText(id: Int) = UiResources(this, renderingLanguage.value).text(id)
+    private var lastLanguageAttempt: Pair<String, String>? = null
+    private val model by lazy { MutableStateFlow(CompanionState(linkLabel = uiText(R.string.watch_find_core), current = false)) }
+    val state by lazy { model.asStateFlow() }
     private var sourcePeer: String? = null
     private var request: WatchAction? = null
     private val receipt by lazy {
@@ -63,7 +75,9 @@ class WatchApplication : Application() {
         val old = model.value
         if (peer == null || peer.session != sourcePeer) {
             val changedPhone = peer != null && peer.session != sourcePeer
-            val note = if (old.pending) "Verbindung gewechselt. Ergebnis im Core prüfen." else ""
+            lastLanguageAttempt = null
+            renderingLanguage.value = language.value
+            val note = if (old.pending) uiText(R.string.watch_link_changed) else ""
             waiting?.cancel()
             request = null
             receipt.interrupt()
@@ -76,12 +90,18 @@ class WatchApplication : Application() {
     }
 
     private fun label(status: LinkState): String = when (status) {
-        LinkState.Idle -> "Core offline"
-        is LinkState.Connecting -> "Verbinden …"
-        is LinkState.Handshaking -> "Core suchen …"
-        is LinkState.Ready -> if (status.peer.watchControls) "Warte auf Core …" else "Core verbunden · Lesemodus"
-        is LinkState.Down -> "Core getrennt"
-        is LinkState.Failed -> "Verbindung fehlgeschlagen"
+        LinkState.Idle -> uiText(R.string.watch_core_offline)
+        is LinkState.Connecting -> uiText(R.string.watch_connecting)
+        is LinkState.Handshaking -> uiText(R.string.watch_find_core)
+        is LinkState.Ready -> if (status.peer.watchControls) uiText(R.string.watch_waiting_core) else uiText(R.string.watch_readonly)
+        is LinkState.Down -> uiText(R.string.watch_disconnected)
+        is LinkState.Failed -> uiText(R.string.watch_connection_failed)
+    }
+
+    private fun label(snapshot: WatchSnapshot): String = when {
+        snapshot.connected -> uiText(R.string.watch_core_connected)
+        snapshot.currentChannel != "core" -> uiText(R.string.watch_channel_offline)
+        else -> uiText(R.string.watch_gateway_offline)
     }
 
     private fun receive(frame: Envelope) {
@@ -99,6 +119,8 @@ class WatchApplication : Application() {
                 val snapshot = runCatching { ProtocolJson.codec.decodeFromJsonElement(WatchSnapshot.serializer(), frame.body) }
                     .getOrNull() ?: return
                 if (snapshot.context.isBlank()) return
+                val confirmed = snapshot.uiLanguage?.let(UiLanguages::normalizedTag)
+                if (confirmed != null) acceptLanguage(confirmed, snapshot.resolvedUiLanguage)
                 val changed = snapshot.context != old.snapshot?.context
                 if (changed) {
                     recognizer.clear()
@@ -110,12 +132,9 @@ class WatchApplication : Application() {
                     }
                 }
                 model.value = old.copy(snapshot = snapshot, legacyMessages = emptyList(), current = true,
-                    linkLabel = when {
-                        snapshot.connected -> "Core verbunden"
-                        snapshot.currentChannel != "core" -> "Core verbunden · Kanal offline"
-                        else -> "Core verbunden · Gateway offline"
-                    },
-                    draft = if (changed) "" else old.draft, notice = if (changed) "" else old.notice, pending = request != null, previousSend = receipt.reviewRequired)
+                    linkLabel = label(snapshot),
+                    draft = if (changed) "" else old.draft, notice = if (changed) "" else model.value.notice, pending = request != null, previousSend = receipt.reviewRequired)
+                flushLanguage()
             }
             WatchWire.RESULT -> {
                 val result = runCatching { ProtocolJson.codec.decodeFromJsonElement(WatchResult.serializer(), frame.body) }
@@ -130,13 +149,80 @@ class WatchApplication : Application() {
                 val sentDraft = result.ok && active.kind == WatchWire.SEND && old.snapshot?.context == active.context && old.draft == active.value
                 if (sentDraft) draftOwner = null
                 model.value = old.copy(pending = request != null, previousSend = receipt.reviewRequired, draft = if (sentDraft) "" else old.draft,
-                    notice = result.message.ifBlank { if (result.ok) "Vom Core bestätigt" else "Vom Core abgelehnt" })
+                    notice = resultText(result))
+                if (active.kind == WatchWire.UI_LANGUAGE && !result.ok && language.value == active.value) {
+                    languagePrefs.edit { remove("pending") }
+                    old.snapshot?.let { snapshot ->
+                        snapshot.uiLanguage?.let(UiLanguages::normalizedTag)?.let { applyLanguage(it, snapshot.resolvedUiLanguage) }
+                    }
+                }
+                flushLanguage()
             }
             SurfaceTypes.HUD_DOCUMENT -> if (!ready.peer.watchControls) {
                 val document = runCatching { HudDocumentJson.decode(frame.body.toString()) }.getOrNull() ?: return
                 model.value = old.copy(legacyMessages = legacyMessages(document.root), linkLabel = label(ready))
             }
         }
+    }
+
+    fun chooseLanguage(tag: String) {
+        val choice = UiLanguages.normalizedTag(tag) ?: return
+        languagePrefs.edit { putString("tag", choice); putBoolean("pending", true) }
+        applyLanguage(choice)
+        lastLanguageAttempt = null
+        flushLanguage()
+    }
+
+    private fun applyLanguage(tag: String, resolved: String? = null) {
+        val rendering = if (tag.isEmpty()) resolved?.let(UiLanguages::normalizedTag).orEmpty() else tag
+        if (language.value == tag && renderingLanguage.value == rendering) return
+        language.value = tag
+        renderingLanguage.value = rendering
+        val s = model.value
+        val snapshot = s.snapshot
+        val currentLabel = if (!s.current || snapshot == null) label(link.state.value) else label(snapshot)
+        model.value = s.copy(linkLabel = currentLabel, notice = "")
+    }
+
+    private fun acceptLanguage(confirmed: String, resolved: String?) {
+        val pending = languagePrefs.getBoolean("pending", false)
+        if (pending && language.value != confirmed) return
+        if (pending || language.value != confirmed) {
+            languagePrefs.edit { putString("tag", confirmed); remove("pending") }
+        }
+        lastLanguageAttempt = null
+        applyLanguage(confirmed, resolved)
+    }
+
+    private fun flushLanguage() {
+        if (!languagePrefs.getBoolean("pending", false)) return
+        val current = model.value
+        val snapshot = current.snapshot ?: return
+        if (!current.can(WatchWire.UI_LANGUAGE) || snapshot.uiLanguage == null) return
+        val attempt = snapshot.context to language.value
+        if (lastLanguageAttempt == attempt) return
+        lastLanguageAttempt = attempt
+        send(snapshot.context, WatchWire.UI_LANGUAGE, language.value)
+    }
+
+    private fun resultText(result: WatchResult): String {
+        val id = when (result.messageCode) {
+            "core_failed" -> R.string.watch_core_failed
+            "context_changed" -> R.string.watch_context_changed
+            "live_running" -> R.string.watch_live_running
+            "live_ended" -> R.string.watch_live_ended
+            "action_now_unavailable" -> R.string.watch_action_now_unavailable
+            "channel_unavailable" -> R.string.watch_channel_unavailable
+            "unknown_output" -> R.string.watch_unknown_output
+            "model_requested" -> R.string.watch_model_requested
+            "live_starting" -> R.string.watch_live_starting
+            "stop_requested" -> R.string.watch_stop_requested
+            "sent_bridge" -> R.string.watch_sent_bridge
+            "sent" -> R.string.watch_sent
+            "applied" -> R.string.watch_applied
+            else -> return result.message.ifBlank { uiText(if (result.ok) R.string.watch_confirmed else R.string.watch_refused) }
+        }
+        return uiText(id)
     }
 
     private fun target(): Pair<String, String>? {
@@ -151,23 +237,23 @@ class WatchApplication : Application() {
     fun beginDictation(context: String): String? {
         val target = target()
         if (target == null || target.second != context || !model.value.can(WatchWire.SEND)) {
-            note("Die Sitzung ist nicht bereit.")
+            note(uiText(R.string.watch_session_not_ready))
             return null
         }
         val ticket = recognizer.open(target)
-        note(if (ticket == null) "Ein Diktat ist bereits geöffnet." else "")
+        note(if (ticket == null) uiText(R.string.watch_dictation_open) else "")
         return ticket
     }
 
     fun finishDictation(token: String, text: String?, problem: String? = null) {
         val started = recognizer.consume(token, target()) ?: return
         if (!model.value.can(WatchWire.SEND)) {
-            note("Diktat verworfen. Die Sitzung ist nicht bereit.")
+            note(uiText(R.string.watch_dictation_discarded))
             return
         }
         val words = text?.trim().orEmpty()
         if (words.isEmpty()) {
-            note(problem ?: "Kein Text erkannt.")
+            note(problem ?: uiText(R.string.watch_no_text))
             return
         }
         draftOwner = started
@@ -186,11 +272,11 @@ class WatchApplication : Application() {
         val target = target()
         val old = model.value
         if (target == null || target.second != context || !old.can(kind)) {
-            note("Aktion nicht verfügbar.")
+            note(uiText(R.string.watch_action_unavailable))
             return
         }
         if (kind == WatchWire.SEND && (draftOwner != target || value.isBlank() || value != old.draft)) {
-            note("Diktat bitte in dieser Sitzung neu starten.")
+            note(uiText(R.string.watch_restart_dictation))
             return
         }
         fun write(action: WatchAction) =
@@ -198,18 +284,20 @@ class WatchApplication : Application() {
         val action = if (kind == WatchWire.SEND) receipt.dispatch(context, value, ::write)
             else WatchAction(UUID.randomUUID().toString(), context, kind, value).takeIf(::write)
         if (action == null) {
-            note("Aktion konnte nicht bestätigt werden. Verbindung und Verlauf prüfen.")
+            if (kind == WatchWire.UI_LANGUAGE) lastLanguageAttempt = null
+            note(uiText(R.string.watch_check_history))
             return
         }
         request = action
-        model.value = old.copy(pending = true, notice = "Warte auf Bestätigung …")
+        model.value = old.copy(pending = true, notice = uiText(R.string.watch_pending))
         waiting?.cancel()
         waiting = scope.launch {
             delay(15_000)
             if (request?.id == action.id) {
                 request = null
+                if (action.kind == WatchWire.UI_LANGUAGE) lastLanguageAttempt = null
                 verifyPeer()
-                model.value = model.value.copy(pending = false, notice = "Keine Bestätigung. Zustand im Core prüfen.")
+                model.value = model.value.copy(pending = false, notice = uiText(R.string.watch_unconfirmed))
             }
         }
     }

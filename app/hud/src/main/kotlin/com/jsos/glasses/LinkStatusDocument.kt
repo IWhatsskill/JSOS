@@ -10,6 +10,7 @@ import com.jsos.core.hud.document.StatusStrip
 import com.jsos.core.hud.document.TextBlock
 import com.jsos.core.hud.document.Tone
 import com.jsos.core.protocol.LinkState
+import com.jsos.design.localization.UiResources
 
 /**
  * What the glasses show before Core's first document: the link state and a local EXIT action. Chip
@@ -19,15 +20,35 @@ object LinkStatusDocument {
     fun build(
         state: LinkState,
         version: String,
+        strings: UiResources? = null,
     ): HudDocument {
+        fun text(id: Int, fallback: String, vararg args: Any): String = strings?.text(id, *args) ?: fallback
+
         val (label, tone, hint) =
             when (state) {
-                LinkState.Idle -> Triple("OFF", Tone.NEUTRAL, "Link not started")
-                is LinkState.Connecting -> Triple("START", Tone.NEUTRAL, "Starting the CXR bridge")
-                is LinkState.Handshaking -> Triple("SEARCH", Tone.WARN, "Waiting for JSOS Core on the phone")
-                is LinkState.Ready -> Triple("READY", Tone.OK, "Core ${state.peer.app} connected")
-                is LinkState.Down -> Triple("LOST", Tone.WARN, state.reason ?: "Phone link dropped")
-                is LinkState.Failed -> Triple("FAILED", Tone.ERROR, state.message)
+                LinkState.Idle -> Triple(
+                    text(R.string.hud_local_state_off, "OFF"), Tone.NEUTRAL,
+                    text(R.string.hud_local_link_idle, "Link not started"),
+                )
+                is LinkState.Connecting -> Triple(
+                    text(R.string.hud_local_state_start, "START"), Tone.NEUTRAL,
+                    text(R.string.hud_local_link_start, "Starting the CXR bridge"),
+                )
+                is LinkState.Handshaking -> Triple(
+                    text(R.string.hud_local_state_search, "SEARCH"), Tone.WARN,
+                    text(R.string.hud_local_link_search, "Waiting for JSOS Core on the phone"),
+                )
+                is LinkState.Ready -> Triple(
+                    text(R.string.hud_local_state_ready, "READY"), Tone.OK,
+                    text(R.string.hud_local_link_ready, "Core ${state.peer.app} connected", state.peer.app),
+                )
+                is LinkState.Down -> Triple(
+                    text(R.string.hud_local_state_lost, "LOST"), Tone.WARN,
+                    state.reason ?: text(R.string.hud_local_link_lost, "Phone link dropped"),
+                )
+                is LinkState.Failed -> Triple(
+                    text(R.string.hud_local_state_failed, "FAILED"), Tone.ERROR, state.message,
+                )
             }
         return HudDocument(
             revision = 0,
@@ -38,7 +59,7 @@ object LinkStatusDocument {
                             StatusStrip(listOf(StatusItem("JSOS HUD $version"), StatusItem("LINK $label", tone))),
                             TextBlock(hint, Emphasis.MUTED),
                             MenuBar(
-                                items = listOf(MenuItem("EXIT", "stop", MenuItem.ACTION_EXIT)),
+                                items = listOf(MenuItem(text(R.string.hud_local_exit, "EXIT"), "stop", MenuItem.ACTION_EXIT)),
                                 selected = 0,
                                 pages = listOf(1),
                             ),

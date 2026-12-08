@@ -47,6 +47,25 @@ class RokidReplyIndicatorTest {
     }
 
     @Test
+    fun confirmedWaitUsesOneIndicatorEvenWhenTheQuestionIsHidden() {
+        val history = listOf(olderReply, user, note)
+        val waiting = rokidReplyPresentation(Pulse.THINK, history, awaitingReply = true)
+        assertEquals(history, waiting.entries)
+        assertEquals(1, waiting.indicatorAfter(waiting.thinking))
+        val hidden = rokidReplyPresentation(Pulse.THINK, listOf(olderReply), awaitingReply = true)
+        assertEquals(0, hidden.indicatorAfter(hidden.thinking))
+    }
+
+    @Test
+    fun completedWaitStaysOffWhileOtherParticipantsAreStillBusy() {
+        val history = listOf(olderReply, user, note)
+        val answered = rokidReplyPresentation(Pulse.THINK, history, awaitingReply = false)
+        assertFalse(answered.thinking)
+        assertEquals(history, answered.entries)
+        assertFalse(rokidReplyPresentation(Pulse.LISTEN, history, awaitingReply = true).thinking)
+    }
+
+    @Test
     fun extensionBusyRequiresAnUnansweredVisibleTurn() {
         assertTrue(rokidReplyPresentation(Pulse.THINK, listOf(olderReply, user, note)).thinking)
         assertFalse(rokidReplyPresentation(Pulse.THINK, listOf(olderReply)).thinking)

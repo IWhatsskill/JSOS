@@ -54,14 +54,19 @@ class HiRokidCarrier(
         hudMediaListener = listener
     }
 
-    private var link: CXRLink? = null
+    @Volatile private var link: CXRLink? = null
     private var serviceUp = false
     private var glassesUp = false
     private var ready = false
     private var pendingInstall: ((Boolean) -> Unit)? = null
-    private var pendingPhoto: ((ByteArray?, String?) -> Unit)? = null
+    private val photos = HiRokidPhotoRequests(
+        scheduleTimeout = { main.postDelayed(it, GlassesCamera.TIMEOUT_MS) },
+        cancelTimeout = { main.removeCallbacks(it) },
+        log = log,
+    )
 
     override fun start(listener: LinkCarrier.Listener) {
+        if (link != null) release()
         retryableFailure = false
         this.listener = listener
         if (token.isBlank()) {
@@ -129,9 +134,9 @@ class HiRokidCarrier(
                     main.post {
                         if (link !== candidate) return@post
                         if (data == null || data.isEmpty()) {
-                            finishPhoto(null, "the glasses sent an empty photo")
+                            photos.receive(null, "the glasses sent an empty photo")
                         } else {
-                            finishPhoto(data, null)
+                            photos.receive(data, null)
                         }
                     }
                 }
@@ -140,7 +145,7 @@ class HiRokidCarrier(
                     errorCode: Int,
                     message: String?,
                 ) {
-                    main.post { if (link === candidate) finishPhoto(null, "the camera failed ($errorCode)") }
+                    main.post { if (link === candidate) photos.receive(null, "the camera failed ($errorCode)") }
                 }
             },
         )
@@ -162,6 +167,7 @@ class HiRokidCarrier(
             listener?.onUp()
         } else if (!now && ready) {
             ready = false
+            photos.linkDown()
             finishInstall(false)
             listener?.onDown(if (!glassesUp) "glasses disconnected" else "Hi Rokid service gone")
         }
@@ -250,28 +256,14 @@ class HiRokidCarrier(
         onResult: (ByteArray?, String?) -> Unit,
     ) {
         val active = link ?: return onResult(null, "the glasses link is down")
-        if (!ready) return onResult(null, "the glasses link is down")
-        if (pendingPhoto != null) return onResult(null, "a photo is already being taken")
-        pendingPhoto = onResult
-        val started =
-            runCatching { active.takePhoto(width, height, quality) }
-                .getOrDefault(false)
-        if (!started) {
-            finishPhoto(null, "the glasses refused to take a photo")
-            return
+        val request = Runnable {
+            if (link !== active || !ready) {
+                onResult(null, "the glasses link is down")
+            } else {
+                photos.take(onResult) { active.takePhoto(width, height, quality) }
+            }
         }
-        log("hi-rokid: photo requested")
-        main.postDelayed({ finishPhoto(null, "the photo timed out") }, GlassesCamera.TIMEOUT_MS)
-    }
-
-    private fun finishPhoto(
-        bytes: ByteArray?,
-        error: String?,
-    ) {
-        val waiting = pendingPhoto ?: return
-        pendingPhoto = null
-        if (bytes != null) log("hi-rokid: photo received, ${bytes.size / 1024} KiB") else log("hi-rokid: photo failed")
-        waiting(bytes, error)
+        if (Looper.myLooper() == main.looper) request.run() else main.post(request)
     }
 
     override fun sendFrame(text: String): Boolean {
@@ -308,15 +300,17 @@ class HiRokidCarrier(
     }
 
     private fun release() {
-        finishInstall(false)
-        finishPhoto(null, "the glasses link is down")
-        val active = link ?: return
+        val active = link
         link = null
         ready = false
         serviceUp = false
         glassesUp = false
-        CxrLinkAiEventGuard.uninstall(active, log)
-        runCatching { active.disconnect() }
+        photos.linkReplaced()
+        finishInstall(false)
+        if (active != null) {
+            CxrLinkAiEventGuard.uninstall(active, log)
+            runCatching { active.disconnect() }
+        }
     }
 
     private data class IncomingCommand(

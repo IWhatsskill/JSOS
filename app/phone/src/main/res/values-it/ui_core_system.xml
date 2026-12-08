@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_service_channel">Connessione Core</string>
+    <string name="maps_navigation_service">JSOS · Navigazione e notifiche nel visore</string>
+    <string name="pressure_permission_title">Pressione arteriosa in JSOS</string>
+    <string name="pressure_permission_info">Selezionando Pressione arteriosa nel menu degli occhiali, JSOS legge la misurazione autorizzata più recente degli ultimi 30 giorni. Il valore e l’ora originale della misurazione vengono inviati agli occhiali tramite la connessione diretta. L’accesso aggiuntivo in background consente la lettura con il Pixel bloccato. Puoi revocare l’accesso in Health Connect.</string>
+</resources>

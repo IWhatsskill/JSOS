@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ui_language_title">इंटरफ़ेस की भाषा</string>
+    <string name="ui_language_system">सिस्टम की भाषा</string>
+    <string name="ui_language_cancel">रद्द करें</string>
+</resources>

@@ -22,6 +22,8 @@ data class HudTypography(
     val title: TextStyle,
     val menu: TextStyle,
     val hint: TextStyle,
+    /** Compact refinements shrink chat glyphs separately from line heights and UI labels. */
+    val transcriptScale: Float = 1f,
 )
 
 val JsosHudTypography =

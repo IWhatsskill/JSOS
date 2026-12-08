@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ui_language_title">표시 언어</string>
+    <string name="ui_language_system">시스템 언어</string>
+    <string name="ui_language_cancel">취소</string>
+</resources>

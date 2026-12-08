@@ -1,5 +1,7 @@
 package com.jsos.design.phone.components
 
+import com.jsos.design.localization.uiString
+import com.jsos.design.phone.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -41,12 +43,12 @@ import com.jsos.design.phone.phoneScene
 val LocalCoreMenu = staticCompositionLocalOf<(() -> Unit)?> { null }
 
 enum class JsosTab(
-    val label: String,
+    val labelRes: Int,
 ) {
-    Home("Home"),
-    Chat("Chat"),
-    Voice("Voice"),
-    Settings("Settings"),
+    Home(R.string.jsos_phone_home),
+    Chat(R.string.jsos_phone_chat),
+    Voice(R.string.jsos_phone_voice),
+    Settings(R.string.jsos_phone_settings),
     ;
 
     val icon: ImageVector
@@ -118,13 +120,13 @@ fun JsosHeader(
                     .defaultMinSize(minHeight = 48.dp)
                     .background(c.card, shape)
                     .border(1.dp, c.border, shape)
-                    .clickable(onClickLabel = "Seitenleiste öffnen", onClick = openMenu)
+                    .clickable(onClickLabel = uiString(R.string.jsos_phone_open_sidebar), onClick = openMenu)
                     .padding(horizontal = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(JsosIcons.List, contentDescription = if (compact) "Menü" else null, tint = c.accent, modifier = Modifier.size(18.dp))
-                if (!compact) Text("Menü", style = t.bodySmall, color = c.text)
+                Icon(JsosIcons.List, contentDescription = if (compact) uiString(R.string.jsos_phone_menu) else null, tint = c.accent, modifier = Modifier.size(18.dp))
+                if (!compact) Text(uiString(R.string.jsos_phone_menu), style = t.bodySmall, color = c.text)
             }
         }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
@@ -217,12 +219,12 @@ fun JsosBottomTabs(
             ) {
                 Icon(
                     tab.icon,
-                    contentDescription = tab.label,
+                    contentDescription = uiString(tab.labelRes),
                     tint = if (selected) c.accent else c.muted,
                     modifier = Modifier.size(22.dp),
                 )
                 Text(
-                    tab.label,
+                    uiString(tab.labelRes),
                     style = if (selected) t.tab.copy(fontWeight = FontWeight.SemiBold) else t.tab,
                     color = if (selected) c.accentInk else c.muted,
                 )

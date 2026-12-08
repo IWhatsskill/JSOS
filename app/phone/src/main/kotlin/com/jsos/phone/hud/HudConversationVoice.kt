@@ -21,7 +21,8 @@ data class HudPlayoutTurns(val live: Long? = null, val reading: Long? = null)
 internal data class PlayoutOwner(val reading: HudReadingSource?, val generation: Long)
 
 internal fun ExtensionHudView.displayedVoicePhase(): HudCompanionPhase {
-    val state = companion ?: if (busy) HudCompanionPhase.THINKING else HudCompanionPhase.IDLE
+    val state = companion ?: if (awaitingReply ?: busy) HudCompanionPhase.THINKING else HudCompanionPhase.IDLE
+    if (awaitingReply != null) return state
     val answer = entries.lastOrNull()
     return if (state == HudCompanionPhase.THINKING && answer != null && !answer.own && answer.streaming && answer.text.isNotBlank())
         HudCompanionPhase.IDLE else state

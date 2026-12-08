@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ring_service_description">Mantém o anel R08 emparelhado e permite controlar os óculos fora do JSOS.</string>
+</resources>

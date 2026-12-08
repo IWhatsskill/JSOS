@@ -63,7 +63,7 @@ class PhoneLargeTextTest {
     }
 
     @Test fun savedRokidKeyActionsKeepWholeWordsAtLargeFontSizes() {
-        checkWidths(listOf("SHOW","SAVE KEYS","CANCEL")) {
+        checkWidths(listOf("Show","Save keys","Cancel")) {
             HudLinkCard(Samples.hudForm.copy(credentialsSaved = true, editingKeys = true, keysRevealed = false))
         }
     }
@@ -74,3 +74,4 @@ class PhoneLargeTextTest {
         }
     }
 }
+

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="jsos_phone_hud_deployment_actions">启动或安装 HUD</string>
+    <string name="jsos_phone_hud_deploy_use_hi_rokid">选择 Hi Rokid 并连接眼镜。</string>
+    <string name="jsos_phone_hud_deploy_install_hi_rokid">安装 Hi Rokid 以授权连接。</string>
+    <string name="jsos_phone_hud_deploy_connect_hi_rokid">通过 Hi Rokid 连接眼镜。</string>
+    <string name="jsos_phone_hud_brightness_use_direct">在 Core 中调节亮度需要直连。</string>
+    <string name="jsos_phone_hud_brightness_no_value">当前亮度值不可用。</string>
+    <string name="jsos_phone_hud_forget_use_direct">Core 可以解除直连配对。</string>
+    <string name="jsos_phone_hud_no_direct_pairing">没有已保存的直连配对。</string>
+</resources>

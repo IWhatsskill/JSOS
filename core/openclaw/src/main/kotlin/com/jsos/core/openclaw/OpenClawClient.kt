@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeout
@@ -173,10 +174,12 @@ class OpenClawClient(
     )
 
     private val catalogLock = Any()
+    private val sessionCreation = Mutex()
     private var accessGrant = SessionAccessGrant()
     private var modelRefresh = 0L
     private var sessionRevision = 0L
     private var historyRevision = 0L
+    private var liveHistoryJob: Job? = null
     private var pendingSessionRefresh: SessionRefresh? = null
 
     private val requestSeq = AtomicLong(1)
@@ -362,10 +365,10 @@ class OpenClawClient(
         expectedSession: String? = null,
         localMessageId: String?,
         expectedSelection: String? = null,
+        assistantMessageId: String = UUID.randomUUID().toString(),
     ): Boolean {
         val read = gatewayRead() ?: return false
         val ownerGateway = gatewayFingerprint(read.webSocketUrl)
-        val assistantMessageId = UUID.randomUUID().toString()
         val pendingRun = UUID.randomUUID().toString()
         val ownerKey: String
         val revision: Long
@@ -599,50 +602,98 @@ class OpenClawClient(
             )
         }
 
-    /** Resets the current session key on the gateway; the reply carries the fresh key. */
+    /** Opens a separate session for the active agent, leaving the previous session on the gateway. */
     suspend fun createSession(): Boolean {
-        val read = gatewayRead() ?: return false
-        val (key, revision) = synchronized(catalogLock) {
-            if (!isCurrent(read)) return false
-            (_currentSessionKey.value ?: MAIN_SESSION) to sessionRevision
+        if (!sessionCreation.tryLock()) return false
+        try {
+            val read = gatewayRead() ?: return false
+            val (key, revision, agentId) = synchronized(catalogLock) {
+                if (!isCurrent(read)) return false
+                val key = _currentSessionKey.value ?: MAIN_SESSION
+                val agent = agentIdFromSessionKey(key)
+                    ?: _sessions.value.firstOrNull { it.key == key }?.agentId
+                    ?: _modelOptions.value.sessionAgentId
+                    ?: _agentCatalog.value?.reportedDefaultId
+                Triple(key, sessionRevision, agent)
+            }
+            val response = requestOn(
+                read.socket,
+                Methods.SESSIONS_CREATE,
+                buildJsonObject { agentId?.takeIf(String::isNotBlank)?.let { put("agentId", it) } },
+            )
+            val newKey = response.payload.string("key")?.trim()
+            if (!response.ok || newKey.isNullOrEmpty() || newKey.equals(key, ignoreCase = true)) {
+                log("sessions.create did not return a new session key")
+                return false
+            }
+            synchronized(catalogLock) {
+                if (!isCurrent(read) || sessionRevision != revision) return false
+                selectSessionKey(newKey, remember = true)
+                historyLimit = HISTORY_PAGE
+                _messages.value = emptyList()
+                if (_sessions.value.none { it.key == newKey }) {
+                    val session = SessionInfo(newKey, updatedAt = clock(), agentId = agentIdFromSessionKey(newKey) ?: agentId)
+                    _sessions.value = listOf(session) + _sessions.value
+                }
+                emitSessionChanged(newKey)
+                _chatEvents.tryEmit(ChatEvent.History(emptyList()))
+            }
+            resubscribeMessages(from = key, to = newKey)
+            scope.launch { runCatching { refreshModels() } }
+            scope.launch { runCatching { refreshSessions() } }
+            return true
+        } finally {
+            sessionCreation.unlock()
         }
-        val response = requestOn(read.socket, Methods.SESSIONS_RESET, buildJsonObject { put("key", key) })
-        if (!response.ok) {
-            log("sessions.reset refused")
-            return false
-        }
-        val newKey = response.payload.string("key") ?: key
-        synchronized(catalogLock) {
-            if (!isCurrent(read) || sessionRevision != revision) return false
-            selectSessionKey(newKey, remember = true)
-            historyLimit = HISTORY_PAGE
-            _messages.value = emptyList()
-            emitSessionChanged(newKey)
-            _chatEvents.tryEmit(ChatEvent.History(emptyList()))
-        }
-        resubscribeMessages(from = key, to = newKey)
-        scope.launch { runCatching { refreshModels() } }
-        return true
     }
 
     /**
      * Message events for a session reach only subscribed connections: without this, runs
      * started elsewhere (a terminal, the web UI) stay invisible in the app.
      */
-    private suspend fun subscribeMessages(key: String) {
-        val response = runCatching { request(Methods.SESSIONS_MESSAGES_SUBSCRIBE, buildJsonObject { put("key", key) }) }
-        if (response.getOrNull()?.ok != true) log("sessions.messages.subscribe failed")
+    private suspend fun subscribeMessages(read: GatewayRead, key: String) {
+        val subscribed = subscribeSessionEvents(read, Methods.SESSIONS_MESSAGES_SUBSCRIBE, buildJsonObject { put("key", key) }) {
+            (_currentSessionKey.value ?: MAIN_SESSION) == key
+        }
+        if (!subscribed && isCurrent(read) && (_currentSessionKey.value ?: MAIN_SESSION) == key) {
+            log("sessions.messages.subscribe failed")
+        }
+    }
+
+    private suspend fun subscribeSessionEvents(
+        read: GatewayRead,
+        method: String,
+        params: JsonObject,
+        wanted: () -> Boolean = { true },
+    ): Boolean {
+        repeat(3) { attempt ->
+            if (attempt > 0) delay(SUBSCRIPTION_RETRY_DELAY_MS * attempt)
+            if (!isCurrent(read) || !wanted()) return false
+            val accepted = try {
+                requestOn(read.socket, method, params).ok
+            } catch (_: TimeoutCancellationException) {
+                false
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                false
+            }
+            if (accepted) return true
+        }
+        return false
     }
 
     private fun resubscribeMessages(
         from: String?,
         to: String,
     ) {
+        val read = gatewayRead() ?: return
         scope.launch {
+            if (!isCurrent(read) || (_currentSessionKey.value ?: MAIN_SESSION) != to) return@launch
             if (from != null && from != to) {
-                runCatching { request(Methods.SESSIONS_MESSAGES_UNSUBSCRIBE, buildJsonObject { put("key", from) }) }
+                runCatching { requestOn(read.socket, Methods.SESSIONS_MESSAGES_UNSUBSCRIBE, buildJsonObject { put("key", from) }) }
             }
-            subscribeMessages(to)
+            subscribeMessages(read, to)
         }
     }
 
@@ -852,6 +903,8 @@ class OpenClawClient(
         synchronized(catalogLock) {
             sessionRevision++
             historyRevision++
+            liveHistoryJob?.cancel()
+            liveHistoryJob = null
             if (remember || key != _currentSessionKey.value) _toolRun.value = null
             if (remember) currentGatewayFingerprint?.let { saveLastSession(it, key) }
             if (_currentSessionKey.value == key) return
@@ -1086,15 +1139,53 @@ class OpenClawClient(
                 scope.launch { performAuth(gen) }
             }
             Events.CHAT -> handleChatEvent(gen, event.payload)
-            Events.SESSION_MESSAGE -> {
-                if (rosterReplyGeneration.get() == gen) {
-                    emitAssistantReply(gen, event.payload, ReplySource.ROSTER)
+            Events.SESSION_MESSAGE -> handleSessionMessage(gen, event.payload)
+            Events.SESSIONS_CHANGED -> {
+                if (event.payload.string("phase") == "message" && event.payload.string("messageId") == null) {
+                    refreshLiveHistory(gen, event.payload.string("sessionKey"))
                 }
             }
             Events.AGENT -> handleAgentEvent(gen, event.payload)
             else -> Unit
         }
         _rawEvents.tryEmit(event)
+    }
+
+    private fun handleSessionMessage(gen: Long, payload: JsonObject?) {
+        val key = payload.string("sessionKey") ?: return
+        val message = payload.objectOrNull("message")
+        if (message.string("role") != "assistant") return
+        val current = replyNotices.canonicalKey(_currentSessionKey.value ?: MAIN_SESSION)
+        if (rosterReplyGeneration.get() == gen || replyNotices.canonicalKey(key) == current) {
+            emitAssistantReply(gen, payload, ReplySource.ROSTER)
+        }
+        val runId = payload.string("runId") ?: message.string("runId") ?: message.objectOrNull("__openclaw").string("runId")
+        val alreadyStreaming = synchronized(runLock) {
+            activeMessageId != null && (runId == null || runId == activeRunId)
+        }
+        if (message.objectOrNull("openclawAutomation").string("kind") == "cron" || !alreadyStreaming) {
+            refreshLiveHistory(gen, key)
+        }
+    }
+
+    /** Fetch the canonical page once committed-message events settle, only for the same open chat. */
+    private fun refreshLiveHistory(gen: Long, eventKey: String?) {
+        eventKey ?: return
+        val read = gatewayRead()?.takeIf { it.generation == gen } ?: return
+        synchronized(catalogLock) {
+            val key = _currentSessionKey.value ?: MAIN_SESSION
+            if (!isCurrent(read) || replyNotices.canonicalKey(eventKey) != replyNotices.canonicalKey(key)) return
+            val revision = sessionRevision
+            liveHistoryJob?.cancel()
+            liveHistoryJob = scope.launch {
+                delay(LIVE_HISTORY_DELAY_MS)
+                val cursor = synchronized(catalogLock) {
+                    if (!isCurrent(read) || revision != sessionRevision) return@launch
+                    historyCursor(key)
+                }
+                loadHistory(read, cursor)
+            }
+        }
     }
 
     /** `agent` events carry the run lifecycle and tool use of the current session. */
@@ -1241,7 +1332,10 @@ class OpenClawClient(
                 runCatching { loadHistory(read, initialHistory) }
             }
             scope.launch { runCatching { refreshModels() } }
-            scope.launch { subscribeMessages(_currentSessionKey.value ?: MAIN_SESSION) }
+            scope.launch {
+                val read = gatewayRead()?.takeIf { it.generation == gen } ?: return@launch
+                subscribeMessages(read, _currentSessionKey.value ?: MAIN_SESSION)
+            }
         } else {
             val code = response.errorCode ?: ""
             val message = response.errorMessage ?: "Authentication failed"
@@ -1263,19 +1357,10 @@ class OpenClawClient(
     }
 
     private suspend fun subscribeReplyRoster(gen: Long) {
-        val connection = socket ?: return
-        if (!isCurrent(gen, connection)) return
-        val subscribed =
-            try {
-                requestOn(connection, Methods.SESSIONS_SUBSCRIBE, buildJsonObject {}).ok
-            } catch (_: TimeoutCancellationException) {
-                false
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                false
-            }
-        if (!subscribed) rosterReplyGeneration.compareAndSet(gen, NO_REPLY_ROSTER)
+        val read = gatewayRead()?.takeIf { it.generation == gen } ?: return
+        if (!subscribeSessionEvents(read, Methods.SESSIONS_SUBSCRIBE, buildJsonObject {})) {
+            if (rosterReplyGeneration.compareAndSet(gen, NO_REPLY_ROSTER)) log("sessions.subscribe failed")
+        }
     }
 
     // ---- chat streaming ----
@@ -1787,15 +1872,17 @@ class OpenClawClient(
         if (generation.get() != gen || _connectionState.value !is ConnectionState.Connected) return
         if (activeSession != null && activeSession != _currentSessionKey.value) return
         val key = activeSession ?: payload.string("sessionKey") ?: return
+        val message = payload.objectOrNull("message")
+        val automation = message.objectOrNull("openclawAutomation").takeIf { source == ReplySource.ROSTER && it.string("kind") == "cron" }
+        val selected = _currentSessionKey.value?.let(replyNotices::canonicalKey) == replyNotices.canonicalKey(key)
         val route = key.lowercase().split(':', limit = 4)
         if (activeSession == null && key != MAIN_SESSION &&
-            (route.firstOrNull() != "agent" || route.getOrNull(1).isNullOrBlank() ||
-                route.getOrNull(2) !in REPLY_NOTICE_ORIGINS)
+            (route.firstOrNull() != "agent" || route.getOrNull(1).isNullOrBlank() || route.getOrNull(2).isNullOrBlank() ||
+                !selected && automation == null && route[2] !in REPLY_NOTICE_ORIGINS)
         ) return
         val session = _sessions.value.firstOrNull { it.key == key } ?: SessionInfo(key)
         if (!SessionNames.shouldShowInPicker(session)) return
 
-        val message = payload.objectOrNull("message")
         val role = message.string("role")
         if (role != null && role != "assistant") return
         if (message.string("stopReason")?.lowercase() in REPLY_NOTICE_STOP_REASONS ||
@@ -1811,7 +1898,7 @@ class OpenClawClient(
             }?.trim().orEmpty()
         if (answer.isEmpty() || answer == "NO_REPLY" || answer == "HEARTBEAT_OK") return
 
-        val runId = payload.string("runId") ?: message.string("runId")
+        val runId = payload.string("runId") ?: message.string("runId") ?: automation.string("runId")
         val isSideRun =
             synchronized(sideRunLock) {
                 if (runId != null) {
@@ -1949,6 +2036,8 @@ class OpenClawClient(
         val STREAMING_STATES = setOf("delta", "final")
         private const val NORMAL_CLOSURE = 1000
         private const val MODEL_REFRESH_DELAY_MS = 900L
+        private const val SUBSCRIPTION_RETRY_DELAY_MS = 350L
+        private const val LIVE_HISTORY_DELAY_MS = 150L
         private val TERMINAL_STATES = setOf("final", "aborted", "error")
         private const val NO_REPLY_ROSTER = -1L
         private val REPLY_NOTICE_ORIGINS = setOf("main", "telegram", "discord", "web", "webchat")

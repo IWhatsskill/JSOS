@@ -6,6 +6,23 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 
 class HudPredictionTest {
+    @Test
+    fun chatToolsCanOpenLocallyWithoutSkippingStagedInput() {
+        val tools = MenuBar(listOf(MenuItem("Photo analysis", "photo-analysis",
+            actionId = MenuItem.ACTION_PHOTO_ANALYSIS)), selected = 0)
+        val message = Message("Agent", "A short answer.")
+        val view = HudView(menuStyle = HudMenuStyles.ROKID, chatTools = tools)
+        val chat = HudDocument(1, Panel(listOf(message), outlined = false), view)
+        val expanded = requireNotNull(HudPrediction.swipe(chat, 1, null))
+        assertEquals(tools, HudPrediction.menuOf(expanded))
+
+        val draft = StagedInput(1)
+        val withDraft = chat.copy(root = Panel(listOf(message, draft), outlined = false))
+        val focused = requireNotNull(HudPrediction.swipe(withDraft, 1, null))
+        assertEquals(null, HudPrediction.menuOf(focused))
+        assertEquals(draft.entryIndex, (focused.root as Panel).children.filterIsInstance<StagedInput>().single().selected)
+    }
+
     private val strip = TopStrip(Pulse.READY, "[OK] | MAIN | 12:00")
     private val entry = Message("MAIN", "Hallo", MessageKind.RECENT)
     private val boxes = listOf("CAM", "MIC", "AR", "SIZE", "MORE", "CMD", "SESS").map { MenuItem(it) }

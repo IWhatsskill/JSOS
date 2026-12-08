@@ -27,7 +27,9 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,6 +66,7 @@ import com.jsos.core.hud.document.Tone
 import com.jsos.core.hud.document.TopStrip
 import com.jsos.core.hud.document.ViewPosition
 import com.jsos.core.hud.document.card
+import com.jsos.core.hud.document.handoffPanel
 import com.jsos.core.hud.document.isPinnableChat
 import com.jsos.core.hud.document.ViewSize
 import com.jsos.design.hud.HudFit
@@ -72,6 +75,7 @@ import com.jsos.design.hud.HudRadius
 import com.jsos.design.hud.HudTextSize
 import com.jsos.design.hud.JsosHudTheme
 import com.jsos.design.hud.JsosHudTypography
+import com.jsos.design.hud.R
 import com.jsos.design.hud.components.HudListPanel
 import com.jsos.design.hud.components.HudMenuBar
 import com.jsos.design.hud.components.HudMessage
@@ -88,6 +92,7 @@ import com.jsos.design.hud.screens.HudMessageKind
 import com.jsos.design.hud.screens.HudMessageState
 import com.jsos.design.hud.screens.PulseState
 import com.jsos.design.icons.JsosIcons
+import com.jsos.design.localization.uiString
 
 /** On a free Rokid chat card, tapping the latest reply can pin the display. */
 fun HudDocument.offersChatPin(): Boolean = isPinnableChat()
@@ -124,6 +129,24 @@ fun HudDocumentView(
     }
     // A list stands alone in the middle of the display, like the 2.x overlays.
     root.children.filterIsInstance<ListPanel>().singleOrNull()?.let { list ->
+        if (list.usesRokidListStyle(document.view)) {
+            val alignment = when (document.view.position) {
+                ViewPosition.FULL -> Alignment.TopCenter
+                ViewPosition.MID -> Alignment.Center
+                ViewPosition.BOTTOM -> Alignment.BottomCenter
+            }
+            Column(Modifier.fillMaxSize().padding(bottom = hudStatusLift(ViewPosition.FULL))) {
+                HudHeader(document.view.navigation, appNotice)
+                Box(
+                    Modifier.fillMaxWidth().weight(1f).padding(horizontal = 12.dp, vertical = 10.dp),
+                    contentAlignment = alignment,
+                ) {
+                    RokidListPanel(list)
+                }
+                RokidStatusBar(document.view)
+            }
+            return
+        }
         Column(Modifier.fillMaxSize()) {
             if (document.card == null) HudHeader(document.view.navigation, appNotice)
             Box(
@@ -145,13 +168,21 @@ fun HudDocumentView(
     val status = top.firstOrNull() as? TopStrip
     val phase = document.view.companion
     val explicitThinking = phase == HudCompanionPhase.THINKING
-    val reply = rokidReplyPresentation(if (explicitThinking) Pulse.THINK else status?.pulse ?: Pulse.READY, middle, explicitThinking)
-    val indicatorAfter = reply.indicatorAfter(reply.thinking && phase != HudCompanionPhase.LISTENING &&
-        phase != HudCompanionPhase.SPEAKING)
+    val reply = rokidReplyPresentation(
+        if (explicitThinking) Pulse.THINK else status?.pulse ?: Pulse.READY,
+        middle,
+        explicitThinking,
+        awaitingReply = document.view.awaitingReply,
+    )
+    val showThinking = reply.thinking && phase != HudCompanionPhase.LISTENING && phase != HudCompanionPhase.SPEAKING
+    val indicatorAfter = reply.indicatorAfter(showThinking)
     if (HudLayouts.isRokidConversation(layout) && status != null) {
         val heightEnabled = document.view.chatHeightControl
         val frameSize = if (heightEnabled) chatPanelSize else ChatPanelSize.STANDARD
         val input = bottom.filterIsInstance<StagedInput>().firstOrNull()
+        val menus = bottom.filterIsInstance<MenuBar>()
+        val chatTools = document.view.chatTools
+        val activeChatTools = chatTools?.let { template -> menus.singleOrNull { it.items == template.items } }
         // The draft is a visual row for this document, never a stored chat message.
         val phoneSpeech = middle.lastOrNull() as? Message
         val companion = when {
@@ -163,10 +194,38 @@ fun HudDocumentView(
             reply.thinking -> HudCompanionPhase.THINKING
             else -> HudCompanionPhase.IDLE
         }
+        val inputLevel = rememberUpdatedState(microphoneLevel.takeIf {
+            document.view.microphoneTurn > 0L && document.view.speakerTurn == 0L
+        })
+        val outputLevel = rememberUpdatedState(speakerLevel.takeIf {
+            document.view.speakerTurn > 0L && document.view.microphoneTurn == 0L
+        })
+        // Reparent the existing face rather than restarting its turn or blink on a view switch.
+        val companionBadge = remember {
+            movableContentOf<Modifier, HudCompanionPhase, Boolean> { badge, mood, expanded ->
+                RokidCompanion(mood, badge, inputLevel.value, speakerLevel = outputLevel.value, expanded = expanded)
+            }
+        }
+        if (document.view.voiceOnly) {
+            RokidVoiceView(
+                companion = { badge -> companionBadge(badge, companion, true) },
+                controls = {
+                    input?.takeIf { it.selected >= 0 || (it.canSend && !it.listening) }?.let {
+                        HudNodeView(it, showStagedTranscript = true, rokidMenu = rokidMenu)
+                    }
+                    activeChatTools?.let {
+                        HudNodeView(it, rokidMenu = rokidMenu, segmented = document.view.segmentedLauncher)
+                    }
+                },
+            )
+            return
+        }
+        val focused = document.view.focusLatestReply && !scroll.historyOpen
+        val visibleReply = if (focused) reply.copy(entries = newestHudReply(reply.entries, reply.thinking)) else reply
         val entries = if (input != null && (input.text.isNotEmpty() || input.listening)) {
             val text = if (input.listening) input.text + "\u2588" else input.text
-            reply.entries + Message(label = "", text = text, own = true)
-        } else reply.entries
+            visibleReply.entries + Message(label = "", text = text, own = true)
+        } else visibleReply.entries
         Layout(
             modifier = Modifier.fillMaxSize().clipToBounds(),
             content = {
@@ -180,26 +239,31 @@ fun HudDocumentView(
                         companion = companion,
                         panelSize = frameSize,
                         showOutline = layout == HudLayouts.ROKID_CHAT,
-                        indicatorAfter = indicatorAfter,
-                        microphoneLevel = microphoneLevel.takeIf { document.view.microphoneTurn > 0L && document.view.speakerTurn == 0L },
-                        speakerLevel = speakerLevel.takeIf { document.view.speakerTurn > 0L && document.view.microphoneTurn == 0L },
+                        indicatorAfter = visibleReply.indicatorAfter(showThinking),
+                        companionBadge = { badge -> companionBadge(badge, companion, false) },
                     )
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    if (bottom.isEmpty() || input != null) {
-                        // Keep the slot even when no guide is shown, so the chat never jumps.
-                        Box(Modifier.fillMaxWidth().height(47.dp).testTag("rokid-chat-control-slot"), contentAlignment = Alignment.Center) {
-                            if (input != null) {
-                                HudNodeView(input, showStagedTranscript = false, rokidMenu = rokidMenu)
-                            } else if (heightEnabled && chatHeightMode != null && chatHeightMode != ChatHeightMode.CHAT) {
-                                val pinHint = chatPinned?.takeIf { document.offersChatPin() && scroll.atEnd }
-                                    ?.let { if (it) "Lösen" else "Anpinnen" }
-                                RokidGestureHints(pinHint, Modifier.align(Alignment.TopCenter).padding(top = 3.dp),
-                                    frameSize, chatHeightMode)
+                    if (bottom.isEmpty() || input != null || activeChatTools != null) {
+                        // Idle and focused controls share their slot, so the card and status stay put.
+                        val slotHeight = if (chatTools == null) 47.dp else 48.dp
+                        Box(Modifier.fillMaxWidth().height(slotHeight).testTag("rokid-chat-control-slot"), contentAlignment = Alignment.Center) {
+                            when {
+                                input != null -> HudNodeView(input, showStagedTranscript = false, rokidMenu = rokidMenu)
+                                activeChatTools != null -> Box(Modifier.offset(y = -10.dp).testTag("rokid-chat-tools")) {
+                                    HudNodeView(activeChatTools, rokidMenu = rokidMenu, segmented = document.view.segmentedLauncher)
+                                }
+                                heightEnabled && chatHeightMode != null && chatHeightMode != ChatHeightMode.CHAT -> {
+                                    val pinHint = chatPinned?.takeIf { document.offersChatPin() && scroll.atEnd }
+                                        ?.let { if (it) uiString(R.string.hud_render_unpin) else uiString(R.string.hud_render_pin) }
+                                    RokidGestureHints(pinHint, Modifier.align(Alignment.TopCenter).padding(top = 3.dp),
+                                        frameSize, chatHeightMode)
+                                }
+                                else -> Unit
                             }
                         }
                     }
-                    bottom.filterIsInstance<MenuBar>().forEach { menu ->
+                    menus.filter { it !== activeChatTools || input != null }.forEach { menu ->
                         // Lift the menu without changing the measured footer or its status row.
                         Box(Modifier.offset(y = -10.dp)) {
                             HudNodeView(menu, rokidMenu = rokidMenu, segmented = document.view.segmentedLauncher)
@@ -207,7 +271,7 @@ fun HudDocumentView(
                     }
                     RokidStatusBar(document.view) {
                         val notice = if (LocalHudWoke.current) LocalHudWakeLabel.current else null
-                        val label = notice ?: if (status.pulse == Pulse.ERROR) "Offline" else null
+                        val label = notice ?: if (status.pulse == Pulse.ERROR) uiString(R.string.hud_render_offline) else null
                         if (!label.isNullOrBlank()) {
                             Text(label, Modifier.widthIn(max = 160.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 color = JsosHudTheme.colors.green, style = JsosHudTheme.typography.meta)
@@ -225,17 +289,22 @@ fun HudDocumentView(
             val expanded = frameSize == ChatPanelSize.LARGE
             val footerSpace = if (expanded) controls.height else maxOf(80.dp.roundToPx(), controls.height)
             val lowerGap = if (expanded) gap / 2 else gap
-            val statusLift = hudStatusLift(document.view.position).roundToPx()
+            val statusLift = hudStatusLift(ViewPosition.FULL).roundToPx()
             // Reserve the space used by the raised controls before measuring the chat.
             val chatSpace = (viewport.maxHeight - header.height - footerSpace - statusLift).coerceAtLeast(0)
             val card = children[1].measure(loose.copy(maxHeight = (chatSpace - gap - lowerGap).coerceAtLeast(0)))
             layout(viewport.maxWidth, viewport.maxHeight) {
-                // Keep FULL on its original reading line; its extra height belongs below the chat.
-                // The controls have a little visual inset before their first lit icon or label.
                 val free = (chatSpace - card.height).coerceAtLeast(0)
                 val headerInset = minOf(gap, if (expanded) free else free / 2)
                 val controlInset = minOf(7.dp.roundToPx(), footerSpace - controls.height, headerInset)
-                card.placeRelative(0, header.height + headerInset + controlInset)
+                val first = headerInset + controlInset
+                val last = (free - lowerGap).coerceAtLeast(first)
+                val inset = when (document.view.position) {
+                    ViewPosition.FULL -> first
+                    ViewPosition.MID -> first + (last - first) / 2
+                    ViewPosition.BOTTOM -> last
+                }
+                card.placeRelative(0, header.height + inset)
                 header.placeRelative(0, 0)
                 controls.placeRelative(0, viewport.maxHeight - controls.height - statusLift)
             }
@@ -291,7 +360,7 @@ internal fun FollowNewest(
         }
         previous.value = ends
     }
-    LaunchedEffect(scroll, smoothStreaming) {
+    LaunchedEffect(scroll, smoothStreaming, scroll.historyOpen) {
         if (growth != null) {
             followRokidTail(scroll) { growth.value }
             return@LaunchedEffect
@@ -351,6 +420,13 @@ fun HudDocumentScreen(
     appNotice: (@Composable () -> Unit)? = null,
     contentOverride: (@Composable () -> Unit)? = null,
 ) {
+    val panel = document.root as? Panel
+    val hasChatStrip = contentOverride == null && panel?.children?.firstOrNull() is TopStrip
+    // Measure both Rokid chat styles in the full safe area; the position only places the measured card.
+    val useFullChatArea = hasChatStrip && !panel.outlined &&
+        panel.children.none { it is ListPanel } && HudLayouts.isRokidConversation(document.view.layout)
+    val rokidList = (panel?.children?.singleOrNull() as? ListPanel)?.usesRokidListStyle(document.view) == true
+    val useFullSafeArea = useFullChatArea || (contentOverride == null && (rokidList || document.handoffPanel != null))
     CompositionLocalProvider(
         LocalHudBattery provides battery,
         LocalHudBatteryMark provides batteryMark,
@@ -358,11 +434,14 @@ fun HudDocumentScreen(
         LocalHudWakeLabel provides wakeLabel,
     ) {
         HudFit {
-            JsosHudTheme(typography = JsosHudTypography.scaledTo(document.view.size.toTextSize())) {
+            val view = document.view
+            val transcriptScale = view.compactTextSize?.scale?.takeIf { view.size == ViewSize.COMPACT } ?: 1f
+            val typography = JsosHudTypography.scaledTo(view.size.toTextSize()).copy(transcriptScale = transcriptScale)
+            JsosHudTheme(typography = typography) {
                 HudScaffold(
                     guide = guide,
-                    position = document.view.position.toPosition(),
-                    extendBottomHeader = contentOverride == null && (document.root as? Panel)?.children?.firstOrNull() is TopStrip,
+                    position = if (useFullSafeArea) HudPosition.FULL else document.view.position.toPosition(),
+                    extendBottomHeader = hasChatStrip && !useFullChatArea,
                 ) {
                     HudWindowEntrance(document.windowKey, covered = contentOverride != null) {
                         if (contentOverride == null) HudDocumentView(document, scroll, chatPinned, chatPanelSize, chatHeightMode, microphoneLevel, speakerLevel, appNotice) else contentOverride()
@@ -487,7 +566,7 @@ internal fun HudNodeView(node: HudNode, showStagedTranscript: Boolean = true, ro
 /** Glyph names Core may use in a menu; anything else renders as a label without a glyph. */
 private fun iconFor(name: String): ImageVector? =
     when (name) {
-        "camera" -> JsosIcons.Camera
+        "camera", "photo-analysis" -> JsosIcons.Camera
         "chat" -> JsosIcons.Chat
         "code" -> JsosIcons.Code
         "home" -> JsosIcons.Home

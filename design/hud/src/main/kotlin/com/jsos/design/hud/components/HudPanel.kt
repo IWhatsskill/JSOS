@@ -37,8 +37,10 @@ import com.jsos.core.hud.document.ListPanel
 import com.jsos.design.hud.HudLine
 import com.jsos.design.hud.HudRadius
 import com.jsos.design.hud.JsosHudTheme
+import com.jsos.design.hud.R
 import com.jsos.design.hud.render.LocalHudPromptScroll
 import com.jsos.design.hud.screens.HudListRow
+import com.jsos.design.localization.uiString
 
 /** Outlined grouping: 1 dp 48 % frame, 6 dp radius, optional centred title with a hairline. */
 @Composable
@@ -212,11 +214,11 @@ internal fun HudQuestionPanel(panel: ListPanel) {
         Text(panel.title, style = type.title, color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (answer != null) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Antwort ${focused + 1}/${panel.rows.size}", style = caption, color = colors.inkSecondary)
+                Text(uiString(R.string.hud_render_answer_index, focused + 1, panel.rows.size), style = caption, color = colors.inkSecondary)
                 val status = when {
-                    answer.mark == "*" -> "✓ Gewählt"
-                    marked > 0 -> "$marked andere gewählt"
-                    else -> "Zur Auswahl"
+                    answer.mark == "*" -> uiString(R.string.hud_render_selection_chosen)
+                    marked > 0 -> uiString(R.string.hud_render_selection_count, marked)
+                    else -> uiString(R.string.hud_render_selection_none)
                 }
                 Text(status, style = caption, color = if (answer.mark == "*") colors.ink else colors.inkSecondary)
             }

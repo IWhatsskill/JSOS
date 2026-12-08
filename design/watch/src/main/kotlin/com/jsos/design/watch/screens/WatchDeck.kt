@@ -1,5 +1,8 @@
 package com.jsos.design.watch.screens
 
+import com.jsos.design.watch.R
+import com.jsos.design.localization.uiString
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -52,7 +55,7 @@ internal fun WatchDeck(state: CompanionState, time: String, open: (WatchPage) ->
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 val online = state.current && s?.connected == true
-                Text(if (online) "Core online" else state.linkLabel, Modifier.widthIn(max = width * .65f),
+                Text(if (online) uiString(R.string.watch_core_online) else state.linkLabel, Modifier.widthIn(max = width * .65f),
                     color = if (online) c.ok else c.muted, fontSize = 10.sp, lineHeight = 12.sp,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(time, color = c.text, fontSize = 28.sp, lineHeight = 30.sp,
@@ -64,9 +67,9 @@ internal fun WatchDeck(state: CompanionState, time: String, open: (WatchPage) ->
                 horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(JsosIcons.Chat, null, Modifier.size(16.dp), tint = c.accent)
                 Column(Modifier.weight(1f)) {
-                    Text(s?.sessionName?.ifBlank { "Gespräch" } ?: "Gespräch", color = c.text, fontSize = 13.sp,
+                    Text(s?.sessionName?.ifBlank { uiString(R.string.watch_chat) } ?: uiString(R.string.watch_chat), color = c.text, fontSize = 13.sp,
                         lineHeight = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    val subtitle = if (state.current && s?.busy == true) "Antwortet …" else s?.agentName.orEmpty()
+                    val subtitle = if (state.current && s?.busy == true) uiString(R.string.watch_replying) else s?.agentName.orEmpty()
                     if (subtitle.isNotBlank()) Text(subtitle, color = c.muted, fontSize = 10.sp, lineHeight = 12.sp,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -74,11 +77,11 @@ internal fun WatchDeck(state: CompanionState, time: String, open: (WatchPage) ->
             }
             Row(Modifier.width(width * .72f), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 val bridge = s != null && s.currentChannel != "core"
-                DeckAction(Modifier.weight(1.13f), if (bridge) "Diktieren" else "Live Talk", JsosIcons.Mic,
+                DeckAction(Modifier.weight(1.13f), if (bridge) uiString(R.string.watch_dictate) else uiString(R.string.watch_live_talk), JsosIcons.Mic,
                     selected = true, enabled = !bridge || state.can(WatchWire.SEND)) {
                     if (bridge) dictate() else open(WatchPage.Voice)
                 }
-                DeckAction(Modifier.weight(1f), "Regie", JsosIcons.Settings, selected = false) { open(WatchPage.Regie) }
+                DeckAction(Modifier.weight(1f), uiString(R.string.watch_controls), JsosIcons.Settings, selected = false) { open(WatchPage.Regie) }
             }
         }
     }

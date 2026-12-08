@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ui_language_title">Arayüz dili</string>
+    <string name="ui_language_system">Sistem dili</string>
+    <string name="ui_language_cancel">İptal</string>
+</resources>

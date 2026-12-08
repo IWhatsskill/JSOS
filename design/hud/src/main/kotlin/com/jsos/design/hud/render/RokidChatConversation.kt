@@ -5,6 +5,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -18,7 +19,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.sp
 import com.jsos.core.hud.document.HudNode
 import com.jsos.core.hud.document.Message
 import com.jsos.core.hud.document.HudCompanionPhase
+import com.jsos.design.hud.HudLine
 import com.jsos.design.hud.JsosHudTheme
 import com.jsos.design.hud.components.HudMessagePhotos
 import kotlinx.coroutines.Job
@@ -70,8 +71,7 @@ internal fun RokidChatConversation(
     panelSize: ChatPanelSize,
     showOutline: Boolean,
     indicatorAfter: Int?,
-    microphoneLevel: State<Float>?,
-    speakerLevel: State<Float>?,
+    companionBadge: @Composable (Modifier) -> Unit,
 ) {
     var viewport by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val ink = JsosHudTheme.colors.green
@@ -90,7 +90,7 @@ internal fun RokidChatConversation(
             ChatPanelSize.LARGE -> available
         }
         val shape = RoundedCornerShape(minOf(12.dp, maxWidth * .025f))
-        val outline = if (showOutline) Modifier.border(2.dp, ink.copy(alpha = .70f), shape) else Modifier
+        val outline = if (showOutline) Modifier.border(HudLine.hairline, JsosHudTheme.colors.lineStrong, shape) else Modifier
         val topInset = minOf(18.dp, maxCard * .12f)
         // The listening hint has its own permanent space. Only the transcript scrolls.
         val bottomInset = minOf(badgeHeight / 2f + 22.dp, maxCard * .39f)
@@ -103,7 +103,7 @@ internal fun RokidChatConversation(
             ) {
                 FollowNewest(
                     Modifier.fillMaxWidth().padding(
-                        start = 12.dp, end = 12.dp,
+                        start = 16.dp, end = 16.dp,
                         top = topInset, bottom = bottomInset,
                     ).testTag("rokid-chat-transcript").onPlaced { viewport = it },
                     scroll,
@@ -137,11 +137,8 @@ internal fun RokidChatConversation(
                     )
                 }
             }
-            RokidCompanion(
-                phase = companion,
-                microphoneLevel = microphoneLevel,
-                speakerLevel = speakerLevel,
-                modifier = Modifier.align(Alignment.BottomCenter)
+            companionBadge(
+                Modifier.align(Alignment.BottomCenter)
                     .size(width = head * 1.74f, height = badgeHeight)
                     .testTag("rokid-chat-badge"),
             )
@@ -184,8 +181,9 @@ private fun RokidChatMessage(
     scroll: ScrollState,
     viewport: () -> LayoutCoordinates?,
 ) {
-    val ink = JsosHudTheme.colors.green
-    val body = JsosHudTheme.typography.body
+    val colors = JsosHudTheme.colors
+    val typography = JsosHudTheme.typography
+    val body = typography.body
     val size = body.fontSize * (if (message.own) 14f / 12f else 16f / 12f)
     val below = if (last) 0.dp else if (message.own) 6.dp else 15.dp
     Column(Modifier.fillMaxWidth().padding(bottom = below)) {
@@ -194,21 +192,31 @@ private fun RokidChatMessage(
             RokidTranscriptText(
                 text = message.label,
                 style = body.copy(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium),
-                color = ink.copy(alpha = .70f),
+                color = colors.inkPrimary,
                 scroll = scroll,
                 viewport = viewport,
             )
         }
-        RokidTranscriptText(
-            text = message.text,
-            modifier = Modifier.fillMaxWidth(),
-            style = body.copy(fontFamily = FontFamily.SansSerif, fontSize = size, lineHeight = size * 1.25f, letterSpacing = 0.sp, textAlign = TextAlign.Left),
-            color = if (message.own) ink.copy(alpha = .64f) else ink,
-            scroll = scroll,
-            viewport = viewport,
+        val paragraphs = remember(message.text) { ParagraphBreak.split(message.text).filter(String::isNotBlank) }
+        val textStyle = body.copy(
+            fontFamily = FontFamily.SansSerif,
+            fontSize = size * typography.transcriptScale,
+            lineHeight = size * 1.4f,
+            letterSpacing = 0.sp,
+            textAlign = TextAlign.Left,
         )
+        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            paragraphs.forEach { paragraph ->
+                RokidTranscriptText(
+                    text = paragraph, modifier = Modifier.fillMaxWidth(), style = textStyle,
+                    color = if (message.own) colors.inkPrimary else colors.ink, scroll = scroll, viewport = viewport,
+                )
+            }
+        }
     }
 }
+
+private val ParagraphBreak = Regex("""\n(?:[ \t]*\n)+""")
 
 /** Only complete text rows survive either viewport edge as the wearer scrolls or resizes. */
 @Composable

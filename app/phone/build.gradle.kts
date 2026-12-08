@@ -10,8 +10,8 @@ android {
     defaultConfig {
         applicationId = "com.jsos.phone"
         // 3.0.0 -> 3_000_000: must stay above every JSOS 2.x code (2.0.0-rc1 shipped as 2000001).
-        versionCode = 3_000_080
-        versionName = "3.0.0-dev"
+        versionCode = 3_000_123
+        versionName = "3.0.0-beta.2"
     }
     buildFeatures {
         buildConfig = true
@@ -29,6 +29,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":design:localization"))
     implementation(project(":core:protocol"))
     implementation(project(":core:hud-document"))
     implementation(project(":core:openclaw"))
@@ -51,3 +52,7 @@ dependencies {
     testImplementation(testFixtures(project(":core:openclaw")))
     testImplementation(libs.kotlinx.coroutines.test)
 }
+
+// A private overlay build (docs/decisions/0004-private-overlay.md) adds its extensions through
+// this project; the public build has no such project and never names anything private.
+rootProject.findProject(":overlay:phone")?.let { overlay -> dependencies { implementation(project(overlay.path)) } }

@@ -198,7 +198,7 @@ class ChatViewModel(
         fun current() = recognizing === turn && preview.owns(turn) && turn.owner == client.currentChatOwner()
         fun join(prefix: String, heard: String) = listOf(prefix, heard.trim()).filter { it.isNotEmpty() }.joinToString(" ")
         fun visible(heard: String) = if (before.startsWith('/') || heard.trimStart().startsWith('/')) "" else join(previousWords, heard)
-        runtime.speech.listenWithLevel(runtime.speechLanguage, onLevel = preview.levelListener(turn), onPartial = { heard ->
+        runtime.speech.dictate(runtime.speechLanguage, onLevel = preview.levelListener(turn), onPartial = { heard ->
             viewModelScope.launch {
                 if (current() && heard != UtteranceRecognition.HEARING) {
                     updateDraft(owner, join(before, heard))
@@ -384,16 +384,20 @@ class ChatViewModel(
         sessions: List<SessionInfo>,
         selected: String?,
         catalog: AgentCatalog?,
-        hidden: Set<String>,
     ): List<ChatAgentChoice> {
         val labels = linkedMapOf<String, String>()
         catalog?.agents?.forEach { agent -> labels[agent.id.lowercase()] = agent.name?.takeIf { it.isNotBlank() } ?: agent.id }
-        val visible = sessions.filter { it.key !in hidden && SessionNames.shouldShowInPicker(it) }
-        visible.mapNotNull { agentFor(it, it.key, catalog) }.forEach { labels.putIfAbsent(it, it) }
+        val agentsWithSessions = sessions.asSequence()
+            .filter(SessionNames::shouldShowInPicker)
+            .mapNotNull { agentFor(it, it.key, catalog) }
+            .toSet()
+        agentsWithSessions.forEach { labels.putIfAbsent(it, it) }
         selected?.let { labels.putIfAbsent(it, it) }
         return labels.map { (id, name) ->
-            ChatAgentChoice(id, name, selected = id == selected, enabled = id == selected ||
-                visible.any { agentFor(it, it.key, catalog) == id } || mainForAgent(id, catalog)?.let { it !in hidden } == true)
+            ChatAgentChoice(
+                id, name, selected = id == selected,
+                enabled = id == selected || id in agentsWithSessions || mainForAgent(id, catalog) != null,
+            )
         }
     }
 
@@ -413,21 +417,27 @@ class ChatViewModel(
         val currentAgent = agentFor(sessions.firstOrNull { it.key == open }, open, catalog)
         if (id == currentAgent) return
         if (currentAgent != null && open != null) previousSession[gateway to currentAgent] = open
-        val visible = sessions.filter { it.key !in hidden && SessionNames.shouldShowInPicker(it) && agentFor(it, it.key, catalog) == id }
+        val candidates = sessions.filter { SessionNames.shouldShowInPicker(it) && agentFor(it, it.key, catalog) == id }
+        val visible = candidates.filter { it.key !in hidden }
         val last = previousSession[gateway to id]
+        // An explicit agent choice can open its only chat without changing its visibility in any list.
         val target = visible.firstOrNull { it.key == last }?.key
             ?: visible.maxByOrNull { it.updatedAt ?: 0L }?.key
-            ?: mainForAgent(id, catalog)?.takeIf { it !in hidden }
+            ?: mainForAgent(id, catalog)
+            ?: candidates.firstOrNull { it.key == last }?.key
+            ?: candidates.maxByOrNull { it.updatedAt ?: 0L }?.key
             ?: return
-        selectSession(target)
+        openSession(target)
     }
 
     /** SESSION row: open another visible session. */
     fun selectSession(key: String) {
-        if (key !in runtime.hiddenSessions.value) {
-            if (client.currentSessionKey.value != key) endCapture()
-            client.switchSession(key)
-        }
+        if (key !in runtime.hiddenSessions.value) openSession(key)
+    }
+
+    private fun openSession(key: String) {
+        if (client.currentSessionKey.value != key) endCapture()
+        client.switchSession(key)
     }
 
     /** Keep the active session visible in the header while changing picker visibility. */
@@ -500,7 +510,7 @@ class ChatViewModel(
         val connected = link.connection is ConnectionState.Connected
         val sessionName = sessionDisplayName(link.sessionKey, link.sessions)
         val selectedAgent = agentFor(link.sessions.firstOrNull { it.key == link.sessionKey }, link.sessionKey, catalog)
-        val agentChoices = agentsFor(link.sessions, selectedAgent, catalog, hiddenSessions)
+        val agentChoices = agentsFor(link.sessions, selectedAgent, catalog)
         val agentName = agentChoices.firstOrNull { it.selected }?.name ?: sessionName
         val assistantLabel = agentName.uppercase()
         val bubbles =

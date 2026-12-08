@@ -1,5 +1,8 @@
 package com.jsos.design.watch.screens
 
+import com.jsos.design.watch.R
+import com.jsos.design.localization.uiString
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
@@ -28,9 +31,9 @@ internal fun VoicePane(
     val s = state.snapshot
     if (s != null && s.currentChannel != "core") {
         WatchScroll {
-            item { WatchNote("Diktat für den geöffneten Kanal") }
-            item { WatchPill("Diktieren", JsosIcons.Mic, state.can(WatchWire.SEND), dictate) }
-            item { WatchRow("Kanäle", icon = JsosIcons.Code, onClick = { open(WatchPage.Channels) }) }
+            item { WatchNote(uiString(R.string.watch_channel_dictation)) }
+            item { WatchPill(uiString(R.string.watch_dictate), JsosIcons.Mic, state.can(WatchWire.SEND), dictate) }
+            item { WatchRow(uiString(R.string.watch_channels), icon = JsosIcons.Code, onClick = { open(WatchPage.Channels) }) }
         }
         return
     }
@@ -40,14 +43,14 @@ internal fun VoicePane(
     val kind = if (active) WatchWire.LIVE_STOP else WatchWire.LIVE_START
     val label = when {
         !state.current -> state.linkLabel
-        phase == "starting" -> "Startet"
-        phase == "listening" -> "Hört zu"
-        phase == "thinking" -> "Denkt nach"
-        phase == "speaking" -> "Spricht"
-        phase == "stopping" -> "Beendet …"
-        phase == "failed" -> "Unterbrochen"
-        phase == "idle" -> "Bereit"
-        else -> "Nicht verfügbar"
+        phase == "starting" -> uiString(R.string.watch_starting)
+        phase == "listening" -> uiString(R.string.watch_listening)
+        phase == "thinking" -> uiString(R.string.watch_thinking)
+        phase == "speaking" -> uiString(R.string.watch_speaking)
+        phase == "stopping" -> uiString(R.string.watch_stopping)
+        phase == "failed" -> uiString(R.string.watch_interrupted)
+        phase == "idle" -> uiString(R.string.watch_ready)
+        else -> uiString(R.string.watch_unavailable)
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val width = maxWidth
@@ -63,7 +66,7 @@ internal fun VoicePane(
                     Text(label, color = if (active && state.current) c.ok else c.text, fontSize = 16.sp,
                         lineHeight = 18.sp, textAlign = TextAlign.Center, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
-                val detail = if (!s?.transcript.isNullOrBlank()) "Antwort lesen" else if (state.notice.isNotBlank()) "Meldung lesen" else "Audio & Details"
+                val detail = if (!s?.transcript.isNullOrBlank()) uiString(R.string.watch_read_reply) else if (state.notice.isNotBlank()) uiString(R.string.watch_read_notice) else uiString(R.string.watch_audio_details)
                 Box(Modifier.widthIn(max = width * .65f).clip(CircleShape)
                     .clickable(role = Role.Button, onClick = { open(WatchPage.VoiceDetail) })
                     .heightIn(min = 33.dp).padding(horizontal = 5.dp), contentAlignment = Alignment.Center) {
@@ -71,7 +74,7 @@ internal fun VoicePane(
                         textAlign = TextAlign.Center, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
             }
-            WatchPill(if (active) "Beenden" else "Starten", if (active) JsosIcons.Stop else JsosIcons.Mic, state.can(kind)) {
+            WatchPill(if (active) uiString(R.string.watch_stop) else uiString(R.string.watch_start), if (active) JsosIcons.Stop else JsosIcons.Mic, state.can(kind)) {
                 command(kind)
             }
         }

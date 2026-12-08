@@ -1,5 +1,7 @@
 package com.jsos.design.phone.screens
 
+import com.jsos.design.localization.uiString
+import com.jsos.design.phone.R
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -123,7 +125,7 @@ internal fun GlassesHero(online: Boolean, onOpen: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Brillenverbindung", style = t.bodySmall, color = palette.ink)
+                Text(uiString(R.string.jsos_phone_glasses_connection), style = t.bodySmall, color = palette.ink)
                 Text(
                     "Rokid HUD",
                     style = t.cardTitle.copy(fontSize = 27.sp, lineHeight = 29.sp, fontWeight = FontWeight.Bold),
@@ -147,14 +149,14 @@ internal fun GlassesHero(online: Boolean, onOpen: () -> Unit) {
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     Box(Modifier.size(6.dp).background(statusInk, CircleShape))
-                    Text(if (online) "Online" else "Offline", style = t.bodySmall, color = statusInk)
+                    Text(if (online) uiString(R.string.jsos_phone_online) else uiString(R.string.jsos_phone_offline), style = t.bodySmall, color = statusInk)
                 }
                 Row(
                     Modifier.padding(top = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
-                    Text("HUD Link", style = t.button, color = palette.ink)
+                    Text(uiString(R.string.jsos_phone_hud_link), style = t.button, color = palette.ink)
                     Icon(JsosIcons.ChevronRight, null, tint = palette.ink, modifier = Modifier.size(14.dp))
                 }
             }

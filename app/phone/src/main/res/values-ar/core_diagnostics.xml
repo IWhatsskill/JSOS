@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="jsos_diagnostics_permissions">الأذونات</string>
+    <string name="jsos_diagnostics_microphone">الميكروفون</string>
+    <string name="jsos_diagnostics_location">الموقع</string>
+    <string name="jsos_diagnostics_nearby_devices">الأجهزة القريبة</string>
+    <string name="jsos_diagnostics_app_notifications">إشعارات التطبيق</string>
+    <string name="jsos_diagnostics_manage_app_access">إدارة أذونات التطبيق</string>
+    <string name="jsos_diagnostics_settings_unavailable">تعذّر فتح إعدادات Android.</string>
+    <string name="jsos_diagnostics_connecting">جارٍ الاتصال</string>
+    <string name="jsos_diagnostics_pairing_required">يتطلب الاقتران</string>
+    <string name="jsos_diagnostics_retrying">جارٍ إعادة الاتصال</string>
+    <string name="jsos_diagnostics_connection_error">خطأ في الاتصال</string>
+    <string name="jsos_diagnostics_granted">مسموح</string>
+    <string name="jsos_diagnostics_denied">غير مسموح</string>
+    <string name="jsos_diagnostics_precise">دقيق</string>
+    <string name="jsos_diagnostics_approximate">تقريبي</string>
+</resources>

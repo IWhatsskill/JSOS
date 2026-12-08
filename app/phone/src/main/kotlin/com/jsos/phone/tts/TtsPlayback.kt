@@ -8,6 +8,7 @@ import com.jsos.design.phone.components.MarkdownLite
 import com.jsos.phone.audio.SpeechMotionFrame
 import com.jsos.phone.hud.HudReadingSource
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -53,13 +54,18 @@ class TtsPlayback(
     private var visualTurn = 0L
     private val _speaking = MutableStateFlow(false)
     val speaking: StateFlow<Boolean> = _speaking.asStateFlow()
+    /** Emitted after the normal TTS choice for a local reply, including when reading is disabled. */
+    internal val processedReplies = MutableSharedFlow<String>(extraBufferCapacity = 8)
 
     val provider: String get() = engine.provider
 
     init {
         scope.launch {
             client.chatEvents.collect { event ->
-                if (event is ChatEvent.Message) onMessage(event)
+                if (event is ChatEvent.Message && !event.observed && event.message.role == Role.Assistant) {
+                    onMessage(event)
+                    processedReplies.tryEmit(event.message.id)
+                }
             }
         }
     }
@@ -123,8 +129,8 @@ class TtsPlayback(
         val wasSpeaking = _speaking.value
         engine.stop()
         if (turn == playbackGeneration) {
-            _speaking.value = false
             if (wasSpeaking) route(null)
+            _speaking.value = false
         }
     }
 
@@ -189,8 +195,8 @@ class TtsPlayback(
     private fun finishReading(turn: Long) {
         if (turn != playbackGeneration) return
         resetVisual(++playbackGeneration)
-        _speaking.value = false
         route(null)
+        _speaking.value = false
     }
 
     private companion object {

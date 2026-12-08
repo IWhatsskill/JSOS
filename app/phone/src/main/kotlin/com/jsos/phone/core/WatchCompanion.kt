@@ -1,5 +1,7 @@
 package com.jsos.phone.core
 
+import com.jsos.design.localization.UiLanguages
+
 import com.jsos.extension.phone.ExtensionWatchChannel
 import java.util.UUID
 import com.jsos.core.openclaw.AgentActivity
@@ -56,6 +58,9 @@ internal class WatchCompanion(
     private val setLive: (Boolean) -> Boolean,
     private val setDark: (Boolean) -> Boolean,
     private val scope: CoroutineScope,
+    private val uiLanguage: StateFlow<String>? = null,
+    private val setUiLanguage: (String) -> Unit = {},
+    private val resolvedUiLanguage: StateFlow<String>? = null,
 ) {
     private val codec get() = ProtocolJson.codec
 
@@ -86,7 +91,7 @@ internal class WatchCompanion(
             .flatMapLatest { adapter -> adapter?.state?.map { Unit } ?: flowOf(Unit) }
         val sources = listOf(watch.state, client.connectionState, client.currentSessionKey, client.messages, displayed,
             client.modelOptions, client.agentCatalog, client.agentActivity, hiddenSessions, hiddenModels, talk, spoken, liveOutput,
-            ttsOutput, hud, hudReported, darkVoice, selectedChannel, channels, channelChanges)
+            ttsOutput, hud, hudReported, darkVoice, selectedChannel, channels, channelChanges, uiLanguage ?: flowOf(""), resolvedUiLanguage ?: flowOf(""))
         scope.launch {
             combine(sources.map { source -> source.map { Unit } }) { Unit }.conflate().map { snapshot() }
                 .distinctUntilChanged().collect { state ->
@@ -110,7 +115,7 @@ internal class WatchCompanion(
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
-                    WatchResult(action.id, false, "Core konnte den Auftrag nicht bestätigen.")
+                    WatchResult(action.id, false, "Core konnte den Auftrag nicht bestätigen.", "core_failed")
                 }
                 results[key] = result
                 if (results.size > 64) results.remove(results.keys.first())
@@ -149,6 +154,7 @@ internal class WatchCompanion(
         val state = talk.value
         val caps = buildSet {
             add(WatchWire.OUTPUT)
+            if (uiLanguage != null) add(WatchWire.UI_LANGUAGE)
             if (channels.value.isNotEmpty()) add(WatchWire.CHANNEL_OPEN)
             if (!isCore) add(WatchWire.CHANNEL_CLOSE)
             if (bridge?.canSend == true && bridge.connected) add(WatchWire.SEND)
@@ -166,7 +172,7 @@ internal class WatchCompanion(
             }
         }
         val snapshot = WatchSnapshot(
-            context = identity, connected = connected, currentSession = key.takeIf { visibleChat }.orEmpty(),
+            context = identity, uiLanguage = uiLanguage?.value, resolvedUiLanguage = resolvedUiLanguage?.value, connected = connected, currentSession = key.takeIf { visibleChat }.orEmpty(),
             currentChannel = selectedChannel.value, channels = channels.value.map { WatchOption(it.id, it.label) },
             busy = if (isCore) visibleChat && client.agentActivity.value != AgentActivity.Ready else bridge?.busy == true,
             sessionName = bridge?.sessionName ?: current?.name.orEmpty(), agentName = adapter?.label ?: current?.let { agent(it) }.orEmpty(),
@@ -196,22 +202,22 @@ internal class WatchCompanion(
     }
 
     private suspend fun execute(action: WatchAction): WatchResult {
-        fun result(ok: Boolean, label: String) = WatchResult(action.id, ok, label)
+        fun result(ok: Boolean, label: String, code: String) = WatchResult(action.id, ok, label, code)
         val stamp = client.selectionStamp
         val snap = snapshot()
         if (snap == null || snap.context != action.context || (selectedChannel.value == "core" && stamp != client.selectionStamp)) {
-            return result(false, "Verbindung oder Gespräch gewechselt.")
+            return result(false, "Verbindung oder Gespräch gewechselt.", "context_changed")
         }
         val running = talk.value.isRunning
-        if (selectedChannel.value == "core" && action.kind == WatchWire.LIVE_START && running) return result(true, "Live Talk läuft.")
-        if (selectedChannel.value == "core" && action.kind == WatchWire.LIVE_STOP && !running) return result(true, "Live Talk ist beendet.")
-        if (action.kind !in snap.capabilities) return result(false, "Diese Aktion ist gerade nicht verfügbar.")
+        if (selectedChannel.value == "core" && action.kind == WatchWire.LIVE_START && running) return result(true, "Live Talk läuft.", "live_running")
+        if (selectedChannel.value == "core" && action.kind == WatchWire.LIVE_STOP && !running) return result(true, "Live Talk ist beendet.", "live_ended")
+        if (action.kind !in snap.capabilities) return result(false, "Diese Aktion ist gerade nicht verfügbar.", "action_now_unavailable")
         val gateway = client.currentGatewayFingerprint
         val adapter = channel()
         val source = binding?.source
         val ok = when (action.kind) {
             WatchWire.CHANNEL_OPEN, WatchWire.CHANNEL_CLOSE -> {
-                val id = if (action.kind == WatchWire.CHANNEL_CLOSE) "core" else channels.value.firstOrNull { WatchPayload.handle(it.id) == action.value }?.id ?: return result(false, "Kanal nicht verfügbar.")
+                val id = if (action.kind == WatchWire.CHANNEL_CLOSE) "core" else channels.value.firstOrNull { WatchPayload.handle(it.id) == action.value }?.id ?: return result(false, "Kanal nicht verfügbar.", "channel_unavailable")
                 if (id != "core" && snap.channels.none { it.id == action.value }) false else {
                     if (id != selectedChannel.value) {
                         routeRevision++
@@ -242,8 +248,13 @@ internal class WatchCompanion(
                 option != null && gateway != null && snap.models.any { it.id == action.value } &&
                     client.sendSlashCommand(option.command, expectedGateway = gateway, expectedSession = client.currentSessionKey.value, expectedSelection = stamp)
             }
+            WatchWire.UI_LANGUAGE -> {
+                val language = UiLanguages.normalizedTag(action.value) ?: return result(false, "Diese Aktion ist gerade nicht verfügbar.", "action_now_unavailable")
+                setUiLanguage(language)
+                uiLanguage?.value == language
+            }
             WatchWire.OUTPUT -> {
-                val target = TtsOutput.entries.firstOrNull { it.name == action.value } ?: return result(false, "Unbekannte Ausgabe.")
+                val target = TtsOutput.entries.firstOrNull { it.name == action.value } ?: return result(false, "Unbekannte Ausgabe.", "unknown_output")
                 setOutput(target)
                 true
             }
@@ -257,16 +268,15 @@ internal class WatchCompanion(
             }
             else -> false
         }
-        val label = when {
-            !ok -> "Core konnte den Auftrag nicht bestätigen."
-            action.kind == WatchWire.MODEL -> "Modellwechsel angefragt."
-            action.kind == WatchWire.LIVE_START -> "Live Talk wird gestartet."
-            action.kind == WatchWire.CHANNEL_STOP -> "Stopp angefragt."
-            action.kind == WatchWire.SEND && snap.currentChannel != "core" -> "An die Bridge übergeben."
-            action.kind == WatchWire.SEND -> "Nachricht gesendet."
-            else -> "Übernommen."
+        return when {
+            !ok -> result(false, "Core konnte den Auftrag nicht bestätigen.", "core_failed")
+            action.kind == WatchWire.MODEL -> result(true, "Modellwechsel angefragt.", "model_requested")
+            action.kind == WatchWire.LIVE_START -> result(true, "Live Talk wird gestartet.", "live_starting")
+            action.kind == WatchWire.CHANNEL_STOP -> result(true, "Stopp angefragt.", "stop_requested")
+            action.kind == WatchWire.SEND && snap.currentChannel != "core" -> result(true, "An die Bridge übergeben.", "sent_bridge")
+            action.kind == WatchWire.SEND -> result(true, "Nachricht gesendet.", "sent")
+            else -> result(true, "Übernommen.", "applied")
         }
-        return result(ok, label)
     }
 
     private fun agent(row: SessionInfo): String {

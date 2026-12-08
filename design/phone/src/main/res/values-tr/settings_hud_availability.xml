@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="jsos_phone_hud_deployment_actions">HUD’yi başlat veya yükle</string>
+    <string name="jsos_phone_hud_deploy_use_hi_rokid">Hi Rokid’i seç ve gözlüğü bağla.</string>
+    <string name="jsos_phone_hud_deploy_install_hi_rokid">Bağlantıya izin vermek için Hi Rokid’i yükle.</string>
+    <string name="jsos_phone_hud_deploy_connect_hi_rokid">Gözlüğü Hi Rokid üzerinden bağla.</string>
+    <string name="jsos_phone_hud_brightness_use_direct">Core’da parlaklığı ayarlamak için doğrudan bağlantı gerekir.</string>
+    <string name="jsos_phone_hud_brightness_no_value">Geçerli parlaklık değeri kullanılamıyor.</string>
+    <string name="jsos_phone_hud_forget_use_direct">Core doğrudan eşleştirmeyi kaldırabilir.</string>
+    <string name="jsos_phone_hud_no_direct_pairing">Kayıtlı doğrudan eşleştirme yok.</string>
+</resources>

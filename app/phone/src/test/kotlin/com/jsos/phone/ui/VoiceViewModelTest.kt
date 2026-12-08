@@ -95,17 +95,17 @@ class VoiceViewModelTest {
             withTimeout(5_000) { vm.state.first { it.engineStatus == "READY" } }
             gateway.acknowledgeChatSend = false
             assertTrue(vm.listenOnce())
-            runtime.speech.deliver(SpeechResult.Text("Hallo Assistant"))
+            runtime.speech.deliver(SpeechResult.Text("Hallo Jarvis"))
             val request = gateway.awaitRequest(Methods.CHAT_SEND)
             val line = checkNotNull(runtime.phoneDictationPreview.state.value)
             val echoId = checkNotNull(line.localMessageId)
-            assertEquals("Hallo Assistant", line.text)
+            assertEquals("Hallo Jarvis", line.text)
             assertFalse(line.listening)
             assertTrue(client.messages.value.none { it.id == echoId })
             val requestId = request.getValue("id").jsonPrimitive.content
             gateway.pushRaw("""{"type":"res","id":"$requestId","ok":true,"payload":{"runId":"run-1"}}""")
             withTimeout(5_000) { runtime.phoneDictationPreview.state.first { it == null } }
-            assertEquals("Hallo Assistant", client.messages.value.single { it.id == echoId }.content)
+            assertEquals("Hallo Jarvis", client.messages.value.single { it.id == echoId }.content)
         }
 
     @Test

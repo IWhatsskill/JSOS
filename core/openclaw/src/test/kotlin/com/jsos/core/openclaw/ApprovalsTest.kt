@@ -124,7 +124,7 @@ class ApprovalsTest {
         putJsonObject("request") {
             put("command", "ls -la /root")
             preview?.let { put("commandPreview", it) }
-            put("cwd", "/root/work")
+            put("cwd", "/work/demo")
             put("host", "gateway")
             put("agentId", "review")
             put("warningText", "Runs on the gateway")
@@ -211,7 +211,7 @@ class ApprovalsTest {
             val execCard = loaded.single { it.kind == ApprovalKind.EXEC }
             // The preview is what the gateway shows people; decisions as offered, deny always there.
             assertEquals("ls -la", execCard.command)
-            assertEquals("/root/work", execCard.cwd)
+            assertEquals("/work/demo", execCard.cwd)
             assertEquals("gateway", execCard.host)
             assertEquals("review", execCard.agentId)
             assertEquals("Runs on the gateway", execCard.warning)

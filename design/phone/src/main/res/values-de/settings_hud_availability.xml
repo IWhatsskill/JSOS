@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="jsos_phone_hud_deployment_actions">HUD starten oder installieren</string>
+    <string name="jsos_phone_hud_deploy_use_hi_rokid">Wähle Hi Rokid und verbinde die Brille.</string>
+    <string name="jsos_phone_hud_deploy_install_hi_rokid">Installiere Hi Rokid, um die Verbindung zu erlauben.</string>
+    <string name="jsos_phone_hud_deploy_connect_hi_rokid">Verbinde die Brille über Hi Rokid.</string>
+    <string name="jsos_phone_hud_brightness_use_direct">Der Helligkeitsregler in Core braucht eine Direktverbindung.</string>
+    <string name="jsos_phone_hud_brightness_no_value">Der aktuelle Helligkeitswert ist nicht verfügbar.</string>
+    <string name="jsos_phone_hud_forget_use_direct">Core kann direkt gekoppelte Brillen vergessen.</string>
+    <string name="jsos_phone_hud_no_direct_pairing">Es ist keine direkte Kopplung gespeichert.</string>
+</resources>

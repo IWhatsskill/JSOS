@@ -1,5 +1,7 @@
 package com.jsos.design.phone.screens
 
+import com.jsos.design.localization.uiString
+import com.jsos.design.phone.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -56,31 +58,31 @@ fun HudNotificationChoices(
     val type = JsosPhoneTheme.typography
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         item("enabled") {
-            NoticeSwitch("App-Meldungen", "Ausgewählte Apps auf der Brille anzeigen.", enabled, onEnabled)
+            NoticeSwitch(uiString(R.string.jsos_phone_app_notices), uiString(R.string.jsos_phone_app_notices_detail), enabled, onEnabled)
         }
         item("access") { access() }
         item("preview") {
-            NoticeSwitch("Textvorschau", "Nachrichtentext zusätzlich zu App und Titel anzeigen.", preview, onPreview)
+            NoticeSwitch(uiString(R.string.jsos_phone_text_preview), uiString(R.string.jsos_phone_text_preview_detail), preview, onPreview)
         }
         item("search") {
-            JsosTextField(search, { search = it }, "Apps suchen", placeholder = "App-Name")
+            JsosTextField(search, { search = it }, uiString(R.string.jsos_phone_search_apps), placeholder = uiString(R.string.jsos_phone_app_name))
         }
         item("count") {
             Text(
-                if (selected.isEmpty()) "Keine App ausgewählt" else "${selected.size} ${if (selected.size == 1) "App" else "Apps"} ausgewählt",
+                if (selected.isEmpty()) uiString(R.string.jsos_phone_no_app_selected) else uiString(R.string.jsos_phone_app_count, selected.size),
                 Modifier.padding(vertical = 5.dp), color = c.mutedStrong, style = type.bodySmall,
             )
         }
         if (loadFailed || apps == null || matching.isEmpty()) {
             item("status") {
                 val status = when {
-                    loadFailed -> "App-Liste konnte nicht geladen werden."
-                    apps == null -> "Apps werden geladen …"
-                    search.isNotBlank() -> "Keine passende App gefunden."
-                    else -> "Keine Apps zur Auswahl."
+                    loadFailed -> uiString(R.string.jsos_phone_app_load_failed)
+                    apps == null -> uiString(R.string.jsos_phone_apps_loading)
+                    search.isNotBlank() -> uiString(R.string.jsos_phone_no_app_matches)
+                    else -> uiString(R.string.jsos_phone_no_apps)
                 }
                 Text(status, color = c.mutedStrong, style = type.bodySmall)
-                if (loadFailed) PillButton("Erneut laden", onClick = onRetry)
+                if (loadFailed) PillButton(uiString(R.string.jsos_phone_retry), onClick = onRetry)
             }
         } else {
             items(matching, key = { "app:" + it.id }) { app ->

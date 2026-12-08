@@ -189,7 +189,7 @@ object SessionNames {
 
     /**
      * Drops snowflake ids, phone-number-like runs and hex hashes from a label and trims emoji
-     * or punctuation at the edges ("1234567890123456789 #general" -> "general",
+     * or punctuation at the edges ("1500344379850756256 #general" -> "general",
      * "\uD83E\uDD9E-review" -> "review"); null when nothing readable remains.
      */
     private fun String.withoutIdentifierTokens(): String? =

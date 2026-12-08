@@ -1,8 +1,10 @@
 package com.jsos.core.protocol
 
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 
-/** Transient one-way HUD card. Neither source notification keys nor package names travel on this path. */
+/** Transient HUD card. Neither notification keys nor source package names travel on this path. */
 @Serializable
 data class HudAppNoticeBody(
     val id: String,
@@ -11,6 +13,14 @@ data class HudAppNoticeBody(
     val text: String = "",
     val removed: Boolean = false,
     val postedAtMs: Long = 0,
+    /** Core resolves actions against the opaque [id] on the current link. */
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val actionable: Boolean = false,
+    /** The chat window over which an actionable card was issued. */
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val windowId: Long? = null,
 ) {
     val clearsAll: Boolean get() = removed && id == CLEAR_ID
 
@@ -22,7 +32,9 @@ data class HudAppNoticeBody(
 
     fun isValid(): Boolean {
         if (id.isEmpty() || id.length > 64 || !id.all { it.isLetterOrDigit() || it == '-' }) return false
-        if (removed) return app.isEmpty() && title.isEmpty() && text.isEmpty()
+        if (removed) return !actionable && windowId == null && app.isEmpty() && title.isEmpty() && text.isEmpty()
+        if (actionable && (windowId == null || windowId <= 0)) return false
+        if (!actionable && windowId != null) return false
         return id != CLEAR_ID && app.isNotBlank() && app.length <= 48 && title.length <= 96 && text.length <= 160 &&
             listOf(app,title,text).none { it.any(Char::isISOControl) }
     }

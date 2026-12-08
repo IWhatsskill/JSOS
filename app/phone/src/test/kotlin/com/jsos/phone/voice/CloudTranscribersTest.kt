@@ -24,18 +24,18 @@ class CloudTranscribersTest {
     @Test
     fun `OpenAI gets gpt-transcribe, the words as keywords, German and English, the key as bearer`() =
         runBlocking<Unit> {
-            server.enqueue(MockResponse.Builder().body("""{"text":" Assistant, wie spät ist es? "}""").build())
+            server.enqueue(MockResponse.Builder().body("""{"text":" Assist, wie spät ist es? "}""").build())
             val openAi = OpenAiTranscriber(key = { "oa-key" }, http = { http }, base = base())
-            val result = openAi.transcribe(speech, "de", listOf("Assistant", "Workbench"))
-            assertEquals(Transcript.Text("Assistant, wie spät ist es?"), result)
+            val result = openAi.transcribe(speech, "de", listOf("Assist", "Workspace"))
+            assertEquals(Transcript.Text("Assist, wie spät ist es?"), result)
 
             val request = server.takeRequest()
             assertEquals("/v1/audio/transcriptions", request.url.encodedPath)
             assertEquals("Bearer oa-key", request.headers["Authorization"])
             val body = request.body!!.utf8()
             assertTrue(body.contains("name=\"model\"\r\n\r\ngpt-transcribe"))
-            assertTrue(body.contains("name=\"keywords[]\"\r\n\r\nAssistant"))
-            assertTrue(body.contains("name=\"keywords[]\"\r\n\r\nWorkbench"))
+            assertTrue(body.contains("name=\"keywords[]\"\r\n\r\nAssist"))
+            assertTrue(body.contains("name=\"keywords[]\"\r\n\r\nWorkspace"))
             assertTrue(body.contains("name=\"languages[]\"\r\n\r\nde"))
             assertTrue(body.contains("name=\"languages[]\"\r\n\r\nen"))
             assertTrue(body.contains("filename=\"speech.wav\""))

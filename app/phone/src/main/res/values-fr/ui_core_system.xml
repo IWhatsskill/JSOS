@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_service_channel">Connexion Core</string>
+    <string name="maps_navigation_service">JSOS · Navigation et notifications dans le HUD</string>
+    <string name="pressure_permission_title">Tension artérielle dans JSOS</string>
+    <string name="pressure_permission_info">Lorsque vous sélectionnez Tension artérielle dans le menu des lunettes, JSOS lit la dernière mesure autorisée des 30 derniers jours. La valeur et l’heure de la mesure sont envoyées aux lunettes par la connexion directe. L’accès supplémentaire en arrière-plan permet la lecture lorsque le Pixel est verrouillé. Vous pouvez révoquer cet accès dans Health Connect.</string>
+</resources>

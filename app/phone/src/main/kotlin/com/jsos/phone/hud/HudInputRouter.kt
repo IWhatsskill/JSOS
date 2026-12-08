@@ -32,7 +32,10 @@ class HudInputRouter(
     /** The approval and question cards; they take the gestures while one is up. */
     private val prompts: HudPrompts? = null,
     private val onVoice: () -> Unit,
+    private val onContinuousListen: () -> Unit = {},
+    private val onHudHidden: () -> Unit = {},
     private val onPhoto: () -> Unit = {},
+    private val onPhotoAnalysis: () -> Unit = {},
     private val onTts: () -> Unit = {},
     /** The reading voice's provider, one step on (2.x SRC). */
     private val onTtsSource: () -> Unit = {},
@@ -72,6 +75,10 @@ class HudInputRouter(
     private val onTalkVisualEnabled: (Boolean) -> Unit = {},
     private val onAppNoticesEnabled: (Boolean) -> Unit = {},
     private val onMeasurement: (String?) -> Unit = {},
+    private val onUiLanguage: (String) -> Unit = {},
+    private val onAppNoticeAction: (id: String, open: Boolean) -> Unit = { _, _ -> },
+    private val readyHudPeer: () -> String? = { null },
+    private val localHudSession: () -> String? = { null },
 ) {
     fun handle(envelope: Envelope) {
         if (envelope.type != SurfaceTypes.HUD_INPUT) return
@@ -82,7 +89,41 @@ class HudInputRouter(
                     return
                 }
         log("hud input ${input.kind} from ${input.source}")
+        if (input.kind == HudInputKinds.APP_NOTICE_OPEN || input.kind == HudInputKinds.APP_NOTICE_DISMISS) {
+            val id = input.noticeId
+            if (input.source == HudInputSources.RING && id != null &&
+                id.length in 1..64 && id.all { it.isLetterOrDigit() || it == '-' }
+            ) {
+                onAppNoticeAction(id, input.kind == HudInputKinds.APP_NOTICE_OPEN)
+            }
+            return
+        }
+        // A gesture tied to a card must never reach an unrelated input route.
+        if (input.noticeId != null) return
+        if (input.kind == HudInputKinds.PHOTO_ANALYSIS) {
+            val target = input.photoTarget ?: return
+            val peer = readyHudPeer() ?: return
+            if ((input.source == HudInputSources.RING || input.source == HudInputSources.KEY) && input.prompt == null &&
+                target.coreSession == localHudSession() && projection.acceptsDirectPhoto(peer, target.windowId, input.n)
+            ) {
+                projection.received(input.n)
+                onPhotoAnalysis()
+                projection.answered()
+            }
+            return
+        }
+        if (input.photoTarget != null) return
         when (input.kind) {
+            HudInputKinds.HUD_HIDDEN -> {
+                if (input.source == HudInputSources.HUD && input.prompt == null) onHudHidden()
+                return
+            }
+            HudInputKinds.OPEN_CHAT -> {
+                if (input.source == HudInputSources.HUD && input.prompt == null && input.n > 0) {
+                    readyHudPeer()?.let { projection.openStartupChat(it, input.n) }
+                }
+                return
+            }
             HudInputKinds.RING_EXTENSION -> {
                 if (input.source == HudInputSources.RING) onRingExtension()
                 return
@@ -103,7 +144,11 @@ class HudInputRouter(
             }
         }
         projection.received(input.n)
-        route(input.kind, input.prompt)
+        val noticeBack = input.kind == HudInputKinds.BACK ||
+            (input.kind == HudInputKinds.MENU && input.source == HudInputSources.KEY)
+        if (!noticeBack || input.prompt != null || projection.showingPrompt() || !projection.returnToNoticeChat()) {
+            route(input.kind, input.prompt)
+        }
         projection.answered()
     }
 
@@ -123,6 +168,7 @@ class HudInputRouter(
             return
         }
         if (prompts?.handle(kind) { page, owner -> projection.matchesPrompt(prompt, page, owner) } == true) return
+        if (projection.handleChatHandoff(kind, prompt, localHudSession())) return
         if (prompt != null) return // The card went away in flight; this gesture cannot become a menu or voice action.
         if (kind == HudInputKinds.VOICE) {
             projection.toContent()
@@ -151,8 +197,8 @@ class HudInputRouter(
             return
         }
         when (kind) {
-            HudInputKinds.OLDER -> projection.older()
-            HudInputKinds.NEWER -> if (!projection.newer()) projection.enterBelowContent()
+            HudInputKinds.OLDER -> if (!projection.voiceOnly) projection.older() else Unit
+            HudInputKinds.NEWER -> if (projection.voiceOnly || !projection.newer()) projection.enterBelowContent()
             HudInputKinds.NEWEST -> projection.newest()
             HudInputKinds.SESSION_NEXT -> nextSession()
             // 2.x: the double tap goes to the input row or the menu; the watch has neither.
@@ -170,7 +216,7 @@ class HudInputRouter(
         val row = projection.stagedInput
         when (kind) {
             HudInputKinds.OLDER -> if (index == 0) projection.toContent() else projection.move(-1)
-            HudInputKinds.NEWER -> if (index >= row.lastIndex) projection.openMenu() else projection.move(1)
+            HudInputKinds.NEWER -> if (index >= row.lastIndex) projection.openBelowMenu() else projection.move(1)
             HudInputKinds.NEWEST ->
                 when {
                     index in 0 until row.photos -> onRemovePhoto(index)
@@ -192,10 +238,12 @@ class HudInputRouter(
     ) {
         when (kind) {
             HudInputKinds.OLDER -> if (index == 0) projection.leaveMenuUpwards() else projection.move(-1)
-            HudInputKinds.NEWER -> projection.move(1)
+            HudInputKinds.NEWER -> if (!projection.move(1) && projection.chatToolsFocused) {
+                if (projection.openApp != null) projection.openMenu() else projection.showApps()
+            }
             HudInputKinds.NEWEST -> projection.menuAction()?.let(::runBox)
             // 2.x: the touchpad's double tap (and the back key) in the menu asks to close JSOS.
-            HudInputKinds.MENU -> projection.confirmExit()
+            HudInputKinds.MENU -> if (projection.chatToolsFocused) projection.showApps() else projection.confirmExit()
             HudInputKinds.BACK -> projection.toContent()
             HudInputKinds.SESSION_NEXT -> nextSession()
             else -> log("hud input ignored in the menu: $kind")
@@ -208,14 +256,26 @@ class HudInputRouter(
         when (action) {
             // 2.x: the camera box leaves the menu open, the photo appears in the input row.
             HudAction.CHAT -> projection.showChat()
+            HudAction.OPEN_APPS -> projection.showApps()
+            HudAction.CHAT_HANDOFF -> projection.openChatHandoff()
+            HudAction.CHAT_PIN -> projection.toContent()
             HudAction.CAMERA -> {
-                if (projection.focus is HudFocus.Apps) projection.toContent()
+                if (projection.focus is HudFocus.Apps || projection.chatToolsFocused) projection.toContent()
                 onPhoto()
+            }
+            HudAction.PHOTO_ANALYSIS -> {
+                projection.toContent()
+                onPhotoAnalysis()
             }
             HudAction.MIC -> {
                 projection.toContent()
                 onVoice()
             }
+            HudAction.CONTINUOUS_LISTEN -> {
+                projection.toContent()
+                onContinuousListen()
+            }
+            HudAction.VOICE_VIEW -> projection.toggleVoiceView()
             HudAction.AR_TOOLS -> projection.openList(HudList.AR)
             HudAction.SIZE -> onDisplay(HudAction.SIZE)
             HudAction.MEASUREMENTS -> projection.openList(HudList.MEASUREMENTS)
@@ -272,6 +332,7 @@ class HudInputRouter(
             HudAction.SEND_MODE -> onSendMode()
             HudAction.TTS_OUT -> onTtsOut()
             HudAction.DARK_HUD_VOICE -> onDarkHudVoice()
+            HudAction.SELECT_LANGUAGE -> onUiLanguage(row.value)
             HudAction.SELECT_MEASUREMENT -> onMeasurement(row.value.takeIf { it.isNotBlank() })
             HudAction.APP_NOTICES_ON -> onAppNoticesEnabled(true)
             HudAction.APP_NOTICES_OFF -> onAppNoticesEnabled(false)
@@ -319,8 +380,13 @@ class HudInputRouter(
                 projection.backFromList()
             }
             HudAction.APP_ROW -> {
-                if (!row.stays) projection.toContent()
-                projection.openApp?.onAction(row.app, row.value)
+                val sublist = row.appSublist
+                if (sublist != null) {
+                    projection.openAppList(sublist)
+                } else {
+                    if (!row.stays) projection.toContent()
+                    projection.openApp?.onAction(row.app, row.value)
+                }
             }
             else -> Unit
         }
@@ -346,6 +412,9 @@ class HudInputRouter(
     private companion object {
         val DISPLAY_ROWS =
             setOf(
+                HudAction.SIZE,
+                HudAction.TEXT_EXTRA_SMALL,
+                HudAction.TEXT_SMALL,
                 HudAction.TEXT_COMPACT,
                 HudAction.TEXT_NORMAL,
                 HudAction.TEXT_COMFORTABLE,

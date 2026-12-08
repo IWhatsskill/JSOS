@@ -22,6 +22,12 @@ extensions.configure<ApplicationExtension> {
         minSdk = 28 // Rokid CXR SDK floor, same as JSOS 2.x
         targetSdk = 36
     }
+    // The in-app language switch needs every translated resource available offline.
+    bundle {
+        language {
+            enableSplit = false
+        }
+    }
     buildTypes {
         debug {
             // Installs side by side with the JSOS 2.x packages while V2 is being built.

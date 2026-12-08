@@ -1,12 +1,21 @@
 package com.jsos.phone.core
 
+import com.jsos.design.localization.UiLanguages
+import com.jsos.design.localization.UiResources
+
 import android.Manifest
+import android.app.KeyguardManager
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.AudioDeviceInfo
 import android.net.Uri
+import android.os.Looper
+import android.os.SystemClock
 import android.util.Base64
 import android.util.Log
 import androidx.core.content.ContextCompat
@@ -16,12 +25,15 @@ import com.jsos.core.hud.document.HudLayouts
 import com.jsos.core.hud.document.HudMenuStyles
 import com.jsos.core.hud.document.HudMeasurement
 import com.jsos.core.hud.document.HudPatchJson
+import com.jsos.core.hud.document.ViewCompactTextSize
 import com.jsos.core.hud.document.ViewSize
 import com.jsos.core.openclaw.Approvals
 import com.jsos.core.openclaw.ConnectionState
 import com.jsos.core.openclaw.DeviceIdentity
 import com.jsos.core.openclaw.ImageAttachment
 import com.jsos.core.openclaw.OpenClawClient
+import com.jsos.core.openclaw.AgentActivity
+import com.jsos.core.openclaw.ChatEvent
 import com.jsos.core.openclaw.Role
 import com.jsos.core.openclaw.SessionInfo
 import com.jsos.core.openclaw.SessionNames
@@ -29,6 +41,8 @@ import com.jsos.core.openclaw.TalkSession
 import com.jsos.core.openclaw.TalkState
 import com.jsos.core.openclaw.isRunning
 import com.jsos.core.protocol.HelloBody
+import com.jsos.core.protocol.HudAppNoticeBody
+import com.jsos.core.protocol.HudAppNoticePacket
 import com.jsos.core.protocol.HudChatPinCommand
 import com.jsos.core.protocol.HudCommandBody
 import com.jsos.core.protocol.HudCommandKinds
@@ -40,6 +54,7 @@ import com.jsos.core.protocol.SurfaceTypes
 import com.jsos.extension.phone.CoreExtension
 import com.jsos.extension.phone.CoreExtensions
 import com.jsos.extension.phone.ExtensionControls
+import com.jsos.extension.phone.ExtensionDictationResult
 import com.jsos.extension.phone.ExtensionGateway
 import com.jsos.extension.phone.ExtensionGatewayAccess
 import com.jsos.extension.phone.ExtensionGlasses
@@ -116,11 +131,17 @@ import com.jsos.transport.rokid.PrefsGlassesStore
 import com.jsos.transport.wear.PlayWearMessaging
 import com.jsos.transport.wear.WearCarrier
 import com.jsos.transport.wear.WearLink
+import java.util.UUID
+import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -130,11 +151,15 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 import java.io.ByteArrayOutputStream
 import java.io.File
 
@@ -164,7 +189,7 @@ class CoreContainer(
             log = log,
             readLastSession = sessionVisibility::lastOpened,
             saveLastSession = sessionVisibility::rememberOpened,
-            // A optional module may put the gateway behind a login proxy (ExtensionGatewayAccess).
+            // A private overlay may put the gateway behind a login proxy (ExtensionGatewayAccess).
             handshakeHeaders = { origin ->
                 gatewayAccess().fold(emptyMap()) { all, access ->
                     all +
@@ -266,7 +291,29 @@ class CoreContainer(
 
     override val phoneDictationPreview = com.jsos.phone.hud.HudPhoneDictationPreview()
     private val displayStore = HudDisplayStore(context)
+    private val uiLanguageState = MutableStateFlow(UiLanguages.normalizedTag(displayStore.uiLanguage).orEmpty())
+    override val uiLanguage: StateFlow<String> = uiLanguageState.asStateFlow()
+    private val resolvedUiLanguage = MutableStateFlow(
+        UiLanguages.resolvedTag(uiLanguage.value, context.resources.configuration.locales),
+    )
     private val noticeStore = HudNotificationStore(context)
+
+    private data class PendingGlassesNotice(
+        val id: String,
+        val appId: String,
+        val manager: GlassesLinkManager,
+        val ready: HudLinkState.Ready,
+        val coreSession: String,
+        val chatWindow: Long,
+        val selection: String,
+        val expiresAt: Long,
+        val containsPreview: Boolean,
+        val prepare: () -> Boolean,
+    )
+
+    // Owned by linkScope on the main thread. The private destination never leaves Core.
+    private var glassesNotice: PendingGlassesNotice? = null
+    private var glassesNoticeExpiry: Job? = null
     private val hudWeather = HudWeatherSource(context)
     private val talkVisualOn = MutableStateFlow(displayStore.talkVisualEnabled)
     private val hudDisplay = MutableStateFlow(displayStore.display)
@@ -322,9 +369,10 @@ class CoreContainer(
 
     /** Closing the HUD also ends Core's active capture/call and current playback. */
     private fun onHudClosed() {
+        stopContinuousListening()
         measurements.select(null)
         setManualHudDark(false)
-        if (dictation.value.listening) cancelDictation()
+        if (dictation.value.listening || extensionDictation != null) cancelDictation()
         stopLiveTalk()
         tts.stop()
     }
@@ -377,8 +425,22 @@ class CoreContainer(
                 notice("Looking for the R08 ring. Keep it close and awake.")
             }
             HudAction.RING_SETUP -> sendHudCommand(HudCommandKinds.RING_SETUP)
-            HudAction.RING_FORGET -> if (sendHudCommand(HudCommandKinds.RING_FORGET)) {
-                notice("The ring is no longer paired.")
+            HudAction.RING_FORGET -> {
+                if (pendingRingForget != null) return
+                val id = UUID.randomUUID().toString()
+                pendingRingForget = id
+                if (!sendHudCommand(HudCommandKinds.RING_FORGET, id)) {
+                    pendingRingForget = null
+                    return
+                }
+                notice("Removing the R08 pairing…")
+                linkScope.launch {
+                    delay(10_000)
+                    if (pendingRingForget == id) {
+                        pendingRingForget = null
+                        notice("The glasses did not confirm removal of the R08 pairing.")
+                    }
+                }
             }
             else -> Unit
         }
@@ -389,10 +451,12 @@ class CoreContainer(
         updateHudDisplay { current ->
             when (action) {
                 HudAction.SIZE -> current.nextPosition()
-                HudAction.TEXT_COMPACT -> current.copy(size = ViewSize.COMPACT)
-                HudAction.TEXT_NORMAL -> current.copy(size = ViewSize.NORMAL)
-                HudAction.TEXT_COMFORTABLE -> current.copy(size = ViewSize.COMFORTABLE)
-                HudAction.TEXT_LARGE -> current.copy(size = ViewSize.LARGE)
+                HudAction.TEXT_EXTRA_SMALL -> current.withTextSize(ViewSize.COMPACT, ViewCompactTextSize.EXTRA_SMALL)
+                HudAction.TEXT_SMALL -> current.withTextSize(ViewSize.COMPACT, ViewCompactTextSize.SMALL)
+                HudAction.TEXT_COMPACT -> current.withTextSize(ViewSize.COMPACT)
+                HudAction.TEXT_NORMAL -> current.withTextSize(ViewSize.NORMAL)
+                HudAction.TEXT_COMFORTABLE -> current.withTextSize(ViewSize.COMFORTABLE)
+                HudAction.TEXT_LARGE -> current.withTextSize(ViewSize.LARGE)
                 HudAction.OWN_MESSAGES -> current.toggleOwn()
                 else -> current
             }
@@ -561,6 +625,7 @@ class CoreContainer(
             // A new card lights the display over the direct link even without Wake on Stream (2.x).
             linkScope.launch {
                 prompts.showing.filterNotNull().collect {
+                    if (continuousRecording) stopContinuousListening()
                     if (!manualHudDark) manager.wakeDisplay()
                 }
             }
@@ -576,10 +641,15 @@ class CoreContainer(
                         talkVisualLabel = peer?.talkVisual,
                         appNoticesEnabled = noticesOn.takeIf { peer?.appNotices == true },
                         measurementsAvailable = peer?.ringMetrics == true,
+                        photoAnalysisAvailable = peer != null,
                         talkVisualEnabled = visualOn,
                     )
                 }
-            val hudOptionsWithMeasurement = combine(hudOptions, measurements.state) { options, reading ->
+            val localizedHudOptions =
+                combine(hudOptions, uiLanguage, resolvedUiLanguage.map { UiResources(context, it) }) { options, tag, strings ->
+                    options.copy(uiLanguage = tag, uiResources = strings)
+                }
+            val hudOptionsWithMeasurement = combine(localizedHudOptions, measurements.state) { options, reading ->
                 if (!options.measurementsAvailable) return@combine options
                 val label = reading.id?.let(HudMenus::measurementLabel)
                 options.copy(
@@ -627,6 +697,7 @@ class CoreContainer(
                         waitingPhotos(photoOwner(viewId), shelf).map { it.preview }
                     },
                     onPhotoViewChanged = { photoView.value = it },
+                    onLeaveConversation = ::stopContinuousListening,
                     display = hudDisplay,
                     apps = hudApps,
                     // Labels and marks follow the state: END while a call runs, TTS ON, the size in use, ...
@@ -636,7 +707,9 @@ class CoreContainer(
                             hudDisplay,
                             arRecording,
                             ringChoice,
-                            combine(ttsStore.settings, sendAuto, hudOptionsWithMeasurement, ::Triple),
+                            combine(ttsStore.settings, sendAuto, hudOptionsWithMeasurement, continuousListening) { voice, auto, options, listening ->
+                                Triple(voice, auto, options.copy(continuousListening = listening))
+                            },
                         ) { (call, speaking, heard), display, recording, ring, (voice, auto, options) ->
                             options.copy(
                                 talking = call.isRunning || heard.listening,
@@ -669,12 +742,16 @@ class CoreContainer(
                     projection = projection,
                     prompts = prompts,
                     onVoice = ::voiceFromGlasses,
+                    onContinuousListen = { toggleContinuousListening(manager, projection) },
+                    onHudHidden = ::stopContinuousListening,
                     onPhoto = { takeGlassesPhoto(manager) },
+                    onPhotoAnalysis = { analyzePhotoInGlassesChat(manager) },
                     onTts = { tts.toggle() },
                     onTtsSource = ::cycleTtsSource,
                     // Slash commands as the phone sends them; `/model` refreshes the model list after it.
                     onCommand = { command -> scope.launch { runCatching { client.sendSlashCommand(command) } } },
                     onDisplay = ::changeDisplay,
+                    onUiLanguage = ::setUiLanguage,
                     onAr = ::runAr,
                     onRing = ::runRing,
                     onRingExtension = ::runRingShortcut,
@@ -682,6 +759,7 @@ class CoreContainer(
                         (manager.state.value as? HudLinkState.Ready)?.let { peer ->
                             observedHudDark.value = peer.peerSession to dark
                         }
+                        if (dark) stopContinuousListening()
                         setManualHudDark(dark)
                     },
                     onDarkVoice = {
@@ -703,6 +781,9 @@ class CoreContainer(
                     onDarkHudVoice = { hud.setDarkHudVoice(!darkHudVoiceState.value) },
                     onTalkVisualEnabled = { enabled -> hud.setTalkVisualEnabled(enabled) },
                     onAppNoticesEnabled = noticeStore::setEnabled,
+                    onAppNoticeAction = { id, open -> handleGlassesNoticeAction(manager, id, open) },
+                    readyHudPeer = { (manager.state.value as? HudLinkState.Ready)?.peerSession },
+                    localHudSession = { manager.localSession },
                     onMeasurement = measurements::select,
                     onNewSession = { scope.launch { runCatching { client.createSession() } } },
                     onExit = { exitGlasses() },
@@ -714,6 +795,48 @@ class CoreContainer(
                 )
             linkScope.launch { manager.incoming.collect(router::handle) }
             manager.forwardAppNotices(linkScope, noticeStore)
+            linkScope.launch {
+                combine(manager.state, client.currentSessionKey, client.connectionState) { _, _, _ -> Unit }.collect {
+                    if (continuousTarget?.invoke() == false) stopContinuousListening()
+                }
+            }
+            linkScope.launch {
+                manager.state.collect { ready ->
+                    if (glassesNotice?.let { it.manager === manager && it.ready !== ready } == true) {
+                        clearGlassesNotice()
+                    }
+                }
+            }
+            linkScope.launch {
+                MapsNavigationListener.hudNotices.collect { notice ->
+                    if (notice.clearsAll && glassesNotice?.manager === manager) clearGlassesNotice()
+                }
+            }
+            linkScope.launch {
+                noticeStore.settings.collect { preferences ->
+                    val pending = glassesNotice ?: return@collect
+                    if (pending.manager === manager && (!preferences.enabled || (pending.containsPreview && !preferences.preview))) {
+                        clearGlassesNotice(removeFromHud = true)
+                    }
+                }
+            }
+            linkScope.launch {
+                val screenOff = object : BroadcastReceiver() {
+                    override fun onReceive(context: Context, intent: Intent) {
+                        if (intent.action == Intent.ACTION_SCREEN_OFF && glassesNotice?.manager === manager) {
+                            clearGlassesNotice(removeFromHud = true)
+                        }
+                    }
+                }
+                ContextCompat.registerReceiver(
+                    context, screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED,
+                )
+                try {
+                    awaitCancellation()
+                } finally {
+                    context.unregisterReceiver(screenOff)
+                }
+            }
             measurements.listenToRing(manager, linkScope, peerSessions)
             // What only the glasses know: the ring, for RING TOOLS.
             linkScope.launch {
@@ -723,6 +846,10 @@ class CoreContainer(
                         ?.let { status ->
                             ringStatus.value = status.ring
                             log("glasses ring ${status.ring}")
+                            status.ringForget?.takeIf { it.id == pendingRingForget }?.let { result ->
+                                pendingRingForget = null
+                                notice(if (result.forgotten) "The ring is no longer paired." else "Could not remove the R08 pairing.")
+                            }
                         }
                 }
             }
@@ -733,6 +860,7 @@ class CoreContainer(
                         sendRingActions(quiet = true)
                         sendWakeOnStream(quiet = true)
                         sendDarkHudVoice(quiet = true)
+                        sendHudCommand(HudCommandKinds.UI_LANGUAGE, resolvedUiLanguage.value, quiet = true)
                     }
                 }
             }
@@ -810,6 +938,7 @@ class CoreContainer(
     }
 
     private var lastReplyHudStartAt: Long? = null
+    private var replyWakeRetry: Job? = null
 
     private fun incomingReply(displayName: String) {
         val label = displayName.filterNot(Char::isISOControl).trim().take(REPLY_LABEL_CHARS)
@@ -820,32 +949,46 @@ class CoreContainer(
                 return@launch
             }
             val manager = glasses
-            val ready = manager.state.value as? HudLinkState.Ready
-            if (ready == null) {
-                log("reply wake skipped: HUD link not ready")
-                return@launch
-            }
-            val body =
-                ProtocolJson.codec.encodeToJsonElement(
-                    HudCommandBody.serializer(),
-                    HudCommandBody(HudCommandKinds.REPLY_NOTICE, label),
-                )
-            val sent = manager.send(SurfaceTypes.HUD_COMMAND, body)
-            log("reply wake command queued=$sent")
-            if (!sent || manager.hasManagedHudCamera || micOwner != null) return@launch
-            if (ready.carrier != CarrierKind.HI_ROKID) {
-                manager.wakeDisplay()
-                return@launch
-            }
-            // Deliver to the HUD process first. It can hold the notice while Hi Rokid opens the Activity.
-            val apps = manager.apps ?: return@launch
-            val now = android.os.SystemClock.elapsedRealtime()
-            val last = lastReplyHudStartAt
-            if (last == null || now - last >= REPLY_HUD_START_GAP_MS) {
-                lastReplyHudStartAt = now
-                apps.startHud { opened -> log("reply wake HUD open=$opened") }
+            val gateway = settings.value
+            replyWakeRetry?.cancel()
+            replyWakeRetry = null
+            if (sendReplyWake(manager, label)) return@launch
+            replyWakeRetry = linkScope.launch retry@{
+                withTimeoutOrNull(REPLY_HUD_RETRY_WINDOW_MS) {
+                    // A rejected send can briefly leave the link state showing Ready.
+                    delay(REPLY_HUD_RETRY_DELAY_MS)
+                    manager.state.first { it is HudLinkState.Ready }
+                } ?: return@retry
+                if (manager === glasses && settings.value == gateway && wakeState.value && !manualHudDark) {
+                    sendReplyWake(manager, label)
+                }
             }
         }
+    }
+
+    private fun sendReplyWake(manager: GlassesLinkManager, label: String): Boolean {
+        val ready = manager.state.value as? HudLinkState.Ready ?: return false
+        val body = ProtocolJson.codec.encodeToJsonElement(
+            HudCommandBody.serializer(),
+            HudCommandBody(HudCommandKinds.REPLY_NOTICE, label),
+        )
+        val sent = manager.send(SurfaceTypes.HUD_COMMAND, body)
+        log("reply wake command queued=$sent")
+        if (!sent) return false
+        if (manager.hasManagedHudCamera || micOwner != null) return true
+        if (ready.carrier != CarrierKind.HI_ROKID) {
+            manager.wakeDisplay()
+            return true
+        }
+        // The HUD process holds the notice while Hi Rokid opens the Activity.
+        val apps = manager.apps ?: return true
+        val now = android.os.SystemClock.elapsedRealtime()
+        val last = lastReplyHudStartAt
+        if (last == null || now - last >= REPLY_HUD_START_GAP_MS) {
+            lastReplyHudStartAt = now
+            apps.startHud { opened -> log("reply wake HUD open=$opened") }
+        }
+        return true
     }
 
     private fun clearNotice() {
@@ -896,6 +1039,7 @@ class CoreContainer(
             talk = talk.state, spoken = spokenLines, liveOutput = talkOutput,
             ttsOutput = ttsSettings.map { it.output }.stateIn(linkScope, SharingStarted.Eagerly, ttsSettings.value.output),
             hud = glasses.state, hudReported = observedHudDark, darkVoice = darkHudVoiceState,
+            uiLanguage = uiLanguage, setUiLanguage = ::setUiLanguage, resolvedUiLanguage = resolvedUiLanguage,
             setOutput = { output -> saveTtsSettings(ttsSettings.value.copy(output = output)) },
             setLive = { start ->
                 if (start && !talk.isActive) startLiveTalk() else if (!start && talk.isActive) stopLiveTalk()
@@ -908,6 +1052,7 @@ class CoreContainer(
 
     /** The ring as the glasses last reported it (`RingStatus`). */
     private val ringStatus = MutableStateFlow("")
+    private var pendingRingForget: String? = null
 
     /** 2.x "Wake on Stream" and the glasses brightness (direct link), as the wearer set them. */
     private val wakeState = MutableStateFlow(displayStore.wakeOnStream)
@@ -920,6 +1065,7 @@ class CoreContainer(
         val active = dark && darkHudVoiceState.value
         if (manualHudDark == active) return
         manualHudDark = active
+        if (active) replyWakeRetry?.cancel()
         tts.setForcedEnabled(active)
         if (!active && (!tts.enabled.value || readingOutput() == TtsOutput.OFF)) {
             if (tts.enabled.value) tts.stop()
@@ -938,6 +1084,21 @@ class CoreContainer(
 
     private fun sendWakeOnStream(quiet: Boolean) =
         sendHudCommand(HudCommandKinds.WAKE_ON_STREAM, if (wakeState.value) "on" else "off", quiet = quiet)
+
+    override fun setUiLanguage(tag: String) {
+        val validTag = UiLanguages.normalizedTag(tag) ?: return
+        if (uiLanguageState.value == validTag) return
+        displayStore.uiLanguage = validTag
+        uiLanguageState.value = validTag
+        refreshUiLanguage()
+    }
+
+    fun refreshUiLanguage() {
+        val effectiveTag = UiLanguages.resolvedTag(uiLanguage.value, context.resources.configuration.locales)
+        if (resolvedUiLanguage.value == effectiveTag) return
+        resolvedUiLanguage.value = effectiveTag
+        sendHudCommand(HudCommandKinds.UI_LANGUAGE, effectiveTag, quiet = true)
+    }
 
     private fun sendDarkHudVoice(quiet: Boolean) =
         sendHudCommand(HudCommandKinds.DARK_VOICE_ENABLED, if (darkHudVoiceState.value) "on" else "off", quiet = quiet)
@@ -989,6 +1150,7 @@ class CoreContainer(
             override val wakeOnStream: StateFlow<Boolean> get() = wakeState
 
             override fun setWakeOnStream(on: Boolean) {
+                if (!on) replyWakeRetry?.cancel()
                 displayStore.wakeOnStream = on
                 wakeState.value = on
                 sendWakeOnStream(quiet = true)
@@ -1056,6 +1218,7 @@ class CoreContainer(
         }
 
     private val photos = PhotoStage()
+    private val photoAnalysis = HudPhotoAnalysis(linkScope)
     private val photoView = MutableStateFlow<String?>(null)
 
     private fun photoOwner(viewId: String? = photoView.value): AttachmentOwner? {
@@ -1153,6 +1316,132 @@ class CoreContainer(
     /** The glasses' projection, to put the wearer on SEND after dictating. */
     private var hudProjection: HudProjection? = null
     private val hudDictationCapture = HudDictationCapture(speech, phoneDictationPreview.meter)
+    private val continuousListening = MutableStateFlow(false)
+    private var continuousJob: Job? = null
+    private var continuousRecording = false
+    private var continuousTarget: (() -> Boolean)? = null
+
+    private fun toggleContinuousListening(manager: GlassesLinkManager, projection: HudProjection) {
+        if (continuousListening.value) {
+            stopContinuousListening()
+            return
+        }
+        val peer = (manager.state.value as? HudLinkState.Ready)?.peerSession ?: return
+        val owner = client.currentChatOwner() ?: return notice("Zum Zuhören zuerst den Chat verbinden.")
+        val selection = client.selectionStamp
+        fun stillCurrent(): Boolean =
+            hudProjection === projection && projection.openApp == null &&
+                (manager.state.value as? HudLinkState.Ready)?.peerSession == peer &&
+                client.connectionState.value is ConnectionState.Connected &&
+                client.selectionStamp == selection && client.currentChatOwner() == owner
+
+        if (!stillCurrent() || projection.showingPrompt() || manualHudDark) return
+        if (micOwner != null || talk.isActive || dictation.value.listening) {
+            notice("Beende zuerst das laufende Diktat oder Gespräch.")
+            return
+        }
+        if (dictation.value.text.isNotBlank() || waitingPhotos().isNotEmpty() || currentHudRetry() != null) {
+            notice("Sende oder leere zuerst den aktuellen Entwurf.")
+            return
+        }
+        continuousTarget = ::stillCurrent
+        continuousListening.value = true
+        val job = linkScope.launch(start = CoroutineStart.LAZY) {
+            try {
+                runHudContinuousConversation(
+                    stillCurrent = ::stillCurrent,
+                    listen = {
+                        client.agentActivity.first { it == AgentActivity.Ready }
+                        tts.speaking.first { !it }
+                        if (!stillCurrent() || projection.showingPrompt()) null else captureContinuousSpeech()
+                    },
+                    ask = { text ->
+                        askDuringContinuousListening(owner, selection, text, ::stillCurrent)
+                    },
+                    draft = { text ->
+                        if (stillCurrent()) {
+                            val draft = HudDictation(text)
+                            dictation.value = draft
+                            projection.focusSend(draft)
+                        }
+                    },
+                    reportError = { notice(it) },
+                )
+            } finally {
+                // A late completion after STOP must not end a newer session.
+                if (continuousJob === kotlin.coroutines.coroutineContext[Job]) stopContinuousListening()
+            }
+        }
+        continuousJob = job
+        job.start()
+    }
+
+    private fun stopContinuousListening() {
+        val job = continuousJob ?: return
+        continuousJob = null
+        continuousTarget = null
+        continuousListening.value = false
+        if (continuousRecording) {
+            continuousRecording = false
+            cancelDictation()
+        }
+        job.cancel()
+    }
+
+    private suspend fun captureContinuousSpeech(): SpeechResult =
+        suspendCancellableCoroutine { result ->
+            continuousRecording = true
+            val started = startDictation(onTurn = { heard ->
+                linkScope.launch {
+                    if (result.isActive) {
+                        continuousRecording = false
+                        result.resume(heard)
+                    }
+                }
+            })
+            if (!started) {
+                continuousRecording = false
+                result.resume(SpeechResult.Error("Brillenmikrofon konnte nicht starten."))
+            }
+        }
+
+    private suspend fun askDuringContinuousListening(
+        owner: AttachmentOwner,
+        selection: String,
+        words: String,
+        stillCurrent: () -> Boolean,
+    ): HudConversationResult = coroutineScope {
+        if (!stillCurrent()) return@coroutineScope HudConversationResult.Failed
+        val answerId = UUID.randomUUID().toString()
+        val finished = async(start = CoroutineStart.UNDISPATCHED) {
+            var hasReply = false
+            client.chatEvents.first { event ->
+                if (event is ChatEvent.Message && event.message.id == answerId) hasReply = true
+                event is ChatEvent.StreamEnd && event.messageId == answerId
+            }
+            hasReply
+        }
+        val decided = async(start = CoroutineStart.UNDISPATCHED) {
+            tts.processedReplies.first { it == answerId }
+        }
+        try {
+            // A submitted turn can still finish after STOP. Only the next capture is cancelled.
+            val sent = withContext(NonCancellable) {
+                client.sendMessage(words, expectedGateway = owner.gateway, expectedSession = owner.session,
+                    localMessageId = null, expectedSelection = selection, assistantMessageId = answerId)
+            }
+            if (!sent) return@coroutineScope HudConversationResult.Failed
+            val replied = withTimeoutOrNull(5 * 60_000L) {
+                if (finished.await()) decided.await()
+                tts.speaking.first { !it }
+                true
+            } ?: false
+            if (replied) HudConversationResult.Continue else HudConversationResult.TimedOut
+        } finally {
+            finished.cancel()
+            decided.cancel()
+        }
+    }
 
     /**
      * The glasses' voice button (hold, MIC, the ring's double tap in the conversation), as 2.x's
@@ -1160,6 +1449,10 @@ class CoreContainer(
      * input row, and pressing again while listening stops.
      */
     private fun voiceFromGlasses() {
+        if (continuousListening.value) {
+            notice("Dauer-Zuhören läuft. STOP findest du im Chat-Menü.")
+            return
+        }
         if (micTaken()) return
         when {
             talk.isActive -> stopLiveTalk()
@@ -1180,8 +1473,95 @@ class CoreContainer(
         return false
     }
 
+    private var extensionDictation: CancellableContinuation<ExtensionDictationResult>? = null
+
+    private fun currentGlassesView(appId: String): (() -> Boolean)? {
+        if (Looper.myLooper() != Looper.getMainLooper()) return null
+        val manager = glasses
+        val peer = (manager.state.value as? HudLinkState.Ready)?.peerSession ?: return null
+        val screen = hudProjection ?: return null
+        val window = screen.extensionDictationWindow(appId, peer) ?: return null
+        val localSession = manager.localSession
+        return {
+            Looper.myLooper() == Looper.getMainLooper() &&
+                hudProjection === screen && glasses === manager && manager.localSession == localSession &&
+                (manager.state.value as? HudLinkState.Ready)?.peerSession == peer &&
+                screen.extensionDictationWindow(appId, peer) == window
+        }
+    }
+
+    private suspend fun dictateOnGlasses(appId: String, onLevel: (Float) -> Unit): ExtensionDictationResult =
+        withContext(Dispatchers.Main.immediate) {
+            val ownsView = currentGlassesView(appId)
+                ?: return@withContext ExtensionDictationResult.Unavailable("Brillenansicht nicht verfügbar.")
+            if (micOwner != null || dictation.value.listening || talk.isActive) {
+                return@withContext ExtensionDictationResult.Unavailable("Beende zuerst das laufende Diktat oder Gespräch.")
+            }
+            suspendCancellableCoroutine<ExtensionDictationResult> { result ->
+                extensionDictation = result
+                micOwner = EXTENSION_DICTATION_MIC
+                result.invokeOnCancellation {
+                    linkScope.launch { if (extensionDictation === result) cancelDictation() }
+                }
+                if (!result.isActive || extensionDictation !== result) return@suspendCancellableCoroutine
+                val replyToExtension: (String?, String?) -> Unit = { text, error ->
+                    linkScope.launch {
+                        if (extensionDictation !== result) return@launch
+                        val reply = when {
+                            !ownsView() -> ExtensionDictationResult.Unavailable("Brillenansicht oder Verbindung gewechselt.")
+                            error != null -> ExtensionDictationResult.Unavailable(error)
+                            text.isNullOrBlank() -> ExtensionDictationResult.Empty
+                            else -> ExtensionDictationResult.Text(text.trim())
+                        }
+                        finishExtensionDictation(result, reply)
+                    }
+                }
+                var inputReady = false
+                val levelToExtension: (Float) -> Unit = { level ->
+                    linkScope.launch {
+                        if (extensionDictation !== result || !ownsView()) return@launch
+                        if (!inputReady) {
+                            inputReady = true
+                            log("extension dictation input ready")
+                        }
+                        onLevel(level)
+                    }
+                }
+                val started = try {
+                    startDictation(questionReply = replyToExtension, onQuestionLevel = levelToExtension)
+                } catch (failure: RuntimeException) {
+                    log("extension dictation start failed: ${failure.javaClass.simpleName}")
+                    cancelDictation()
+                    false
+                }
+                if (!started) {
+                    finishExtensionDictation(result, ExtensionDictationResult.Unavailable("Brillendiktat konnte nicht starten."))
+                }
+            }
+        }
+
+    private fun finishExtensionDictation(
+        owner: CancellableContinuation<ExtensionDictationResult>,
+        result: ExtensionDictationResult,
+    ) {
+        if (extensionDictation !== owner) return
+        extensionDictation = null
+        micOwner = null
+        val outcome = when (result) {
+            is ExtensionDictationResult.Text -> "Text"
+            ExtensionDictationResult.Empty -> "Empty"
+            is ExtensionDictationResult.Unavailable -> "Unavailable"
+        }
+        log("extension dictation result=$outcome")
+        owner.resume(result)
+    }
+
     /** Starts listening; false (and said on the surfaces) when it cannot. */
-    private fun startDictation(questionReply: ((String?, String?) -> Unit)? = null): Boolean {
+    private fun startDictation(
+        questionReply: ((String?, String?) -> Unit)? = null,
+        onQuestionLevel: ((Float) -> Unit)? = null,
+        onTurn: ((SpeechResult) -> Unit)? = null,
+    ): Boolean {
         if (!hasMicrophoneFor("Dictation")) return false
         if (!speech.available) {
             val problem = recognitionOptions().firstOrNull { it.id == recognitionState.value.choice }?.problem
@@ -1210,6 +1590,7 @@ class CoreContainer(
                 questionReply = questionReply,
                 meterChat = true,
                 meterOwner = photoOwner(),
+                onQuestionLevel = onQuestionLevel,
                 onChatPartial = { heard ->
                     val words = if (heard == com.jsos.phone.voice.UtteranceRecognition.HEARING) dictatedBefore else joined(dictatedBefore, heard)
                     dictation.value = HudDictation(words, listening = true, heard = heard.isNotBlank())
@@ -1219,8 +1600,8 @@ class CoreContainer(
                     dictation.value = HudDictation(dictatedBefore)
                 },
                 onChatResult = { result ->
-                    when (result) {
-                        is SpeechResult.Text -> dictated(result.text)
+                    if (onTurn != null) onTurn(result) else when (result) {
+                        is SpeechResult.Text -> dictated(result)
                         SpeechResult.Empty -> notice("Nothing heard. Press again and speak.")
                         is SpeechResult.Error -> notice("Dictation failed: ${result.message}")
                     }
@@ -1237,6 +1618,7 @@ class CoreContainer(
 
     /** OTHER on a question card: the phone listens as for dictation, the words go to the card. */
     private fun listenForCard(reply: (String?, String?) -> Unit): Boolean {
+        stopContinuousListening()
         if (micOwner != null || talk.isActive) return false
         if (dictation.value.listening) cancelDictation()
         return startDictation(questionReply = reply)
@@ -1246,18 +1628,23 @@ class CoreContainer(
         hudDictationCapture.stop()
         if (!talk.isActive) route.clear()
         dictation.value = HudDictation(dictatedBefore)
+        extensionDictation?.let {
+            finishExtensionDictation(it, ExtensionDictationResult.Unavailable("Brillendiktat beendet."))
+        }
         log("dictation cancelled")
     }
 
-    private fun dictated(text: String) {
+    private fun dictated(result: SpeechResult.Text) {
+        val text = result.text
         if (text.isBlank()) return
-        when (DictationCommand.of(text)) {
+        val command = if (result.requiresConfirmation) null else DictationCommand.of(text)
+        when (command) {
             DictationCommand.SEND -> sendStaged()
             DictationCommand.CLEAR -> clearDictation()
             null -> {
                 val draft = HudDictation(joined(dictatedBefore, text))
                 log("dictation done, ${text.length} chars")
-                if (sendAuto.value) {
+                if (sendAuto.value && !result.requiresConfirmation) {
                     sendStaged(draft.text)
                 } else {
                     dictation.value = draft
@@ -1280,7 +1667,8 @@ class CoreContainer(
 
     private fun clearDictation() {
         currentHudRetry()?.let { hudRecovery.edit(it) }
-        if (dictation.value.listening) hudDictationCapture.stop()
+        if (extensionDictation != null) cancelDictation()
+        else if (dictation.value.listening) hudDictationCapture.stop()
         dictation.value = HudDictation()
         dictatedBefore = ""
     }
@@ -1358,6 +1746,60 @@ class CoreContainer(
             if (!sent) notice("Versand fehlgeschlagen. SEND steht im ursprünglichen Chat bereit, sobald der aktuelle Entwurf leer ist.")
             phoneDictationPreview.end(turn)
         }
+    }
+
+    private fun analyzePhotoInGlassesChat(manager: GlassesLinkManager) {
+        stopContinuousListening()
+        val projection = hudProjection
+        val app = projection?.openApp
+        val owner = client.currentChatOwner()
+        val peer = (manager.state.value as? HudLinkState.Ready)?.peerSession
+        val appContext = app?.photoAnalysisContext
+        val appWindow = if (app != null && peer != null) projection.extensionDictationWindow(app.id, peer) else null
+        val chatReady = if (app != null) appContext != null && appWindow != null
+            else owner != null && client.connectionState.value is ConnectionState.Connected
+        if (peer.isNullOrBlank() || !chatReady) {
+            notice("Zum Foto analysieren zuerst Brille und Chat verbinden.")
+            return
+        }
+        val selection = client.selectionStamp
+        fun stillCurrent(): Boolean {
+            if ((manager.state.value as? HudLinkState.Ready)?.peerSession != peer || hudProjection !== projection) return false
+            return if (app != null) {
+                projection.openApp === app && appContext == app.photoAnalysisContext &&
+                    appWindow == projection.extensionDictationWindow(app.id, peer)
+            } else {
+                projection?.openApp == null && client.selectionStamp == selection && client.currentChatOwner() == owner
+            }
+        }
+        photoAnalysis.start(
+            stillCurrent = ::stillCurrent,
+            capture = { accept, result -> takeGlassesPhoto(manager, result, accept) },
+            send = { photo ->
+                if (app != null) {
+                    val jpeg = Base64.decode(photo.image.base64, Base64.NO_WRAP)
+                    app.onSend(HUD_PHOTO_DESCRIPTION_PROMPT, listOf(jpeg))
+                } else {
+                    val chat = checkNotNull(owner)
+                    val sent = client.sendMessage(
+                        PHOTO_ANALYSIS_PROMPT, listOf(photo.image), expectedGateway = chat.gateway,
+                        expectedSession = chat.session, localMessageId = null, expectedSelection = selection,
+                    )
+                    if (sent && stillCurrent()) notePhotos(PHOTO_ANALYSIS_PROMPT, listOf(photo.preview))
+                    sent
+                }
+            },
+            report = { outcome ->
+                notice(when (outcome) {
+                    HudPhotoAnalysis.Outcome.Capturing -> "Foto wird aufgenommen …"
+                    HudPhotoAnalysis.Outcome.Busy -> "Fotoaufnahme läuft bereits."
+                    HudPhotoAnalysis.Outcome.CaptureFailed -> "Das Foto konnte nicht aufgenommen werden."
+                    HudPhotoAnalysis.Outcome.ChatChanged -> "Foto verworfen: Chat oder Verbindung gewechselt."
+                    HudPhotoAnalysis.Outcome.SendFailed -> "Foto konnte nicht gesendet werden."
+                    HudPhotoAnalysis.Outcome.Sent -> "Foto zur Analyse gesendet."
+                })
+            },
+        )
     }
 
     /**
@@ -1487,7 +1929,7 @@ class CoreContainer(
         startExtensions()
     }
 
-    /** What Core hands a optional module's extensions (extension interfaces); none in the public build. */
+    /** What Core hands a private overlay's extensions (docs/decisions/0004); none in the public build. */
     val extensionHost: ExtensionHost =
         object : ExtensionHost {
             override val context: Context get() = this@CoreContainer.context
@@ -1538,6 +1980,7 @@ class CoreContainer(
                         if (micOwner?.let { it != owner } == true) return false
                         if (!hasMicrophoneFor(owner)) return false
                         if (talk.isActive) stopLiveTalk()
+                        stopContinuousListening()
                         if (dictation.value.listening) cancelDictation()
                         micOwner = owner
                         tts.stop()
@@ -1576,6 +2019,12 @@ class CoreContainer(
 
             override val controls: ExtensionControls =
                 object : ExtensionControls {
+                    override fun currentGlassesView(appId: String): (() -> Boolean)? =
+                        this@CoreContainer.currentGlassesView(appId)
+
+                    override suspend fun dictateOnGlasses(appId: String, onLevel: (Float) -> Unit): ExtensionDictationResult =
+                        this@CoreContainer.dictateOnGlasses(appId, onLevel)
+
                     override fun changeGlassesBrightness(step: Int): Pair<Boolean, String> {
                         if (step != 1 && step != -1) return false to "Unbekannte Helligkeitsstufe."
                         val ready = this@CoreContainer.glasses.state.value as? HudLinkState.Ready ?: return false to "Die Brille ist nicht verbunden."
@@ -1711,6 +2160,13 @@ class CoreContainer(
                         return next.label
                     }
 
+                    override fun showGlassesAppNotice(
+                        appId: String,
+                        title: String,
+                        preview: String,
+                        onOpen: () -> Boolean,
+                    ): Boolean = publishGlassesAppNotice(appId, title, preview, onOpen)
+
                     override fun notice(text: String) = this@CoreContainer.notice(text)
 
                     override fun useGateway(
@@ -1733,6 +2189,104 @@ class CoreContainer(
 
             override fun log(message: String) = this@CoreContainer.log(message)
         }
+
+    private fun publishGlassesAppNotice(
+        appId: String,
+        title: String,
+        preview: String,
+        prepare: () -> Boolean,
+    ): Boolean {
+        if (Looper.myLooper() != Looper.getMainLooper() || manualHudDark) return false
+        val preferences = noticeStore.read()
+        if (!preferences.enabled) return false
+        val app = hudApps.value.singleOrNull { it.id == appId } ?: return false
+        val manager = glasses
+        val ready = manager.state.value as? HudLinkState.Ready ?: return false
+        if (!ready.appNotices || observedHudDark.value == (ready.peerSession to true)) return false
+        val sourceWindow = hudProjection?.noticeWindow(ready.peerSession) ?: return false
+        val coreSession = manager.localSession
+        if (coreSession.isBlank() || ready.peerSession.isBlank()) return false
+
+        val deviceLocked = context.getSystemService(KeyguardManager::class.java)?.isDeviceLocked != false
+        val safePreview = if (!deviceLocked && preferences.preview) noticeLine(preview, 160) else ""
+        val id = UUID.randomUUID().toString()
+        val notice = HudAppNoticeBody(
+            id = id,
+            app = noticeLine(app.launcherLabel, 48),
+            title = if (deviceLocked) "Neue Mitteilung" else noticeLine(title, 96).ifBlank { "Neue Mitteilung" },
+            text = safePreview,
+            postedAtMs = System.currentTimeMillis(),
+            actionable = true,
+            windowId = sourceWindow,
+        )
+        if (!notice.isValid()) return false
+        val pending = PendingGlassesNotice(
+            id,
+            appId,
+            manager,
+            ready,
+            coreSession,
+            sourceWindow,
+            client.selectionStamp,
+            SystemClock.elapsedRealtime() + HudAppNoticeBody.DISPLAY_MS,
+            safePreview.isNotEmpty(),
+            prepare,
+        )
+        val previous = glassesNotice
+        glassesNotice = pending
+        val packet = HudAppNoticePacket(coreSession, ready.peerSession, notice)
+        if (!sendGlassesNoticePacket(manager, packet)) {
+            glassesNotice = previous
+            return false
+        }
+        glassesNoticeExpiry?.cancel()
+        glassesNoticeExpiry = linkScope.launch {
+            delay(HudAppNoticeBody.DISPLAY_MS)
+            if (glassesNotice === pending) clearGlassesNotice()
+        }
+        return true
+    }
+
+    private fun noticeLine(value: String, limit: Int): String =
+        value.map { if (it.isISOControl()) ' ' else it }.joinToString("").trim().take(limit)
+            .dropLastWhile { Character.isHighSurrogate(it) }
+
+    private fun sendGlassesNoticePacket(manager: GlassesLinkManager, packet: HudAppNoticePacket): Boolean =
+        manager.send(HudAppNoticePacket.TYPE, ProtocolJson.codec.encodeToJsonElement(HudAppNoticePacket.serializer(), packet))
+
+    private fun clearGlassesNotice(removeFromHud: Boolean = false) {
+        val pending = glassesNotice
+        glassesNotice = null
+        glassesNoticeExpiry?.cancel()
+        glassesNoticeExpiry = null
+        if (removeFromHud && pending != null && pending.manager.state.value === pending.ready &&
+            pending.manager.localSession == pending.coreSession
+        ) {
+            val removal = HudAppNoticeBody(id = pending.id, app = "", title = "", removed = true)
+            sendGlassesNoticePacket(
+                pending.manager,
+                HudAppNoticePacket(pending.coreSession, pending.ready.peerSession, removal),
+            )
+        }
+    }
+
+    private fun handleGlassesNoticeAction(manager: GlassesLinkManager, id: String, open: Boolean) {
+        val pending = glassesNotice ?: return
+        if (id != pending.id || manager !== pending.manager || manager.state.value !== pending.ready ||
+            manager.localSession != pending.coreSession
+        ) return
+
+        // The HUD already consumed the gesture. Keep its local dismissal animation uninterrupted.
+        // Consume once before the callback so a retry cannot affect a different card.
+        clearGlassesNotice()
+        if (!open || SystemClock.elapsedRealtime() >= pending.expiresAt || !noticeStore.enabled ||
+            client.selectionStamp != pending.selection || manualHudDark ||
+            observedHudDark.value == (pending.ready.peerSession to true)
+        ) return
+        hudProjection?.openNoticeApp(pending.appId, pending.id, pending.ready.peerSession, pending.chatWindow) {
+            runCatching { pending.prepare() }.getOrDefault(false)
+        }
+    }
 
     /** An extension's live session holds the microphone; Core's own listening waits (ExtensionLiveAudio). */
     @Volatile
@@ -1833,6 +2387,7 @@ class CoreContainer(
 
     private fun startLiveTalk(fromGlasses: Boolean) {
         if (micTaken()) return
+        stopContinuousListening()
         if (!hasMicrophoneFor("Live Talk")) return
         tts.stop()
         val chosen = route.apply()
@@ -1856,6 +2411,7 @@ class CoreContainer(
 
     private companion object {
         const val TAG = "JsosCore"
+        const val EXTENSION_DICTATION_MIC = "Brillendiktat"
         const val DEVICE_ID_LOG_CHARS = 12
 
         /** The JSOS HUD the Hi Rokid session targets; debug builds carry the side-by-side suffix. */
@@ -1878,5 +2434,7 @@ class CoreContainer(
         const val NOTICE_MS = 15_000L
         const val REPLY_LABEL_CHARS = 48
         const val REPLY_HUD_START_GAP_MS = 3_000L
+        const val REPLY_HUD_RETRY_DELAY_MS = 180L
+        const val REPLY_HUD_RETRY_WINDOW_MS = 3_000L
     }
 }

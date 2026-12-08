@@ -14,6 +14,7 @@ object WatchWire {
     const val SESSION = "session.select"
     const val MODEL = "model.select"
     const val OUTPUT = "tts.output"
+    const val UI_LANGUAGE = "ui.language"
     const val LIVE_START = "live.start"
     const val LIVE_STOP = "live.stop"
     const val HUD_DARK = "hud.dark"
@@ -53,10 +54,12 @@ data class WatchSnapshot(
     val selectedOutput: String = "",
     val outputs: List<WatchOption> = emptyList(),
     val transcript: String = "",
+    val uiLanguage: String? = null,
+    val resolvedUiLanguage: String? = null,
 )
 
 @Serializable
 data class WatchAction(val id: String, val context: String, val kind: String, val value: String = "")
 
 @Serializable
-data class WatchResult(val id: String, val ok: Boolean, val message: String)
+data class WatchResult(val id: String, val ok: Boolean, val message: String, val messageCode: String = "")

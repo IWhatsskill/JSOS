@@ -1,5 +1,7 @@
 package com.jsos.design.phone.screens
 
+import com.jsos.design.localization.uiString
+import com.jsos.design.phone.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -40,46 +42,46 @@ fun VoiceScreen(
     visualEnabled: Boolean = false,
     onVisualChange: (Boolean) -> Unit = {},
 ) {
-    JsosScaffold(activeTab = JsosTab.Voice, onTab = onTab, subtitle = "Voice") {
+    JsosScaffold(activeTab = JsosTab.Voice, onTab = onTab, subtitle = uiString(R.string.jsos_phone_voice)) {
         LiveTalkPanel(state.liveTalk, actions)
         visualLabel?.let { label ->
             ToggleCard(
                 title = label,
-                state = if (visualEnabled) "AN" else "AUS",
+                state = if (visualEnabled) uiString(R.string.jsos_phone_on) else uiString(R.string.jsos_phone_off),
                 stateTone = if (visualEnabled) StatusTone.Ok else StatusTone.Off,
-                hint = "Gesicht auf der Brille bei Live Talk und vorgelesenen Chatantworten",
+                hint = uiString(R.string.jsos_phone_face_hint),
                 actions = {
-                    PillButton(if (visualEnabled) "Ausblenden" else "Einblenden", onClick = { onVisualChange(!visualEnabled) })
+                    PillButton(if (visualEnabled) uiString(R.string.jsos_phone_hide_face) else uiString(R.string.jsos_phone_show_face), onClick = { onVisualChange(!visualEnabled) })
                 },
             )
         }
-        PillButton("Zum Chat", onClick = { onTab(JsosTab.Chat) })
+        PillButton(uiString(R.string.jsos_phone_go_chat), onClick = { onTab(JsosTab.Chat) })
         EngineCard(
-            title = "Einmal sprechen",
+            title = uiString(R.string.jsos_phone_speak_once),
             icon = JsosIcons.Voice,
             facts =
                 listOf(
                     Fact("Status", state.engineStatus, tone = state.engineTone),
-                    Fact("Model", state.engineModel, accent = true),
-                    Fact("Aktion", "Aufnehmen und senden", accent = true),
+                    Fact(uiString(R.string.jsos_phone_model), state.engineModel, accent = true),
+                    Fact(uiString(R.string.jsos_phone_action), uiString(R.string.jsos_phone_record_send), accent = true),
                 ),
             onClick = actions.onListenOnce,
         )
         ToggleCard(
             title = "Agent Wake",
-            state = if (state.wakeOn) "ON" else "OFF",
+            state = if (state.wakeOn) uiString(R.string.jsos_phone_on) else uiString(R.string.jsos_phone_off),
             stateTone = if (state.wakeOn) StatusTone.Ok else StatusTone.Off,
             hint = state.wakeHint,
             actions = {
                 PillButton(
-                    if (state.wakeOn) "STOP WAKE" else "START WAKE",
+                    if (state.wakeOn) uiString(R.string.jsos_phone_stop_wake) else uiString(R.string.jsos_phone_start_wake),
                     destructive = state.wakeOn,
                     onClick = if (state.wakeOn) actions.onStopWake else actions.onStartWake,
                 )
             },
         )
         ToggleCard(
-            title = "Brillentaste",
+            title = uiString(R.string.jsos_phone_glasses_button),
             state = state.glassesState,
             stateTone = StatusTone.Off,
             actions = {
@@ -93,23 +95,23 @@ fun VoiceScreen(
             },
         )
         EngineCard(
-            title = "Antworten vorlesen",
+            title = uiString(R.string.jsos_phone_read_replies),
             icon = JsosIcons.Tts,
             facts =
                 listOf(
                     Fact(
-                        "Replies",
-                        if (state.ttsOn) "SPEAK" else "TEXT",
+                        uiString(R.string.jsos_phone_replies),
+                        if (state.ttsOn) uiString(R.string.jsos_phone_text_voice) else uiString(R.string.jsos_phone_text_only),
                         tone = if (state.ttsOn) StatusTone.Ok else StatusTone.Off,
                     ),
-                    Fact("Provider", state.ttsProvider, accent = true),
-                    Fact("Aktion", if (state.ttsOn) "Ausschalten" else "Einschalten", accent = true),
+                    Fact(uiString(R.string.jsos_phone_provider), state.ttsProvider, accent = true),
+                    Fact(uiString(R.string.jsos_phone_action), if (state.ttsOn) uiString(R.string.jsos_phone_turn_off) else uiString(R.string.jsos_phone_turn_on), accent = true),
                 ),
             onClick = actions.onToggleTts,
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            actions.onOpenPlayback?.let { PillButton("Stimme & Ausgabe", modifier = Modifier.weight(1f), onClick = it) }
-            actions.onOpenRecognition?.let { PillButton("Erkennung", modifier = Modifier.weight(1f), onClick = it) }
+            actions.onOpenPlayback?.let { PillButton(uiString(R.string.jsos_phone_voice_output), modifier = Modifier.weight(1f), onClick = it) }
+            actions.onOpenRecognition?.let { PillButton(uiString(R.string.jsos_phone_recognition_short), modifier = Modifier.weight(1f), onClick = it) }
         }
         NoteBox(state.note)
     }
@@ -130,7 +132,7 @@ private fun LiveTalkPanel(talk: LiveTalkState, actions: VoiceActions) {
             if (talk.live) Waveform(bars = levelBars(talk.level))
             talk.transcript?.takeIf { it.isNotBlank() }?.let { Text(it, style = t.body, color = c.text) }
             PillButton(
-                if (talk.live) "Gespräch beenden" else "Gespräch starten",
+                if (talk.live) uiString(R.string.jsos_phone_end_talk) else uiString(R.string.jsos_phone_start_talk),
                 modifier = Modifier.fillMaxWidth(),
                 selected = !talk.live,
                 destructive = talk.live,

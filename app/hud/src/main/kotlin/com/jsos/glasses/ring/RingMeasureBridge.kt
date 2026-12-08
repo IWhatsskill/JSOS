@@ -87,3 +87,4 @@ internal class RingMeasureBridge(
 internal fun HudRingMeasure.result(reading: RingReading): HudRingResult =
     HudRingResult(requestId, owner, peer, metric, value = reading.value, measuredAtMillis = reading.measuredAtMillis,
         status = reading.status)
+

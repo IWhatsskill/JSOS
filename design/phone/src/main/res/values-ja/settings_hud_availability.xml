@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="jsos_phone_hud_deployment_actions">HUDを起動またはインストール</string>
+    <string name="jsos_phone_hud_deploy_use_hi_rokid">Hi Rokidを選び、グラスを接続してください。</string>
+    <string name="jsos_phone_hud_deploy_install_hi_rokid">接続を許可するには、Hi Rokidをインストールしてください。</string>
+    <string name="jsos_phone_hud_deploy_connect_hi_rokid">Hi Rokid経由でグラスを接続してください。</string>
+    <string name="jsos_phone_hud_brightness_use_direct">Coreで明るさを調整するには直接接続が必要です。</string>
+    <string name="jsos_phone_hud_brightness_no_value">現在の明るさを取得できません。</string>
+    <string name="jsos_phone_hud_forget_use_direct">Coreでは直接ペアリングを解除できます。</string>
+    <string name="jsos_phone_hud_no_direct_pairing">保存済みの直接ペアリングはありません。</string>
+</resources>

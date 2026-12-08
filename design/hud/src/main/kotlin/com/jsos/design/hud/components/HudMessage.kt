@@ -61,7 +61,12 @@ fun HudMessage(
                 color = ink,
                 modifier = Modifier.widthIn(min = 66.dp, max = 138.dp).padding(end = 6.dp),
             )
-            Text(text, style = body, color = ink, modifier = Modifier.weight(1f))
+            Text(
+                text,
+                style = body.copy(fontSize = body.fontSize * t.transcriptScale),
+                color = ink,
+                modifier = Modifier.weight(1f),
+            )
         }
     }
 }

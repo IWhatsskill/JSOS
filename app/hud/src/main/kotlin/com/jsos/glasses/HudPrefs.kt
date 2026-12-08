@@ -3,6 +3,7 @@ package com.jsos.glasses
 import android.content.Context
 import androidx.core.content.edit
 import com.jsos.design.hud.render.ChatPanelSize
+import com.jsos.design.localization.UiLanguages
 
 /** What Core chose for the glasses and they keep between runs; nothing secret. */
 internal object HudPrefs {
@@ -24,6 +25,12 @@ internal object HudPrefs {
         context: Context,
         enabled: Boolean,
     ) = prefs(context).edit { putBoolean(KEY_DARK_VOICE_ENABLED, enabled) }
+
+    fun uiLanguage(context: Context): String =
+        UiLanguages.normalizedTag(prefs(context).getString("ui_language", "").orEmpty()).orEmpty()
+
+    fun setUiLanguage(context: Context, tag: String) =
+        prefs(context).edit { putString("ui_language", tag) }
 
     fun chatPanelSize(context: Context): ChatPanelSize {
         val name = prefs(context).getString("chat_panel_size", null)

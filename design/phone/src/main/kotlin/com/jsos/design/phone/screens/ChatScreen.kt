@@ -1,5 +1,7 @@
 package com.jsos.design.phone.screens
 
+import com.jsos.design.localization.uiString
+import com.jsos.design.phone.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,8 +35,8 @@ import java.util.Date
 
 enum class ChatWorkPage { Diff, Browser }
 
-private enum class ChatPicker(val title: String) {
-    Agent("Agent"), Session("Sitzung"), Model("Modell"), Think("THINK"), Fast("FAST"),
+private enum class ChatPicker(val titleRes: Int) {
+    Agent(R.string.jsos_phone_agent), Session(R.string.jsos_phone_session), Model(R.string.jsos_phone_model), Think(R.string.jsos_phone_think), Fast(R.string.jsos_phone_fast),
 }
 
 @Composable
@@ -50,6 +52,7 @@ fun ChatScreen(
     onContext: () -> Unit = {},
 ) {
     val c = JsosPhoneTheme.colors
+    val sessionDescription = uiString(R.string.jsos_phone_session)
     val timeline = remember(state.gatewayFingerprint, state.sessionKey) { LazyListState() }
     val scope = rememberCoroutineScope()
     var picker by remember(state.gatewayFingerprint, state.sessionKey) { mutableStateOf<ChatPicker?>(null) }
@@ -82,13 +85,13 @@ fun ChatScreen(
     JsosScaffold(
         activeTab = JsosTab.Chat,
         onTab = onTab,
-        subtitle = "Chat",
+        subtitle = uiString(R.string.jsos_phone_chat),
         scroll = false,
         showTabs = false,
         readingBackground = chatCanvas,
         headerTitle = {
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 44.dp).semantics { contentDescription = "Sitzung" }
+                Modifier.fillMaxWidth().heightIn(min = 44.dp).semantics { contentDescription = sessionDescription }
                     .clickable { open(ChatPicker.Session) },
                 horizontalArrangement = Arrangement.spacedBy(7.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -100,17 +103,17 @@ fun ChatScreen(
         },
         headerTrailing = {
             Box {
-                IconButton(onClick = { more = true }) { Icon(JsosIcons.More,"Chataktionen",tint = c.mutedStrong) }
+                IconButton(onClick = { more = true }) { Icon(JsosIcons.More,uiString(R.string.jsos_phone_chat_actions),tint = c.mutedStrong) }
                 DropdownMenu(expanded = more, onDismissRequest = { more = false }, modifier = Modifier.widthIn(min = 235.dp, max = 330.dp), containerColor = composerSurface) {
-                    DropdownMenuItem(text = { Text("Chat aktualisieren") }, onClick = { more = false; onRefresh() })
-                    DropdownMenuItem(text = { Text("Kontext") }, trailingIcon = { Icon(JsosIcons.ChevronDown, null) }, onClick = { contextOpen = !contextOpen; if (contextOpen) onContext() })
+                    DropdownMenuItem(text = { Text(uiString(R.string.jsos_phone_refresh_chat)) }, onClick = { more = false; onRefresh() })
+                    DropdownMenuItem(text = { Text(uiString(R.string.jsos_phone_context)) }, trailingIcon = { Icon(JsosIcons.ChevronDown, null) }, onClick = { contextOpen = !contextOpen; if (contextOpen) onContext() })
                     if (contextOpen) ContextMenuContent(state)
-                    DropdownMenuItem(text = { Text("Änderungen ansehen · Git-Diff") }, onClick = { more = false; work = ChatWorkPage.Diff })
-                    DropdownMenuItem(text = { Text("Gemeinsamer Chat-Browser") }, onClick = { more = false; work = ChatWorkPage.Browser })
-                    DropdownMenuItem(text = { Text("Agent wechseln") }, onClick = { more = false; open(ChatPicker.Agent) })
-                    DropdownMenuItem(text = { Text("Sitzung wechseln") }, onClick = { more = false; open(ChatPicker.Session) })
-                    DropdownMenuItem(text = { Text(if (state.speakReplies) "Vorlesen ausschalten" else "Vorlesen einschalten") }, onClick = { more = false; actions.onToggleSpeak() })
-                    DropdownMenuItem(text = { Text("Kontrollraum") }, onClick = { more = false; onTab(JsosTab.Home) })
+                    DropdownMenuItem(text = { Text(uiString(R.string.jsos_phone_review_diff)) }, onClick = { more = false; work = ChatWorkPage.Diff })
+                    DropdownMenuItem(text = { Text(uiString(R.string.jsos_phone_shared_browser)) }, onClick = { more = false; work = ChatWorkPage.Browser })
+                    DropdownMenuItem(text = { Text(uiString(R.string.jsos_phone_switch_agent)) }, onClick = { more = false; open(ChatPicker.Agent) })
+                    DropdownMenuItem(text = { Text(uiString(R.string.jsos_phone_switch_session)) }, onClick = { more = false; open(ChatPicker.Session) })
+                    DropdownMenuItem(text = { Text(if (state.speakReplies) uiString(R.string.jsos_phone_disable_read_aloud) else uiString(R.string.jsos_phone_enable_read_aloud)) }, onClick = { more = false; actions.onToggleSpeak() })
+                    DropdownMenuItem(text = { Text(uiString(R.string.jsos_phone_control_room)) }, onClick = { more = false; onTab(JsosTab.Home) })
                 }
             }
         },
@@ -149,7 +152,7 @@ fun ChatScreen(
                     onClick = { scope.launch { timeline.scrollToItem(0) } },
                     modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp).background(c.cardAlt, shape).border(1.dp, c.border, shape),
                 ) {
-                    Icon(JsosIcons.ChevronDown, "Zur neuesten Nachricht", tint = c.accentInk)
+                    Icon(JsosIcons.ChevronDown, uiString(R.string.jsos_phone_latest_message), tint = c.accentInk)
                 }
             }
         }
@@ -180,7 +183,7 @@ private fun ConversationSheet(open: ChatPicker, state: ChatUiState, actions: Cha
         else -> null
     }
     DeckChoiceSheet(
-        title = "${open.title} wählen",
+        title = uiString(R.string.jsos_phone_choose_value, uiString(open.titleRes)),
         choices = options,
         searchable = open == ChatPicker.Session || open == ChatPicker.Model,
         onDismiss = onDismiss,

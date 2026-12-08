@@ -2,6 +2,7 @@ package com.jsos.glasses.ring
 
 import android.content.Context
 import android.content.Intent
+import com.jsos.core.protocol.HudRingForgetResult
 import com.jsos.core.protocol.HudRingMeasure
 import com.jsos.core.protocol.HudRingResult
 import com.jsos.core.protocol.ProtocolJson
@@ -24,6 +25,8 @@ object RingCommands {
     /** The ring bridge tells the HUD process how the ring is (`RingStatus`). */
     const val STATUS_ACTION = "com.jsos.glasses.RING_STATUS"
     const val EXTRA_STATUS = "status"
+    const val EXTRA_FORGET_ID = "forget_id"
+    private const val EXTRA_FORGOTTEN = "forgotten"
 
     const val EXTENSION_ACTION = "com.jsos.glasses.RING_EXTENSION"
 
@@ -54,13 +57,30 @@ object RingCommands {
         status: String,
     ) = context.sendBroadcast(Intent(STATUS_ACTION).setPackage(context.packageName).putExtra(EXTRA_STATUS, status))
 
+    fun forgetResult(context: Context, id: String, forgotten: Boolean) =
+        context.sendBroadcast(
+            Intent(STATUS_ACTION).setPackage(context.packageName)
+                .putExtra(EXTRA_FORGET_ID, id)
+                .putExtra(EXTRA_FORGOTTEN, forgotten),
+        )
+
+    fun forgetResult(intent: Intent): HudRingForgetResult? {
+        val id = intent.getStringExtra(EXTRA_FORGET_ID)?.takeIf { it.isNotBlank() } ?: return null
+        if (!intent.hasExtra(EXTRA_FORGOTTEN)) return null
+        return HudRingForgetResult(id, intent.getBooleanExtra(EXTRA_FORGOTTEN, false))
+    }
+
     fun triggerExtension(context: Context) =
         context.sendBroadcast(Intent(EXTENSION_ACTION).setPackage(context.packageName))
 
     fun send(
         context: Context,
         command: String,
-    ) = context.sendBroadcast(Intent(ACTION).setPackage(context.packageName).putExtra(EXTRA_COMMAND, command))
+        forgetId: String = "",
+    ) = context.sendBroadcast(
+        Intent(ACTION).setPackage(context.packageName).putExtra(EXTRA_COMMAND, command)
+            .putExtra(EXTRA_FORGET_ID, forgetId),
+    )
 
     fun syncActions(
         context: Context,

@@ -68,7 +68,8 @@ internal fun StyledConversation(
 @Composable
 private fun StyledMessage(message: Message, layout: String, current: Boolean) {
     val colors = JsosHudTheme.colors
-    val body = JsosHudTheme.typography.body
+    val typography = JsosHudTheme.typography
+    val body = typography.body
     val ink = if (current) colors.ink else colors.inkPrimary
     val focus = layout == HudLayouts.FOCUS
     val dialog = layout == HudLayouts.DIALOG
@@ -98,7 +99,7 @@ private fun StyledMessage(message: Message, layout: String, current: Boolean) {
         Text(
             text = message.text + if (message.tier == MessageKind.STREAMING) "█" else "",
             style = body.copy(
-                fontSize = size,
+                fontSize = size * typography.transcriptScale,
                 lineHeight = size * 1.22f,
                 fontWeight = if (current) FontWeight.Medium else FontWeight.Normal,
                 letterSpacing = 0.sp,

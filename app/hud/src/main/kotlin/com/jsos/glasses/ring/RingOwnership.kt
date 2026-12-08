@@ -8,27 +8,41 @@ import android.os.Looper
 import android.provider.Settings
 import android.widget.Toast
 import com.jsos.core.protocol.RingStatus
+import com.jsos.design.localization.UiResources
+import com.jsos.glasses.HudPrefs
+import com.jsos.glasses.R
 
 internal enum class RingOwner { V2, REGULAR, UNKNOWN }
 
-/** Name-only compatibility with the regular companion; no dependency on its implementation. */
+/** One enabled JSOS service owns the ring across the everyday and preview installations. */
 internal object RingOwnershipPolicy {
     private const val FAMILY = "com.jsos.glasses"
     private const val REGULAR_SERVICE = "$FAMILY.input.JsosRingAccessibilityService"
+    private const val V2_SERVICE = "$FAMILY.ring.RingAccessibilityService"
+    private const val EVERYDAY = "$FAMILY.v2"
+    private const val PREVIEW = "$FAMILY.v2test"
 
     fun owner(
         services: String?,
         accessibilityEnabled: Boolean,
+        ownPackage: String,
     ): RingOwner {
         if (!accessibilityEnabled) return RingOwner.V2
-        val regular =
-            services.orEmpty().split(':').any { entry ->
-                val parts = entry.trim().split('/', limit = 2)
-                if (parts.size != 2 || parts[0].isBlank() || parts[1].isBlank()) return@any false
-                val name = if (parts[1].startsWith(".")) parts[0] + parts[1] else parts[1]
-                parts[0] == FAMILY && name == REGULAR_SERVICE
+        val enabled = services.orEmpty().split(':').mapNotNull { entry ->
+            val component = entry.trim()
+            val pkg = component.substringBefore('/')
+            val service = component.substringAfter('/', "")
+            val className = if (service.startsWith(".")) pkg + service else service
+            when {
+                pkg == FAMILY && className == REGULAR_SERVICE -> FAMILY
+                (pkg == EVERYDAY || pkg == PREVIEW) && className == V2_SERVICE -> pkg
+                else -> null
             }
-        return if (regular) RingOwner.REGULAR else RingOwner.V2
+        }
+        // Keep legacy precedence for users who still run it. An enabled service wins over another
+        // package's fallback controller. Between two enabled V2 builds, the everyday service wins.
+        val active = listOf(FAMILY, EVERYDAY, PREVIEW).firstOrNull { it in enabled }
+        return if (active == null || active == ownPackage) RingOwner.V2 else RingOwner.REGULAR
     }
 
     fun isJsosHud(packageName: String?): Boolean = packageName == FAMILY || packageName?.startsWith("$FAMILY.") == true
@@ -91,6 +105,7 @@ internal fun currentRingOwner(context: Context): RingOwner =
         RingOwnershipPolicy.owner(
             Settings.Secure.getString(resolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES),
             Settings.Secure.getInt(resolver, Settings.Secure.ACCESSIBILITY_ENABLED, 0) == 1,
+            context.packageName,
         )
     }.getOrDefault(RingOwner.UNKNOWN)
 
@@ -116,11 +131,12 @@ internal fun showRingOwner(
 ) {
     val message =
         when (owner) {
-            RingOwner.REGULAR -> "Der Ring wird in der normalen JSOS-App verwaltet."
-            RingOwner.UNKNOWN -> "Die Ring-Zuständigkeit lässt sich gerade nicht prüfen."
+            RingOwner.REGULAR -> R.string.hud_local_ring_regular
+            RingOwner.UNKNOWN -> R.string.hud_local_ring_unknown
             RingOwner.V2 -> return
         }
-    Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+    val strings = UiResources(context, HudPrefs.uiLanguage(context))
+    Toast.makeText(context, strings.text(message), Toast.LENGTH_LONG).show()
 }
 
 /** Observes ownership without changing either app's accessibility setting. */

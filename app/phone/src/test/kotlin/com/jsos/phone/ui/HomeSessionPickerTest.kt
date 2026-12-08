@@ -68,7 +68,7 @@ class HomeSessionPickerTest {
             }
         }
         compose.setContent { JsosPhoneTheme { JsosCoreApp(runtime) } }
-        compose.onNodeWithText("Kontrollraum").assertIsDisplayed()
+        compose.onNodeWithText("Control room").assertIsDisplayed()
     }
 
     @After
@@ -84,43 +84,43 @@ class HomeSessionPickerTest {
         compose.onNodeWithText("Research").performScrollTo().assertIsDisplayed().performClick()
         compose.waitUntil(5_000) { client.currentSessionKey.value == RESEARCH_SESSION }
 
-        compose.onNode(hasText("Research") and hasText("Chat öffnen")).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Kontrollraum").performScrollTo().assertIsDisplayed()
+        compose.onNode(hasText("Research") and hasText("Open chat")).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Control room").performScrollTo().assertIsDisplayed()
         assertEquals(RESEARCH_SESSION, client.currentSessionKey.value)
     }
 
     @Test
     fun selectingTheCurrentSessionKeepsTheDeckAndItsChatTarget() {
         openHomeSessions()
-        compose.onNode(hasText("Main") and hasClickAction() and !hasText("Chat öffnen")).performScrollTo().performClick()
+        compose.onNode(hasText("Main") and hasClickAction() and !hasText("Open chat")).performScrollTo().performClick()
 
-        compose.onNode(hasText("Main") and hasText("Chat öffnen")).performScrollTo().assertIsDisplayed()
+        compose.onNode(hasText("Main") and hasText("Open chat")).performScrollTo().assertIsDisplayed()
         assertEquals(MAIN_SESSION, client.currentSessionKey.value)
     }
 
     @Test
     fun chatPickerKeepsHideShowAndTheSessionRouteWithinItsAgent() {
-        compose.onNodeWithText("Chat öffnen").performClick()
-        compose.onNodeWithContentDescription("Sitzung").performClick()
-        compose.onNodeWithText("Sitzung wählen").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Research ausblenden").performClick()
-        compose.onNodeWithText("Ausgeblendete zeigen").assertIsDisplayed()
+        compose.onNodeWithText("Open chat").performClick()
+        compose.onNodeWithContentDescription("Session").performClick()
+        compose.onNodeWithText("Choose Session").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Hide Research").performClick()
+        compose.onNodeWithText("Show hidden items").assertIsDisplayed()
         compose.onNodeWithText("Research").assertDoesNotExist()
         assertEquals(MAIN_SESSION, client.currentSessionKey.value)
 
-        compose.onNodeWithText("Ausgeblendete zeigen").performClick()
-        compose.onNodeWithText("Ausgeblendete verbergen").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Research einblenden").performClick()
-        compose.onNodeWithContentDescription("Research ausblenden").assertIsDisplayed()
+        compose.onNodeWithText("Show hidden items").performClick()
+        compose.onNodeWithText("Hide hidden items").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Show Research").performClick()
+        compose.onNodeWithContentDescription("Hide Research").assertIsDisplayed()
         compose.onNodeWithText("Research").performClick()
 
         compose.waitUntil(5_000) { client.currentSessionKey.value == RESEARCH_SESSION }
-        compose.onNodeWithText("Sitzung wählen").assertDoesNotExist()
-        compose.onNode(hasContentDescription("Sitzung") and hasText("Research")).assertIsDisplayed()
+        compose.onNodeWithText("Choose Session").assertDoesNotExist()
+        compose.onNode(hasContentDescription("Session") and hasText("Research")).assertIsDisplayed()
     }
 
     private fun openHomeSessions() {
-        compose.onNodeWithText("Steuerung & Status").performScrollTo().performClick()
+        compose.onNodeWithText("Controls & status").performScrollTo().performClick()
         // The chips scroll horizontally inside the vertically scrolling Deck.
         // Bring the entire strip into the viewport before tapping an individual chip.
         compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))

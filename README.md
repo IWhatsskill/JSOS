@@ -1,66 +1,98 @@
-# JSOS V2
+# JSOS V2 · Vibe on the go
 
-JSOS connects your own OpenClaw gateway to an Android phone, compatible Rokid glasses, and a paired Wear OS watch. Switch agents and sessions in Core, read replies on your glasses, and open the active chat on your wrist.
+[![V2 beta releases](https://img.shields.io/github/v/release/IWhatsskill/JSOS?include_prereleases&sort=semver&style=flat-square&label=V2%20beta)](https://github.com/IWhatsskill/JSOS/releases)
+[![Android, Rokid and Wear OS](https://img.shields.io/badge/platforms-Android%2C%20Rokid%2C%20Wear%20OS-303936?style=flat-square)](#install)
+[![AGPL-3.0 license](https://img.shields.io/github/license/IWhatsskill/JSOS?style=flat-square)](LICENSE)
 
-> This README describes the V2 release candidate. Use the release notes for the build you intend to install to check supported devices, installation packages, and checksums.
+JSOS brings your OpenClaw workspace to an Android phone, Rokid glasses, and a Wear OS watch. Start in Core, continue the same chat on the glasses, and answer an agent’s question or approval from the HUD.
 
-## One chat across three devices
+![The same release review session in JSOS Core, HUD, and Watch](docs/images/v2-hero.webp)
 
-| App | Device | What you can do |
+[Download the V2 beta](https://github.com/IWhatsskill/JSOS/releases) · [Watch the cross-device demo](docs/videos/jsos-v2-demo.mp4) · [Explore the feature gallery](docs/SHOWCASE.md)
+
+## Install
+
+Open [GitHub Releases](https://github.com/IWhatsskill/JSOS/releases) and choose the **JSOS V2 Beta** pre-release. Download Core first. Add HUD and Watch for the devices you use, taking each APK and its SHA-256 checksum from the same release.
+
+| App | Where it runs | What you use it for |
 | --- | --- | --- |
-| **JSOS Core** | Android phone | Connect to your gateway, choose an agent and session, and exchange messages. Core links the phone to your glasses and watch. |
-| **JSOS HUD** | Compatible Rokid glasses | See the chat and connection status. Browse the conversation with supported glasses controls or a configured ring. |
-| **JSOS Watch** | Paired Wear OS watch | Open the active chat and read replies on your watch. Core handles the gateway connection. |
+| `JSOS-Core-V2.apk` | Android phone | Connect your gateway, switch agents and sessions, and manage paired devices. |
+| `JSOS-HUD-V2.apk` | Compatible Rokid glasses | Read and dictate messages, navigate with the ring, and respond to agent prompts. |
+| `JSOS-Watch-V2.apk` | Paired Wear OS watch | Read the Core session, hear its reply, and dictate when the watch and session support it. |
 
-## Development previews
+[Install, pair, or update your devices](docs/GETTING_STARTED.md) · [Stable JSOS 2.x](https://github.com/IWhatsskill/JSOS/releases/latest)
 
-These previews show earlier development builds. The HUD and Watch renders use sample data.
+## Quick start
 
-| Core access menu | HUD chat and navigation |
+1. In Core, choose **Set up gateway**, enter your reachable OpenClaw gateway address and credentials, then select **Save & connect**. If the gateway requests device approval, approve JSOS there and reconnect.
+2. Open **Chat**, select a session, and send a short message. Your first text reply confirms the gateway connection. Cloud speech uses the credentials for the speech provider you enable.
+3. Pair compatible glasses in Hi Rokid. In Core, open **Deck → HUD Link** and authorize the connection. For Wear OS, pair the watch with the phone and open the JSOS watch app while Core is connected.
+4. Open the chat on the HUD or watch. Look for the same session and latest reply you just saw in Core.
+
+<table>
+<tr>
+<td><img src="docs/images/v2-core.webp" alt="JSOS Core with the Release review conversation" width="270"></td>
+<td><img src="docs/images/v2-hud.webp" alt="The same conversation in the framed JSOS HUD" width="280"></td>
+<td><img src="docs/images/v2-watch.webp" alt="The Release review session on JSOS Watch" width="230"></td>
+</tr>
+</table>
+
+The screenshots and walkthrough use native Android UI renders with example data.
+
+## Work with OpenClaw, Codex, and Claude
+
+Choose **New chat** in Core or **+ New** in the HUD session picker to start a separate conversation for the current agent. Select the previous session to return to its history.
+
+In Core, open the chat actions and choose **Switch agent**. Select a connected agent and open its session. The composer’s model picker groups the models your gateway exposes by provider. You can change the model and reasoning level where that route offers those controls.
+
+The example gateway in the screenshot exposes OpenClaw, Codex, and Claude profiles. Your gateway determines which agents, models, tools, and approval choices you see.
+
+![The Core agent picker and provider-grouped model picker](docs/images/v2-agents.webp)
+
+## Use the HUD without pulling out your phone
+
+| To do this | On the glasses |
 | --- | --- |
-| <img src="docs/images/v2-core.webp" alt="JSOS Core access menu" width="270"> | <img src="docs/images/v2-hud.webp" alt="JSOS HUD chat with a test notification and navigation" width="182"> |
+| Follow the chat | Swipe the ring to browse replies. Choose the framed view for a visible chat panel or Clear View for the transcript without the outline. |
+| Ask another question | Use the chat’s microphone action to dictate. For several turns, open the chat tools and choose **Keep listening**. Select **Stop** in the same menu when you finish. |
+| Set reading size and height | Open **Settings → Display**. Text size and vertical HUD position have separate controls. |
+| Change what you see or hear | **Chat & notifications** controls your own messages and the send mode. **Voice & audio** controls read-aloud, voice provider, and where the sound plays. |
 
-![Deck, Live Talk, and controls on JSOS Watch](docs/images/v2-watch.webp)
+The small companion indicates listening, thinking, and speaking. During read-aloud its speaking face follows the playback level and settles in short pauses.
 
-[HUD chat sizing](docs/images/v2-hud-chat-size.webp) · [Glasses launcher](docs/images/v2-hud-launcher.webp) · [Voice indicator](docs/images/v2-hud-voice.webp)
+Choose **Voice only** in the HUD chat tools for a larger animated companion. Swipe to the chat tools and choose **Show chat panel** to see the transcript again. The active session, microphone, and playback continue across the switch.
 
-[Illustrated V2 trailer](docs/videos/jsos-v2-trailer.mp4) · [Illustrated HUD walkthrough](docs/videos/hud-journey.mp4)
+![HUD settings overview with Display, Chat & notifications, and Voice & audio](docs/images/v2-hud-settings.webp)
 
-[Gallery](https://github.com/IWhatsskill/JSOS/tree/9b31551b5205e8d90420fbfec30e9f4e66f40374/docs/images) and [demo video](https://github.com/IWhatsskill/JSOS/blob/9b31551b5205e8d90420fbfec30e9f4e66f40374/docs/videos/JSOS-showcase.mp4) from the previous public release.
+## Answer the agent from the glasses
 
-## Install and get started
+**Ask User.** When the gateway needs a choice, open the question in the HUD. Swipe to the option you want and tap to confirm. Some questions also accept a dictated answer.
 
-You'll need an Android phone, an OpenClaw gateway the phone can reach, and credentials for that gateway. The glasses and watch are optional. Use the installation method for each device and choose packages from the same release. The release notes list supported devices, the source revision, and package checksums.
+**Approvals.** When the gateway requests permission for an action, read the action on the card. Choose the available response, such as **Allow once** or **Deny**. The gateway applies the decision.
 
-1. **Start with Core.** Connect to your gateway and approve the device through the gateway if it asks. Open a session, send a short text message, and wait for a reply.
-2. **Connect HUD.** Pair compatible glasses using the Rokid connection method described in the release notes. Check **HUD Link** in Core, then open the chat on your glasses.
-3. **Open Watch.** While Core is connected to the gateway, start JSOS on your paired watch. Check that the watch shows the same session and latest reply.
+<table>
+<tr>
+<td><img src="docs/images/v2-ask-user.webp" alt="Ask User with a focused answer option in the HUD" width="420"></td>
+<td><img src="docs/images/v2-approval.webp" alt="An action and its approval choices in the HUD" width="420"></td>
+</tr>
+</table>
 
-Core and Watch must share an application ID and signing certificate to connect. If JSOS is already installed, keep the app and its data on the device until the release notes confirm an upgrade path for your package ID and signing certificate. See the [getting started guide](docs/GETTING_STARTED.md) for the full setup.
+[See the full HUD workflow](docs/SHOWCASE.md#read-and-act-on-the-glasses)
 
-## Vibe on the go
+## How the devices share a session
 
-Keep working in the same session when you switch from your phone to your glasses. Supported OpenClaw gateways can send questions and approval requests to the HUD.
+~~~mermaid
+flowchart LR
+    Gateway[OpenClaw gateway] <--> Core[JSOS Core on Android]
+    Core <--> HUD[JSOS HUD on Rokid glasses]
+    Core <--> Watch[JSOS Watch on Wear OS]
+    Ring[Ring] --> HUD
+~~~
 
-- **Ask User** asks you to make a decision about the task. “Should I update just the layout, or the copy as well?” Choose one of the offered answers on the glasses. If the question accepts free text and speech recognition is configured, you can dictate your answer.
-- **Approvals** ask for permission to perform a specific action. “May I run this test command?” Review the request in Core or on your glasses. On the HUD, you can decline or choose **Allow once** if the gateway offers it.
+The gateway keeps the chat history and runs the agent’s tools. Core holds the gateway connection and forwards the selected session and supported actions to the HUD and watch. The ring controls the HUD. Rokid pairing, wake behavior, and app installation depend on the connection mode. [Rokid integration notes](docs/ROKID.md)
 
-## Sessions, models, and data
+## Build and contribute
 
-Your gateway provides sessions and replies. In Core, you can choose from the available models. The options and reasoning levels you see depend on your gateway and the active session.
+The Android projects use JDK 21 and Android SDK 37. The [build instructions](docs/GETTING_STARTED.md#build-from-source) cover Core, HUD, and Watch. For a useful [issue report](https://github.com/IWhatsskill/JSOS/issues), include your JSOS version, device, and a short sequence that reproduces the behavior.
 
-Core connects to the gateway address you configure. Messages and selected attachments go to that gateway. Connecting devices may require Bluetooth permissions. Voice and camera features require their respective permissions. Whether any other services process data depends on the feature you use and your gateway configuration.
-
-## Test and share feedback
-
-Test a text chat on your phone first, then open the same session on another device. If a supported question appears, read the offered options on the HUD and answer it there. Use non-sensitive test data.
-
-In a bug report, include the device model, package version, installation method, what you expected, and the last step that worked. Keep credentials, personal messages, private gateway addresses, and device identifiers out of public reports.
-
-## Development
-
-The source tree contains Core in `app/phone`, HUD in `app/hud`, and Watch in `app/watch`. `core/protocol` defines communication between devices, and `core/hud-document` describes what the glasses display. See [Build from source](docs/GETTING_STARTED.md#build-from-source) for build requirements and [Rokid integration](docs/ROKID.md) for SDK dependencies.
-
-## License
-
-The public source is licensed under **AGPL-3.0**. See [LICENSE](LICENSE) for the license text and [COPYRIGHT](COPYRIGHT) for attribution and third-party notices. Parts of JSOS build on [Clawsses by Pohlster BV](https://github.com/dweddepohl/clawsses).
+JSOS is distributed under [AGPL-3.0](LICENSE). See [COPYRIGHT](COPYRIGHT) for attribution and third-party notices.

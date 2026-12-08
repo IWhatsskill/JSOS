@@ -87,8 +87,8 @@ class HomeNavigationTest {
 
         compose.onNodeWithText("HUD Link").performScrollTo().performClick()
 
-        compose.onNodeWithText("HUD LINK").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Kontrollraum").assertDoesNotExist()
+        compose.onAllNodesWithText("HUD Link")[0].assertIsDisplayed()
+        compose.onNodeWithText("Control room").assertDoesNotExist()
         assertEquals(0, runtime.hud.scans)
         assertEquals(0, runtime.hud.reconnects)
         assertEquals(0, runtime.hud.disconnects)
@@ -98,10 +98,10 @@ class HomeNavigationTest {
     fun homeCameraUsesTheChatPhotoRouteWithoutSending() {
         showHome()
 
-        compose.onNodeWithText("Alle Werkzeuge").performClick()
-        compose.onNodeWithText("Foto aufnehmen").performClick()
+        compose.onNodeWithText("All tools").performClick()
+        compose.onNodeWithText("Take a photo").performClick()
 
-        compose.onNodeWithContentDescription("Sitzung").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Session").assertIsDisplayed()
         compose.runOnIdle {
             assertEquals(1, runtime.hud.photos)
             assertEquals(MAIN_SESSION, client.currentSessionKey.value)
@@ -118,8 +118,8 @@ class HomeNavigationTest {
 
         compose.onAllNodes(hasText("Watch") and hasClickAction()).assertCountEquals(0)
         compose.onAllNodes(hasText("Codex") and hasClickAction()).assertCountEquals(0)
-        compose.onNodeWithText("Chat öffnen").performClick()
-        compose.onNodeWithContentDescription("Sitzung").assertIsDisplayed()
+        compose.onNodeWithText("Open chat").performClick()
+        compose.onNodeWithContentDescription("Session").assertIsDisplayed()
     }
 
     @Test
@@ -143,7 +143,7 @@ class HomeNavigationTest {
         compose.onAllNodesWithText("Tools")[0].performClick()
         compose.onNodeWithText("First extension").assertIsDisplayed()
         compose.onNodeWithText("Close extension").performClick()
-        compose.onNodeWithText("Kontrollraum").assertIsDisplayed()
+        compose.onNodeWithText("Control room").assertIsDisplayed()
 
         compose.onAllNodesWithText("Tools")[1].performClick()
         compose.onNodeWithText("Second extension").assertIsDisplayed()
@@ -156,7 +156,7 @@ class HomeNavigationTest {
                 override val extensionScreens = screens
             }
         compose.setContent { JsosPhoneTheme { JsosCoreApp(appRuntime) } }
-        compose.onNodeWithText("Kontrollraum").assertIsDisplayed()
+        compose.onNodeWithText("Control room").assertIsDisplayed()
     }
 
     private fun screen(

@@ -58,6 +58,38 @@ class HudDictationCaptureTest {
     }
 
     @Test
+    fun `an opted-in question receives valid levels only while it owns capture`() {
+        val levels = mutableListOf<Float>()
+        val replies = mutableListOf<String?>()
+        capture.listen(
+            null,
+            questionReply = { words, _ -> replies += words },
+            meterChat = true,
+            meterOwner = AttachmentOwner("gateway", "chat"),
+            onChatPartial = { chat += it },
+            onFinished = { finished++ },
+            onChatResult = { error("question text entered chat") },
+            onQuestionLevel = { levels += it },
+        )
+        val oldLevel = checkNotNull(mic.level)
+        oldLevel(null)
+        oldLevel(Float.NaN)
+        oldLevel(0f)
+        mic.partial("private partial")
+        oldLevel(0.7f)
+        assertEquals(listOf(0f, 0.7f), levels)
+        assertEquals(null, meter.activeTurn.value)
+
+        mic.result(SpeechResult.Empty)
+        oldLevel(0.9f)
+        listen()
+        oldLevel(1f)
+        assertEquals(listOf(0f, 0.7f), levels)
+        assertEquals(listOf<String?>(null), replies)
+        assertEquals(emptyList<String>(), chat)
+    }
+
+    @Test
     fun `a question keeps its own speech destination even after its card disappears`() {
         val replies = mutableListOf<String?>()
         listen { words, _ -> replies += words }

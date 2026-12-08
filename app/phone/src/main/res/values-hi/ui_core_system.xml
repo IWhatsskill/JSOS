@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_service_channel">Core कनेक्शन</string>
+    <string name="maps_navigation_service">JSOS · HUD में नेविगेशन और सूचनाएँ</string>
+    <string name="pressure_permission_title">JSOS में रक्तचाप</string>
+    <string name="pressure_permission_info">चश्मे के मेनू में रक्तचाप चुनने पर JSOS पिछले 30 दिनों का सबसे नया माप पढ़ता है जिसकी अनुमति दी गई है। मान और माप का मूल समय सीधे कनेक्शन से चश्मे पर भेजे जाते हैं। अतिरिक्त बैकग्राउंड एक्सेस से Pixel लॉक होने पर भी माप पढ़ा जा सकता है। आप Health Connect में यह अनुमति वापस ले सकते हैं।</string>
+</resources>

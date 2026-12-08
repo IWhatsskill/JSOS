@@ -1,5 +1,8 @@
 package com.jsos.design.watch.screens
 
+import com.jsos.design.watch.R
+import com.jsos.design.localization.uiString
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.Composable
@@ -23,7 +26,7 @@ fun WatchHomeScreen(state: WatchHomeState) {
         WatchTitle("${state.session} · ${state.model}")
         WatchStatus(label = state.status, tone = state.statusTone)
         Row(horizontalArrangement = Arrangement.spacedBy(22.dp)) {
-            ActionButton(label = "Talk", icon = JsosIcons.Voice, selected = state.talkSelected)
+            ActionButton(label = uiString(R.string.watch_talk), icon = JsosIcons.Voice, selected = state.talkSelected)
             ActionButton(label = "HUD", icon = JsosIcons.Hud, selected = !state.talkSelected)
         }
         StatusLine(state.chips.map { it.label to it.tone })

@@ -16,7 +16,7 @@ import kotlinx.coroutines.flow.StateFlow
 import java.util.ServiceLoader
 
 /**
- * An extension of JSOS Core from a optional module build (extension interfaces).
+ * An extension of JSOS Core from a private overlay build (docs/decisions/0004-private-overlay.md).
  * The public build has none. An overlay module provides implementations through
  * [ServiceLoader] (`META-INF/services/com.jsos.extension.phone.CoreExtension`); Core starts each
  * once, after its own start, and hands it the [ExtensionHost].
@@ -160,17 +160,20 @@ interface ExtensionHostProvider {
 }
 
 /**
- * A screen an extension adds: a tile with [label] and [icon] on Home opens it. [content] draws
- * the whole screen (usually a `JsosScaffold`) and leaves through [ExtensionNavigation].
+ * A screen an extension adds. Tool screens use [label] and [icon] on Home and in the sidebar.
+ * [settingsLabel] adds an optional localized link in Core settings. [content] draws the screen
+ * and leaves through [ExtensionNavigation].
  */
 class ExtensionScreen(
     val id: String,
     val label: String,
     val icon: ImageVector,
+    val settingsLabel: (@Composable () -> String)? = null,
+    val showInTools: Boolean = true,
     val content: @Composable (ExtensionNavigation) -> Unit,
 )
 
-/** How an extension screen leaves: to one of the app's tabs, or back to Home. */
+/** How an extension screen leaves: to one of the app's tabs, or back to its previous screen. */
 class ExtensionNavigation(
     val onTab: (JsosTab) -> Unit,
     val close: () -> Unit,
@@ -287,6 +290,13 @@ interface ExtensionLiveAudio {
 
 /** What Core does on its own anyway, for an extension's commands; each answers with a short word for the wearer. */
 interface ExtensionControls {
+    /** Captures the visible glasses app window. Obtain and check this predicate on Main. */
+    fun currentGlassesView(appId: String): (() -> Boolean)? = null
+
+    /** One utterance for the visible glasses app. [onLevel] receives its microphone samples on Main. */
+    suspend fun dictateOnGlasses(appId: String, onLevel: (Float) -> Unit = {}): ExtensionDictationResult =
+        ExtensionDictationResult.Unavailable("Brillendiktat nicht verfügbar.")
+
     fun takeGlassesPhoto(): Pair<Boolean, String> = false to "Brillenkamera nicht verfügbar."
     fun changeGlassesBrightness(step: Int): Pair<Boolean, String> = false to "Helligkeit nicht verfügbar."
     fun openGlassesApp(name: String): Pair<Boolean, String> = false to "Brillen-App nicht verfügbar."
@@ -312,6 +322,17 @@ interface ExtensionControls {
     /** The next or previous model of the gateway's list. */
     fun cycleModel(step: Int): String
 
+    /**
+     * Offers a short, actionable card over the connected glasses chat. [onOpen] only prepares the
+     * extension's view. Core calls it on the main thread after the wearer selects this exact card.
+     */
+    fun showGlassesAppNotice(
+        appId: String,
+        title: String,
+        preview: String = "",
+        onOpen: () -> Boolean,
+    ): Boolean = false
+
     /** A short word on the glasses and the watch. */
     fun notice(text: String)
 
@@ -320,6 +341,12 @@ interface ExtensionControls {
         host: String,
         token: String,
     ): String
+}
+
+sealed interface ExtensionDictationResult {
+    data class Text(val text: String) : ExtensionDictationResult
+    data object Empty : ExtensionDictationResult
+    data class Unavailable(val reason: String) : ExtensionDictationResult
 }
 
 data class ExtensionGateway(
@@ -383,6 +410,14 @@ interface ExtensionHudApp {
 
     val view: StateFlow<ExtensionHudView>
 
+    /** Identity of the selected conversation for direct photo analysis. Null means unsupported. */
+    val photoAnalysisContext: Any? get() = null
+
+    /** A fresh draft for sending a supported source chat to JARVIS. */
+    fun createChatHandoff(): ChatHandoff? = null
+
+    val supportsChatHandoff: Boolean get() = false
+
     /** Implemented by a glasses view with an explicit, idempotent live session switch. */
     fun setLive(on: Boolean): Pair<Boolean, String>? = null
 
@@ -422,6 +457,10 @@ data class ExtensionHudView(
     val companion: HudCompanionPhase? = null,
     /** Settings of this app's active chat only. Unknown fields stay absent. */
     val chatHeader: HudChatHeader? = null,
+    /** Whether the current question still needs its first reply. Null keeps the legacy busy behavior. */
+    val awaitingReply: Boolean? = null,
+    /** This extension's conversation uses the standard chat height controls. */
+    val conversationControls: Boolean = false,
 )
 
 data class ExtensionHudEntry(
@@ -431,6 +470,10 @@ data class ExtensionHudEntry(
     val own: Boolean = false,
     /** Still being written. */
     val streaming: Boolean = false,
+    /** Draw a confirmed draft as supplied by the extension, including any markup characters. */
+    val literalText: Boolean = false,
+    /** Optional base64 JPEG using the existing HUD message thumbnail limits. */
+    val imagePreview: String? = null,
 )
 
 data class ExtensionHudBox(
@@ -459,6 +502,8 @@ data class ExtensionHudRow(
     val value: String = "",
     /** The list stays open after a tap (a switch); otherwise the view comes back. */
     val stays: Boolean = false,
+    /** A nested list in [ExtensionHudView.lists]. Opening it does not dispatch the row action. */
+    val opensList: String? = null,
 )
 
 object CoreExtensions {

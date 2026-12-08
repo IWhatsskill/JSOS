@@ -24,14 +24,11 @@
 !gradle.properties
 !**/src/test/roborazzi/*.png
 !**/src/test/resources/robolectric.properties
-# ServiceLoader registrations (extension/phone, overlay modules; extension interfaces)
+# ServiceLoader registrations (extension/phone, overlay modules; docs/decisions/0004)
 !**/src/*/resources/META-INF/services/*
 !docs/**/*.png
 !docs/**/*.svg
 !docs/**/*.html
-!docs/images/v2-*.webp
-!docs/videos/jsos-v2-trailer.mp4
-!docs/videos/hud-journey.mp4
 !**/src/main/res/font/*.ttf
 
 # --- explicit denials that win over the allow-list ---

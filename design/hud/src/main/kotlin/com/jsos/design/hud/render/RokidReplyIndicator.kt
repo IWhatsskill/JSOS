@@ -31,6 +31,8 @@ import com.jsos.core.hud.document.Message
 import com.jsos.core.hud.document.MessageKind
 import com.jsos.core.hud.document.Pulse
 import com.jsos.design.hud.JsosHudTheme
+import com.jsos.design.hud.R
+import com.jsos.design.localization.uiString
 
 internal data class RokidReplyPresentation(val entries: List<HudNode>, val thinking: Boolean)
 
@@ -39,8 +41,10 @@ internal fun rokidReplyPresentation(
     pulse: Pulse,
     entries: List<HudNode>,
     explicitThinking: Boolean = false,
+    awaitingReply: Boolean? = null,
 ): RokidReplyPresentation {
     if (pulse != Pulse.THINK) return RokidReplyPresentation(entries, false)
+    if (awaitingReply != null) return RokidReplyPresentation(entries, awaitingReply)
     // HudProjection carries an active assistant as STREAMING, for both its wait marker and its first words.
     // Notices and handset dictation previews can follow that row in the same document.
     val streaming = entries.indexOfLast { it is Message && !it.own && it.tier == MessageKind.STREAMING }
@@ -58,6 +62,21 @@ internal fun rokidReplyPresentation(
     val lastTurn = entries.filterIsInstance<Message>().lastOrNull { it.label != "JSOS" }
     val unanswered = lastTurn?.own == true && (explicitThinking || lastTurn.tier == MessageKind.RECENT)
     return RokidReplyPresentation(entries, unanswered)
+}
+
+/** Keep the newest real answer and any current dictation or app notice out of the historical stack. */
+internal fun newestHudReply(entries: List<HudNode>, waiting: Boolean): List<HudNode> {
+    val latestAnswer = entries.indexOfLast { entry ->
+        entry is Message && !entry.own && entry.label != "JSOS" &&
+            (entry.text.isNotBlank() || entry.thumbnails.isNotEmpty()) &&
+            !(waiting && entry.tier == MessageKind.STREAMING && entry.text.startsWith("Working · "))
+    }
+    val latestOwn = entries.indexOfLast { it is Message && it.own }
+    val focus = if (latestAnswer < 0 || waiting && latestOwn > latestAnswer) latestOwn else latestAnswer
+    return entries.filterIndexed { index, entry ->
+        index == focus || index > focus && entry is Message &&
+            (entry.label == "JSOS" || entry.own && entry.tier == MessageKind.STREAMING)
+    }
 }
 
 /** Put the wait cue under the question, before any notices appended to the conversation. */
@@ -105,7 +124,7 @@ internal fun HudThinkingIndicator() {
                     style = Stroke(width = 1.8f, cap = StrokeCap.Round, join = StrokeJoin.Round))
             }
         }
-        Text("Denkt nach", color = ink.copy(alpha = .80f), maxLines = 1,
+        Text(uiString(R.string.hud_render_thinking), color = ink.copy(alpha = .80f), maxLines = 1,
             style = JsosHudTheme.typography.meta.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium))
     }
 }

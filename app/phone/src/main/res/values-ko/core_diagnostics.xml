@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="jsos_diagnostics_permissions">권한</string>
+    <string name="jsos_diagnostics_microphone">마이크</string>
+    <string name="jsos_diagnostics_location">위치</string>
+    <string name="jsos_diagnostics_nearby_devices">주변 기기</string>
+    <string name="jsos_diagnostics_app_notifications">앱 알림</string>
+    <string name="jsos_diagnostics_manage_app_access">앱 권한 관리</string>
+    <string name="jsos_diagnostics_settings_unavailable">Android 설정을 열 수 없습니다.</string>
+    <string name="jsos_diagnostics_connecting">연결 중</string>
+    <string name="jsos_diagnostics_pairing_required">페어링 필요</string>
+    <string name="jsos_diagnostics_retrying">다시 연결 중</string>
+    <string name="jsos_diagnostics_connection_error">연결 오류</string>
+    <string name="jsos_diagnostics_granted">허용됨</string>
+    <string name="jsos_diagnostics_denied">허용되지 않음</string>
+    <string name="jsos_diagnostics_precise">정확함</string>
+    <string name="jsos_diagnostics_approximate">대략적</string>
+</resources>

@@ -319,6 +319,33 @@ class ChatViewModelTest {
         }
 
     @Test
+    fun `an agent can be selected when its only session is hidden`() =
+        runBlocking<Unit> {
+            val main = "agent:main:main"
+            val review = "agent:review:main"
+            gateway.sessions = listOf(FakeGateway.sessionRow(main), FakeGateway.sessionRow(review))
+            runtime.saveSettings(GatewaySettings.forGateway(gateway))
+            runtime.setSessionHidden(review, hidden = true)
+            val vm = ChatViewModel(runtime)
+            runtime.connect()
+            withTimeout(5_000) { client.connectionState.first { it is ConnectionState.Connected } }
+            client.refreshSessions()
+
+            val choices = withTimeout(5_000) { vm.state.first { it.sessionKey == main && it.sessions.size == 2 } }
+            assertTrue(choices.agents.single { it.id == "review" }.enabled)
+            assertTrue(choices.sessions.single { it.key == review }.hidden)
+
+            vm.selectSession(review)
+            assertEquals(main, client.currentSessionKey.value)
+            vm.selectAgent("review")
+
+            val selected = withTimeout(5_000) { vm.state.first { it.sessionKey == review } }
+            assertEquals("review", selected.agents.single { it.selected }.id)
+            assertTrue(selected.sessions.single { it.key == review }.hidden)
+            assertEquals(setOf(review), runtime.hiddenSessions.value)
+        }
+
+    @Test
     fun `the session row switches, hides and shows sessions`() =
         runBlocking<Unit> {
             gateway.sessions =

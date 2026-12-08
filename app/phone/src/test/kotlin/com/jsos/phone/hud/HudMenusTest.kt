@@ -1,5 +1,6 @@
 package com.jsos.phone.hud
 
+import com.jsos.core.hud.document.ViewCompactTextSize
 import com.jsos.core.hud.document.ViewPosition
 import com.jsos.core.hud.document.ViewSize
 import com.jsos.core.openclaw.ModelOptions
@@ -69,6 +70,35 @@ class HudMenusTest {
     }
 
     @Test
+    fun `photo analysis and metrics keep a crowded classic menu within its document budget`() {
+        val apps = (1..5).map { HudMenuEntry(HudAction.APP, "App$it", "apps", "app$it") }
+        val state = HudMenuState(photoAnalysisAvailable = true, measurementsAvailable = true)
+        val pages = HudMenus.pages(state, apps)
+        assertTrue(pages.all { it.size <= HudMenus.APP_PAGE })
+        assertEquals(1, pages.flatten().count { it.action == HudAction.CAMERA })
+        assertEquals(1, pages.flatten().count { it.action == HudAction.PHOTO_ANALYSIS })
+        val bar = com.jsos.core.hud.document.MenuBar(pages.flatten().map {
+            val action = if (it.action == HudAction.PHOTO_ANALYSIS) com.jsos.core.hud.document.MenuItem.ACTION_PHOTO_ANALYSIS else ""
+            com.jsos.core.hud.document.MenuItem(it.label, it.icon, actionId = action)
+        }, selected = 0, pages = pages.map { it.size })
+        assertEquals(com.jsos.core.hud.document.HudValidation.Valid, com.jsos.core.hud.document.HudDocument(1, bar).validate())
+    }
+
+    @Test
+    fun `display marks only the selected compact size`() {
+        val sizes = mapOf(
+            null to HudAction.TEXT_COMPACT,
+            ViewCompactTextSize.SMALL to HudAction.TEXT_SMALL,
+            ViewCompactTextSize.EXTRA_SMALL to HudAction.TEXT_EXTRA_SMALL,
+        )
+        for ((size, action) in sizes) {
+            val display = HudDisplay().withTextSize(ViewSize.COMPACT, size)
+            val rows = HudMenus.rows(HudList.DISPLAY, HudMenuState(display = display))
+            assertEquals(listOf(action), rows.filter { it.mark == "*" }.map { it.action })
+        }
+    }
+
+    @Test
     fun `the lists carry 2x's rows, marks follow the state`() {
         val state =
             HudMenuState(
@@ -81,21 +111,18 @@ class HudMenusTest {
                 ttsOut = "PHONE",
             )
         assertEquals(
-            listOf(
-                "AR TOOLS",
-                "DISPLAY",
-                "RING TOOLS",
-                "TTS ON",
-                "SRC OPENAI",
-                "OUT PHONE",
-                "SEND AUTO",
-                "DARK VOICE OFF",
-            ),
+            listOf("DISPLAY", "Chat & notifications", "Voice & audio", "RING TOOLS", "AR TOOLS"),
             HudMenus.rows(HudList.OPTIONS, state).map { it.label },
         )
         val display = HudMenus.rows(HudList.DISPLAY, state)
         assertEquals("*", display.first { it.label == "LARGE" }.mark)
-        assertEquals("YOU OFF", display.last().label)
+        assertEquals(HudAction.LANGUAGE, display.last().action)
+        assertEquals("Middle", display.first().valueLabel)
+        val chat = HudMenus.rows(HudList.CHAT_SETTINGS, state).associate { it.action to it.valueLabel }
+        assertEquals(mapOf(HudAction.OWN_MESSAGES to "OFF", HudAction.SEND_MODE to "AUTO"), chat)
+        val audio = HudMenus.rows(HudList.AUDIO_SETTINGS, state).associate { it.action to it.valueLabel }
+        assertEquals(mapOf(HudAction.TTS to "ON", HudAction.TTS_SOURCE to "OPENAI", HudAction.TTS_OUT to "PHONE",
+            HudAction.DARK_HUD_VOICE to "OFF"), audio)
         assertEquals("*", HudMenus.rows(HudList.AR, state).first { it.label == "AR REC" }.mark)
         assertEquals(
             listOf("PAIR", "TAP 3 AR REC", "TAP 4 NONE", "FORGET", "ACCESS"),
@@ -108,12 +135,12 @@ class HudMenusTest {
     @Test
     fun `dark HUD voice option follows the Core setting`() {
         assertEquals(
-            HudRow(HudAction.DARK_HUD_VOICE, "DARK VOICE OFF"),
-            HudMenus.rows(HudList.OPTIONS, HudMenuState()).last(),
+            HudRow(HudAction.DARK_HUD_VOICE, "Dark Voice", valueLabel = "OFF"),
+            HudMenus.rows(HudList.AUDIO_SETTINGS, HudMenuState()).single { it.action == HudAction.DARK_HUD_VOICE },
         )
         assertEquals(
-            HudRow(HudAction.DARK_HUD_VOICE, "DARK VOICE ON", mark = "*"),
-            HudMenus.rows(HudList.OPTIONS, HudMenuState(darkHudVoice = true)).last(),
+            HudRow(HudAction.DARK_HUD_VOICE, "Dark Voice", valueLabel = "ON"),
+            HudMenus.rows(HudList.AUDIO_SETTINGS, HudMenuState(darkHudVoice = true)).single { it.action == HudAction.DARK_HUD_VOICE },
         )
     }
 

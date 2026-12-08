@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ring_service_description">保持 R08 戒指处于配对状态，让它也能在 JSOS 之外控制眼镜。</string>
+</resources>

@@ -78,6 +78,7 @@ class AndroidPcmCapture(
                     if (read > 0) {
                         onFrame(buffer.copyOf(read and -2))
                     } else if (read < 0) {
+                        if (end(opened)) onFailed("Audio recording read failed ($read)")
                         break
                     }
                 }

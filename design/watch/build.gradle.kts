@@ -9,6 +9,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":design:localization"))
     implementation(project(":core:hud-document"))
     implementation(project(":core:protocol"))
     implementation(libs.androidx.activity.compose)

@@ -1,6 +1,7 @@
 package com.jsos.phone
 
 import android.app.Application
+import android.content.res.Configuration
 import androidx.core.content.edit
 import com.jsos.extension.phone.ExtensionHost
 import com.jsos.extension.phone.ExtensionHostProvider
@@ -24,6 +25,13 @@ class JsosApplication :
 
     val core: CoreContainer get() =
         synchronized(coreStartLock) { coreDelegate.value }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        synchronized(coreStartLock) {
+            if (coreDelegate.isInitialized()) coreDelegate.value.refreshUiLanguage()
+        }
+    }
 
     internal fun shouldOfferSettingsMigration(): Boolean =
         synchronized(coreStartLock) {

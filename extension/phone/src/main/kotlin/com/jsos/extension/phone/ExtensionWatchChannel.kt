@@ -20,3 +20,4 @@ data class ExtensionWatchState(
     val canStop: Boolean,
     val messages: List<ExtensionHudEntry>,
 )
+

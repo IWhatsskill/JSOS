@@ -16,6 +16,7 @@ import com.jsos.core.protocol.HudCommandBody
 import com.jsos.core.protocol.HudCommandKinds
 import com.jsos.core.protocol.HudInputKinds
 import com.jsos.core.protocol.HudInputSources
+import com.jsos.core.protocol.HudRingForgetResult
 import com.jsos.core.protocol.HudRingMeasure
 import com.jsos.core.protocol.HudStatusBody
 import com.jsos.core.protocol.HudTalkFrame
@@ -23,6 +24,7 @@ import com.jsos.core.protocol.LinkState
 import com.jsos.core.protocol.ProtocolJson
 import com.jsos.core.protocol.RingStatus
 import com.jsos.core.protocol.RingTapAction
+import com.jsos.design.localization.UiLanguages
 import com.jsos.extension.hud.HudCameraListener
 import com.jsos.extension.hud.HudCameraProvider
 import com.jsos.extension.hud.HudTalkVisual
@@ -52,6 +54,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
@@ -130,6 +133,9 @@ class HudApplication : Application() {
             trace = { message -> Log.w("JsosHudMedia", message) },
         )
     }
+
+    private val _uiLanguage: MutableStateFlow<String> by lazy { MutableStateFlow(HudPrefs.uiLanguage(this)) }
+    internal val uiLanguage: StateFlow<String> by lazy { _uiLanguage.asStateFlow() }
 
     internal val promptWake = HudPromptWake()
     private val _manualDark = MutableStateFlow(false)
@@ -240,6 +246,10 @@ class HudApplication : Application() {
                         }
                         return
                     }
+                    RingCommands.forgetResult(intent)?.let { result ->
+                        publishRingStatus(forget = result)
+                        return
+                    }
                     val reported = intent.getStringExtra(RingCommands.EXTRA_STATUS) ?: return
                     publishRingStatus(reported)
                 }
@@ -309,11 +319,18 @@ class HudApplication : Application() {
                 log("ring actions triple=${triple.id} quadruple=${quadruple.id}")
             }
             HudCommandKinds.RING_RECONNECT -> reconnectRing()
-            HudCommandKinds.RING_FORGET -> forgetRing()
+            HudCommandKinds.RING_FORGET -> forgetRing(command.value)
             HudCommandKinds.RING_SETUP -> setUpRing()
             // These commands are owned by the activity and its currently displayed window.
             HudCommandKinds.EXIT, HudCommandKinds.OPEN_APP, HudCommandKinds.BRIGHTNESS_STEP, HudCommandKinds.CHAT_PIN_SET -> Unit
             HudCommandKinds.REPLY_NOTICE -> acceptReplyWakeNotice(command.value)
+            HudCommandKinds.UI_LANGUAGE -> {
+                val tag = UiLanguages.normalizedTag(command.value) ?: return
+                if (_uiLanguage.value != tag) {
+                    HudPrefs.setUiLanguage(this, tag)
+                    _uiLanguage.value = tag
+                }
+            }
             HudCommandKinds.DARK_VOICE_ENABLED -> {
                 if (command.value != "on" && command.value != "off") return
                 val enabled = command.value == "on"
@@ -341,12 +358,17 @@ class HudApplication : Application() {
         (fallbackRing ?: R08BleController(this, log).also { fallbackRing = it }).restart()
     }
 
-    private fun forgetRing() {
-        if (deferRingControl()) return
+    private fun forgetRing(requestId: String) {
+        if (deferRingControl()) {
+            publishRingStatus(forget = HudRingForgetResult(requestId, false))
+            return
+        }
         if (RingAccessibilityRecovery.isEnabled(this)) {
-            RingCommands.send(this, RingCommands.FORGET)
+            RingCommands.send(this, RingCommands.FORGET, forgetId = requestId)
         } else {
-            (fallbackRing ?: R08BleController(this, log)).forgetBondedRing()
+            (fallbackRing ?: R08BleController(this, log)).forgetBondedRing { forgotten ->
+                publishRingStatus(forget = HudRingForgetResult(requestId, forgotten))
+            }
         }
     }
 
@@ -367,14 +389,14 @@ class HudApplication : Application() {
 
     private fun ringOwner(): RingOwner = ringOwnership?.owner ?: currentRingOwner(this)
 
-    private fun publishRingStatus(reported: String = ringStatus) {
+    private fun publishRingStatus(reported: String = ringStatus, forget: HudRingForgetResult? = null) {
         ringStatus =
             when (ringOwner()) {
                 RingOwner.REGULAR -> ringInputStatus(this)
                 RingOwner.UNKNOWN -> RingStatus.OFF
-                RingOwner.V2 -> reported
+                RingOwner.V2 -> if (R08BleController.pairingPaused(this)) "" else reported
             }
-        link.sendStatus(HudStatusBody(ring = ringStatus))
+        link.sendStatus(HudStatusBody(ring = ringStatus, ringForget = forget))
     }
 
     private fun refreshRegularRingStatus() {

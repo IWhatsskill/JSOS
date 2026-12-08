@@ -1,7 +1,9 @@
 package com.jsos.phone.voice
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
@@ -10,7 +12,7 @@ import java.util.concurrent.atomic.AtomicReference
  * Recognition of one utterance by a [Transcriber]: the microphone until the speaker stops (the
  * glasses' microphone while Core routes to them), then the whole utterance to the recogniser with
  * the vocabulary, then [TranscriptGuard]. No silent fallback to another recogniser: when the
- * chosen one fails, the wearer hears why and speaks again (accuracy first).
+ * chosen one fails, the wearer hears why and speaks again (the user: accuracy first).
  */
 class UtteranceRecognition(
     private val transcriber: () -> Transcriber,
@@ -36,6 +38,21 @@ class UtteranceRecognition(
         onLevel: ((Float?) -> Unit)?,
         onPartial: (String) -> Unit,
         onResult: (SpeechResult) -> Unit,
+    ) = record(languageTag, onLevel, onPartial, onResult, dictation = false)
+
+    override fun dictate(
+        languageTag: String?,
+        onLevel: ((Float?) -> Unit)?,
+        onPartial: (String) -> Unit,
+        onResult: (SpeechResult) -> Unit,
+    ) = record(languageTag, onLevel, onPartial, onResult, dictation = true)
+
+    private fun record(
+        languageTag: String?,
+        onLevel: ((Float?) -> Unit)?,
+        onPartial: (String) -> Unit,
+        onResult: (SpeechResult) -> Unit,
+        dictation: Boolean,
     ) {
         stop()
         val chosen = transcriber()
@@ -48,72 +65,96 @@ class UtteranceRecognition(
         fun endMeter() {
             if (onLevel != null && levelSink.compareAndSet(onLevel, null)) onLevel(null)
         }
-        val detector = UtteranceDetector()
+        val detector = UtteranceDetector(dictation)
+        // The duration limit also bounds the queued PCM if a recogniser is slow.
+        val parts = Channel<UtteranceDetector.Step>(Channel.UNLIMITED)
+        val recognized = AtomicReference("")
         var reported = false
-        // Frames still arriving after the end must not start a second recognition.
         var ended = false
 
         fun finish(result: SpeechResult) {
             if (turn.compareAndSet(mine, mine + 1)) {
+                parts.close()
                 endMeter()
                 capture.stop()
                 onResult(result)
             }
         }
-        val started =
-            capture.start(
-                onFrame = { frame ->
-                    if (turn.get() != mine || ended) return@start
-                    val step = detector.feed(frame)
-                    onLevel?.invoke(SpeechMicLevel.pcm16(detector.frameRms))
-                    if (step is UtteranceDetector.Step.Done ||
-                        step == UtteranceDetector.Step.NoSpeech ||
-                        step == UtteranceDetector.Step.TooLong
-                    ) {
-                        ended = true
-                        endMeter()
+
+        job = scope.launch {
+            val words = vocabulary()
+            val language = transcriptionLanguage(languageTag)
+            val passage = mutableListOf<String>()
+            var missingWords = false
+            for (step in parts) {
+                val utterance = when (step) {
+                    is UtteranceDetector.Step.Segment -> step.utterance
+                    is UtteranceDetector.Step.Done -> step.utterance
+                    else -> continue
+                }
+                if (utterance.pcm.isNotEmpty()) {
+                    val outcome = try {
+                        chosen.transcribe(utterance, language, words)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        Transcript.Failed("${chosen.label} failed")
                     }
-                    when (step) {
-                        UtteranceDetector.Step.Waiting -> Unit
-                        UtteranceDetector.Step.Speaking ->
-                            if (!reported) {
-                                reported = true
-                                // Words are coming; their text follows once the speaker stopped.
-                                onPartial(HEARING)
-                            }
-                        UtteranceDetector.Step.NoSpeech -> finish(SpeechResult.Empty)
-                        UtteranceDetector.Step.TooLong -> finish(SpeechResult.Error("That was longer than 45 seconds."))
-                        is UtteranceDetector.Step.Done -> {
-                            capture.stop()
-                            job = scope.launch { transcribe(mine, chosen, step.utterance, languageTag, ::finish) }
+                    if (turn.get() != mine) return@launch
+                    log("recognition ${chosen.id}: ${utterance.durationMs} ms -> ${outcome::class.simpleName}")
+                    when (outcome) {
+                        is Transcript.Text -> {
+                            val clean = TranscriptGuard.clean(outcome.text, words)
+                            if (clean == null) missingWords = true else passage += clean
+                        }
+                        Transcript.NoSpeech -> missingWords = true
+                        is Transcript.Failed -> {
+                            val draft = passage.joinToString(" ")
+                            finish(if (draft.isBlank()) SpeechResult.Error(outcome.message)
+                                else SpeechResult.Text(draft, requiresConfirmation = true))
+                            return@launch
                         }
                     }
-                },
-                onFailed = { problem -> finish(SpeechResult.Error(problem)) },
-            )
-        if (!started) finish(SpeechResult.Error("The microphone could not be opened."))
-    }
-
-    private suspend fun transcribe(
-        mine: Int,
-        chosen: Transcriber,
-        utterance: Utterance,
-        languageTag: String?,
-        finish: (SpeechResult) -> Unit,
-    ) {
-        val words = vocabulary()
-        val outcome = chosen.transcribe(utterance, transcriptionLanguage(languageTag), words)
-        if (turn.get() != mine) return
-        log("recognition ${chosen.id}: ${utterance.durationMs} ms -> ${outcome::class.simpleName}")
-        finish(
-            when (outcome) {
-                is Transcript.Text ->
-                    TranscriptGuard.clean(outcome.text, words)?.let { SpeechResult.Text(it) }
-                        ?: SpeechResult.Empty
-                Transcript.NoSpeech -> SpeechResult.Empty
-                is Transcript.Failed -> SpeechResult.Error(outcome.message)
+                }
+                val text = passage.joinToString(" ")
+                recognized.set(text)
+                if (step is UtteranceDetector.Step.Done) {
+                    finish(if (text.isBlank()) SpeechResult.Empty
+                        else SpeechResult.Text(text, requiresConfirmation = step.atLimit || missingWords))
+                    return@launch
+                }
+                if (text.isNotBlank()) onPartial(text)
+            }
+        }
+        val started = capture.start(
+            onFrame = { frame ->
+                if (turn.get() != mine || ended) return@start
+                val step = detector.feed(frame)
+                onLevel?.invoke(SpeechMicLevel.pcm16(detector.frameRms))
+                when (step) {
+                    UtteranceDetector.Step.Waiting -> Unit
+                    UtteranceDetector.Step.Speaking -> if (!reported) {
+                        reported = true
+                        onPartial(HEARING)
+                    }
+                    UtteranceDetector.Step.NoSpeech -> finish(SpeechResult.Empty)
+                    UtteranceDetector.Step.TooLong -> finish(SpeechResult.Error("That was longer than 45 seconds."))
+                    is UtteranceDetector.Step.Segment -> parts.trySend(step)
+                    is UtteranceDetector.Step.Done -> {
+                        ended = true
+                        endMeter()
+                        capture.stop()
+                        parts.trySend(step)
+                    }
+                }
+            },
+            onFailed = { problem ->
+                val draft = recognized.get()
+                finish(if (draft.isBlank()) SpeechResult.Error(problem)
+                    else SpeechResult.Text(draft, requiresConfirmation = true))
             },
         )
+        if (!started) finish(SpeechResult.Error("The microphone could not be opened."))
     }
 
     override fun stop() {
@@ -175,6 +216,18 @@ class ChosenSpeechRecognition(
         if (lastEngine !== selected) lastEngine?.stop()
         lastEngine = selected
         selected.listenWithLevel(languageTag, onLevel, onPartial, onResult)
+    }
+
+    override fun dictate(
+        languageTag: String?,
+        onLevel: ((Float?) -> Unit)?,
+        onPartial: (String) -> Unit,
+        onResult: (SpeechResult) -> Unit,
+    ) {
+        val selected = active()
+        if (lastEngine !== selected) lastEngine?.stop()
+        lastEngine = selected
+        selected.dictate(languageTag, onLevel, onPartial, onResult)
     }
 
     override fun stop() {

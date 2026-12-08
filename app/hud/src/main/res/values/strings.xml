@@ -1,6 +1,6 @@
 <resources>
-    <string name="app_name">JSOS</string>
+    <string name="app_name" translatable="false">JSOS</string>
     <!-- The ring bridge in Android's accessibility settings. -->
-    <string name="ring_service_name">JSOS Ring Bridge</string>
+    <string name="ring_service_name" translatable="false">JSOS Ring Bridge</string>
     <string name="ring_service_description">Keeps the R08 ring paired and lets it control the glasses outside JSOS.</string>
 </resources>

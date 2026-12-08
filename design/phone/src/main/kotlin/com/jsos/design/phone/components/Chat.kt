@@ -1,5 +1,7 @@
 package com.jsos.design.phone.components
 
+import com.jsos.design.localization.uiString
+import com.jsos.design.phone.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -84,7 +86,7 @@ fun ContextRow(
 
 @Composable
 fun ReadyChip(
-    label: String = "READY",
+    label: String = uiString(R.string.jsos_phone_ready),
     tone: StatusTone = StatusTone.Ok,
 ) {
     val c = JsosPhoneTheme.colors
@@ -148,7 +150,7 @@ fun MessageBubble(message: ChatMessage, conversation: Boolean = false) {
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Dot(c.accent, 7.dp)
-                    Text("STREAMING", style = t.monoLabel, color = c.accentInk)
+                    Text(uiString(R.string.jsos_phone_streaming), style = t.monoLabel, color = c.accentInk)
                 }
             }
         }
@@ -177,7 +179,7 @@ fun MessageBubble(message: ChatMessage, conversation: Boolean = false) {
 }
 
 @Composable
-fun FeedLabel(text: String = "LIVE FEED") {
+fun FeedLabel(text: String = uiString(R.string.jsos_phone_live_feed)) {
     Text(
         text,
         style =
@@ -203,7 +205,7 @@ fun OlderMessagesHint(
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            if (count != null) "$count older messages · tap to load" else "Older messages · tap to load",
+            if (count != null) uiString(R.string.jsos_phone_older_count, count) else uiString(R.string.jsos_phone_older_messages),
             style = JsosPhoneTheme.typography.monoHint,
             color = JsosPhoneTheme.colors.disabled,
             textAlign = TextAlign.Center,
@@ -246,7 +248,7 @@ fun ComposerBar(
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp).padding(horizontal = 14.dp),
                     contentAlignment = Alignment.CenterStart,
                 ) {
-                    if (text.isEmpty()) Text("Type a message…", style = style, color = c.muted)
+                    if (text.isEmpty()) Text(uiString(R.string.jsos_phone_type_message), style = style, color = c.muted)
                     inner()
                 }
             },
@@ -257,7 +259,7 @@ fun ComposerBar(
             modifier = Modifier.size(44.dp).background(c.accent, button).clickable(onClick = onSend),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(JsosIcons.Send, contentDescription = "Send", tint = c.onAccent, modifier = Modifier.size(22.dp))
+            Icon(JsosIcons.Send, contentDescription = uiString(R.string.jsos_phone_send), tint = c.onAccent, modifier = Modifier.size(22.dp))
         }
     }
 }
@@ -297,7 +299,7 @@ fun ModelPicker(
         ContextRow(
             icon = JsosIcons.Settings,
             iconTint = c.accent,
-            label = "MODEL",
+            label = uiString(R.string.jsos_phone_model),
             value = current.ifBlank { "—" },
             onClick = {
                 open = true
@@ -305,10 +307,10 @@ fun ModelPicker(
             },
         )
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = c.card) {
-            if (choices.isEmpty()) MenuHeading("Keine Modelle geladen")
+            if (choices.isEmpty()) MenuHeading(uiString(R.string.jsos_phone_no_models_loaded))
             val groups =
                 choices.groupBy {
-                    it.provider.ifBlank { it.ref.substringBefore('/', "") }.ifBlank { "OTHER" }.uppercase()
+                    it.provider.ifBlank { it.ref.substringBefore('/', "") }.ifBlank { uiString(R.string.jsos_phone_other) }.uppercase()
                 }
             groups.forEach { (provider, options) ->
                 val visible = options.filterNot { it.hidden }
@@ -421,7 +423,7 @@ private fun HiddenChoices(
     var revealed by remember(menuOpen) { mutableStateOf(false) }
     DropdownMenuItem(
         text = {
-            val label = if (revealed) "HIDE HIDDEN ($count)" else "SHOW HIDDEN ($count)"
+            val label = (if (revealed) uiString(R.string.jsos_phone_hide_hidden) else uiString(R.string.jsos_phone_show_hidden)) + " ($count)"
             Text(label, style = t.monoLabel, color = c.muted)
         },
         onClick = { revealed = !revealed },
@@ -455,7 +457,7 @@ private fun VisibilityButton(
     IconButton(onClick = onClick) {
         Icon(
             imageVector = if (hiding) JsosIcons.EyeOff else JsosIcons.Eye,
-            contentDescription = if (hiding) "Hide $label" else "Show $label",
+            contentDescription = if (hiding) uiString(R.string.jsos_phone_hide_item, label) else uiString(R.string.jsos_phone_show_item, label),
             tint = if (hiding) c.muted else c.accent,
             modifier = Modifier.size(18.dp),
         )
@@ -478,7 +480,7 @@ fun SessionPicker(
         ContextRow(
             icon = JsosIcons.Chat,
             iconTint = iconTint,
-            label = "SESSION",
+            label = uiString(R.string.jsos_phone_session),
             value = current,
             trailing = chip,
             onClick = { if (choices.isNotEmpty()) open = true },
@@ -508,7 +510,7 @@ internal fun SessionMenu(
     val t = JsosPhoneTheme.typography
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss, containerColor = c.card) {
         val visible = choices.filterNot { it.hidden }
-        if (onHide != null && visible.isNotEmpty()) MenuHeading("Alle Sessions")
+        if (onHide != null && visible.isNotEmpty()) MenuHeading(uiString(R.string.jsos_phone_all_sessions))
         visible.forEach { choice ->
             DropdownMenuItem(
                 text = {
@@ -557,19 +559,13 @@ fun PendingPhotoRow(
     ) {
         Icon(JsosIcons.Photo, contentDescription = null, tint = c.accent, modifier = Modifier.size(18.dp))
         Text(
-            if (count ==
-                1
-            ) {
-                "Photo ready · goes with your next message"
-            } else {
-                "$count photos ready · go with your next message"
-            },
+            uiString(R.string.jsos_phone_pending_photos, count),
             style = t.monoMeta,
             color = c.mutedStrong,
             modifier = Modifier.weight(1f),
         )
         Text(
-            "DROP",
+            uiString(R.string.jsos_phone_drop),
             style = t.monoChip,
             color = c.accent,
             modifier = Modifier.clickable(onClick = onDrop).padding(6.dp),

@@ -1,16 +1,21 @@
 package com.jsos.design.hud.render
 
+import android.graphics.Color
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.jsos.core.hud.document.HudDocument
+import com.jsos.core.hud.document.HudMenuStyles
 import com.jsos.core.hud.document.HudView
 import com.jsos.core.hud.document.ListPanel
 import com.jsos.core.hud.document.ListRow
@@ -49,6 +54,75 @@ class HudListViewportTest {
                 assertWholeSelectionBetween("Options", "Select")
             }
         }
+    }
+
+    @Test
+    fun modernRoomPickerShowsMoreRowsAndWrapsItsSelectedTitle() {
+        val style = mutableStateOf(HudMenuStyles.CLASSIC)
+        val selected = mutableStateOf(0)
+        val title = "Räume"
+        val hint = "Wischen und auswählen"
+        val room = "Room Kameratest für Brillenaufnahme und Spracherkennung im laufenden Chat"
+        compose.setContent {
+            val rows = List(16) { index ->
+                ListRow(
+                    primary = if (index == 0) room else "Room $index",
+                    secondary = "18 Nachrichten",
+                    selected = index == selected.value,
+                )
+            }
+            val list = ListPanel(title, rows, hint)
+            val view = HudView(position = ViewPosition.MID, menuStyle = style.value)
+            HudDocumentScreen(HudDocument(1, Panel(listOf(list), outlined = false), view))
+        }
+
+        val classicRows = compose.onAllNodesWithText("Room ", substring = true).fetchSemanticsNodes().size
+        compose.runOnIdle { style.value = HudMenuStyles.ROKID }
+        compose.onNodeWithTag("hud-selection-panel").assertIsDisplayed()
+        assertTrue(compose.onAllNodesWithText("Room ", substring = true).fetchSemanticsNodes().size > classicRows)
+        assertTextWrapsInFull(room)
+        assertWholeSelectionBetween(title, hint, rowHeight = 32f)
+
+        compose.runOnIdle { selected.value = 15 }
+        compose.onNodeWithText("Room 15").assertIsDisplayed()
+        assertWholeSelectionBetween(title, hint, rowHeight = 32f)
+    }
+
+    @Test
+    fun settingsKeepTheirSizeAcrossPositionsAndRevealTheLastRow() {
+        val area = mutableStateOf(ViewPosition.FULL)
+        val selected = mutableStateOf(0)
+        val expanded = mutableStateOf(false)
+        compose.setContent {
+            val rows = List(if (expanded.value) 15 else 5) { index ->
+                ListRow("Option $index", selected = index == selected.value, icon = "hud",
+                    valueLabel = if (index == 0) "Middle" else "", opensSubmenu = !expanded.value)
+            }
+            val list = ListPanel("Settings", rows, settings = true)
+            val document = HudDocument(1, Panel(listOf(list), outlined = false), HudView(position = area.value))
+            HudDocumentScreen(document, battery = 99)
+        }
+
+        val tops = ViewPosition.entries.map { position ->
+            compose.runOnIdle { area.value = position }
+            compose.onNodeWithText("Option 4").assertIsDisplayed()
+            compose.onNodeWithText("Middle").assertIsDisplayed()
+            val panel = compose.onNodeWithTag("hud-settings-panel").fetchSemanticsNode().boundsInRoot
+            val battery = compose.onNodeWithTag("hud-battery-icon").fetchSemanticsNode().boundsInRoot
+            assertTrue(panel.bottom < battery.top)
+            val selection = compose.onNodeWithTag("hud-list-selected").captureToImage().asAndroidBitmap()
+            val middle = selection.height / 2
+            assertEquals("The selected row must not light the background",
+                Color.BLACK, selection.getPixel(selection.width / 2, middle))
+            assertTrue("The selected row still has a bright outline",
+                (0..2).maxOf { Color.green(selection.getPixel(it, middle)) } >= 160)
+            panel.top to panel.height
+        }
+        assertEquals(1, tops.map { it.second }.distinct().size)
+        assertTrue(tops[0].first < tops[1].first && tops[1].first < tops[2].first)
+        compose.runOnIdle { expanded.value = true; selected.value = 14 }
+        compose.onNodeWithText("Option 14").assertIsDisplayed()
+        assertWholeSelectionBetween("Settings", "Swipe to browse · Tap to select · Double tap to go back", rowHeight = 34f)
     }
 
     @Test
@@ -112,11 +186,11 @@ class HudListViewportTest {
         for (area in listOf(ViewPosition.MID, ViewPosition.BOTTOM)) {
             compose.runOnIdle { position.value = area; focus.value = 0 }
             compose.onNodeWithText(question).assertIsDisplayed()
-            compose.onNodeWithText("✓ Gewählt").assertIsDisplayed()
-            compose.onNodeWithText("Antwort 1/2").assertIsDisplayed()
+            compose.onNodeWithText("✓ Selected").assertIsDisplayed()
+            compose.onNodeWithText("Answer 1/2").assertIsDisplayed()
             compose.runOnIdle { focus.value = 1 }
-            compose.onNodeWithText("Antwort 2/2").assertIsDisplayed()
-            compose.onNodeWithText("1 andere gewählt").assertIsDisplayed()
+            compose.onNodeWithText("Answer 2/2").assertIsDisplayed()
+            compose.onNodeWithText("Other selections: 1").assertIsDisplayed()
             assertTextWrapsInFull(labels[1])
             assertTextWrapsInFull(detail)
             compose.runOnIdle {
@@ -140,11 +214,11 @@ class HudListViewportTest {
         assertEquals(text.length, layout.getLineEnd(layout.lineCount - 1))
     }
 
-    private fun assertWholeSelectionBetween(title: String, hint: String) {
+    private fun assertWholeSelectionBetween(title: String, hint: String, rowHeight: Float = 36f) {
         val selected = compose.onNodeWithTag("hud-list-selected").fetchSemanticsNode().boundsInRoot
         val top = compose.onNodeWithText(title).fetchSemanticsNode().boundsInRoot.bottom
         val bottom = compose.onNodeWithText(hint).fetchSemanticsNode().boundsInRoot.top
-        assertEquals(36f, selected.height, .6f)
+        assertEquals(rowHeight, selected.height, .6f)
         assertTrue("Selected row $selected exceeds $top..$bottom", selected.top >= top && selected.bottom <= bottom)
     }
 }

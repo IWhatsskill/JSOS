@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="jsos_phone_hud_deployment_actions">Lancer ou installer le HUD</string>
+    <string name="jsos_phone_hud_deploy_use_hi_rokid">Choisis Hi Rokid et connecte les lunettes.</string>
+    <string name="jsos_phone_hud_deploy_install_hi_rokid">Installe Hi Rokid pour autoriser la connexion.</string>
+    <string name="jsos_phone_hud_deploy_connect_hi_rokid">Connecte les lunettes via Hi Rokid.</string>
+    <string name="jsos_phone_hud_brightness_use_direct">Le réglage de la luminosité dans Core nécessite une connexion directe.</string>
+    <string name="jsos_phone_hud_brightness_no_value">La valeur actuelle de la luminosité est indisponible.</string>
+    <string name="jsos_phone_hud_forget_use_direct">Core peut oublier un jumelage direct.</string>
+    <string name="jsos_phone_hud_no_direct_pairing">Aucun jumelage direct enregistré.</string>
+</resources>

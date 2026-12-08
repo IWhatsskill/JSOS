@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ring_service_description">R08 リングのペアリングを維持し、JSOS の外でもグラスを操作できるようにします。</string>
+</resources>

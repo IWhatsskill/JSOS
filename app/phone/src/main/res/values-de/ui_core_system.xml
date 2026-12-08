@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_service_channel">Core-Verbindung</string>
+    <string name="maps_navigation_service">JSOS · Navigation und Mitteilungen im HUD</string>
+    <string name="pressure_permission_title">Blutdruck in JSOS</string>
+    <string name="pressure_permission_info">Wenn du Blutdruck im Brillenmenü auswählst, liest JSOS den jüngsten freigegebenen Blutdruckwert der letzten 30 Tage. Der Wert geht mit der ursprünglichen Messzeit über die direkte Verbindung an deine Brille. Der zusätzliche Hintergrundzugriff ermöglicht den Abruf bei gesperrtem Pixel. Du kannst den Zugriff in Health Connect widerrufen.</string>
+</resources>

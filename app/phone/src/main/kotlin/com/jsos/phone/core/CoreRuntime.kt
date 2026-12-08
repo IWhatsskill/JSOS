@@ -13,6 +13,7 @@ import com.jsos.phone.voice.RecognitionOption
 import com.jsos.phone.voice.RecognitionSettings
 import com.jsos.phone.voice.SpeechRecognition
 import com.jsos.transport.rokid.HudLinkState
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /** Gateway link settings as the user entered them; the token is encrypted at rest. */
@@ -34,7 +35,12 @@ data class GatewaySettings(
 }
 
 /** What the screens' view models need from Core. [CoreContainer] is the Android implementation. */
+private val defaultUiLanguage: StateFlow<String> = MutableStateFlow("")
+
 interface CoreRuntime {
+    val uiLanguage: StateFlow<String> get() = defaultUiLanguage
+    fun setUiLanguage(tag: String) {}
+
     val client: OpenClawClient
     val talk: TalkSession
 
@@ -52,7 +58,7 @@ interface CoreRuntime {
     /** The recognisers to choose from, each with why it cannot run now. */
     fun recognitionOptions(): List<RecognitionOption>
 
-    /** Screens a optional module adds (extension interfaces); none in the public app. */
+    /** Screens a private overlay adds (docs/decisions/0004); none in the public app. */
     val extensionScreens: List<ExtensionScreen> get() = emptyList()
 
     /** What the glasses' voice button does: dictate (2.x COMMAND) or Live Talk. */

@@ -2,5 +2,3 @@
 *.bat text eol=crlf
 *.png binary
 *.jar binary
-# Preserve the original license file, including its line endings.
-design/fonts/OFL-IBM-Plex.txt -text -whitespace

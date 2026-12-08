@@ -182,7 +182,7 @@ class SettingsViewModel(
         val language = LANGUAGES.firstOrNull { it.first == stored.locale }?.second ?: stored.locale
         return listOf(
             SettingsRowState(VOICE_ROW, "Recognition language", "$language · ${stored.locale} · tap to change"),
-        ) + ROWS
+        )
     }
 
     fun editAccessKey(value: String) = keysDraft.update { (it ?: runtime.hud.keys.value).copy(accessKey = value) }
@@ -382,11 +382,5 @@ class SettingsViewModel(
         /** The languages dictation and the device voice offer; the first is the default. */
         val LANGUAGES = listOf("de-DE" to "Deutsch", "en-US" to "English (US)", "en-GB" to "English (UK)")
         const val ID_CHARS = 5
-
-        val ROWS =
-            listOf(
-                SettingsRowState("WATCH", "JSOS Watch", "phase F · not paired"),
-                SettingsRowState("DEV ACCESS", "Diagnostics", "logs redacted · no debug bridge"),
-            )
     }
 }

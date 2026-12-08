@@ -50,8 +50,8 @@ class RokidCompanionTest {
     private fun waveInk(bitmap: Bitmap = image(), columns: IntRange = 2..12): Int =
         columns.sumOf { x -> (10..35).sumOf { y -> PixelColor.green(bitmap.getPixel(x, y)) } }
 
-    private fun highestWavePixel(bitmap: Bitmap, columns: IntRange): Int =
-        (0 until bitmap.height).first { y -> columns.any { x -> PixelColor.green(bitmap.getPixel(x, y)) > 25 } }
+    private fun centerBarHeight(bitmap: Bitmap = image()): Int =
+        (17..32).count { y -> PixelColor.green(bitmap.getPixel(36, y)) > 120 }
 
     private fun eyes(bitmap: Bitmap): Int =
         (20..25).sumOf { y -> (27..44).count { x -> PixelColor.green(bitmap.getPixel(x, y)) > 150 } }
@@ -142,43 +142,26 @@ class RokidCompanionTest {
     }
 
     @Test
-    fun speakingWavesFollowOutputOnBothSidesAndStopOnTheFirstSilentFrame() {
-        val left = 2..12
-        val right = 59..69
+    fun firstAudiblePlaybackTurnsTheHeadAndKeepsWavesInsideTheFace() {
         val phase = mutableStateOf(HudCompanionPhase.SPEAKING)
         val output = mutableFloatStateOf(0f)
         render(phase, mutableFloatStateOf(1f), speaker = output)
-
-        fun assertNoWaves() {
-            val current = image()
-            assertEquals("Left wave is unlit", 0, waveInk(current, left))
-            assertEquals("Right wave is unlit", 0, waveInk(current, right))
-        }
-        assertNoWaves() // A hot microphone is not this phase's meter.
+        val front = image()
+        assertEquals(0, centerBarHeight(front))
 
         update { output.floatValue = .24f }
+        compose.mainClock.advanceTimeBy(220)
         val quiet = image()
-        val quietLeft = waveInk(quiet, left)
-        val quietRight = waveInk(quiet, right)
-        assertTrue("Quiet playback must reach both sides", quietLeft > 0 && quietRight > 0)
+        val quietHeight = centerBarHeight(quiet)
+        assertTrue(quietHeight > 3)
+
         update { output.floatValue = 1f }
         val loud = image()
-        val loudLeft = waveInk(loud, left)
-        val loudRight = waveInk(loud, right)
-        assertTrue("Louder playback must strengthen both sides", loudLeft > 2 * quietLeft && loudRight > 2 * quietRight)
-        assertTrue("Left and right waves should have comparable intensity",
-            abs(loudLeft - loudRight) <= maxOf(loudLeft, loudRight) / 4)
-        assertTrue("A louder left arc reaches higher", highestWavePixel(loud, left) < highestWavePixel(quiet, left))
-        assertTrue("A louder right arc reaches higher", highestWavePixel(loud, right) < highestWavePixel(quiet, right))
-
-        for (silence in listOf(0f, .01f, Float.NaN, Float.POSITIVE_INFINITY)) {
-            update { output.floatValue = silence }
-            assertNoWaves()
+        assertTrue(centerBarHeight(loud) > quietHeight)
+        for (frame in listOf(front, quiet, loud)) {
+            assertEquals(0, waveInk(frame, 2..12))
+            assertEquals(0, waveInk(frame, 59..69))
         }
-        update { output.floatValue = 1f }
-        assertTrue(waveInk() > 0)
-        update { phase.value = HudCompanionPhase.IDLE }
-        assertNoWaves()
     }
 
     @Test
@@ -213,41 +196,41 @@ class RokidCompanionTest {
     }
 
     @Test
-    fun mouthTracksLoudQuietAndPausesInOneReplyWithoutAnAnimationClock() {
-        val phase = mutableStateOf(HudCompanionPhase.SPEAKING)
+    fun speechPausesKeepTheSpeakingFaceAndStopReturnsToTheEyes() {
+        val phase = mutableStateOf(HudCompanionPhase.IDLE)
         val output = mutableFloatStateOf(0f)
         render(phase, mutableFloatStateOf(1f), speaker = output)
-        fun mouthInk(): Int {
-            val b = image()
-            return (26..31).sumOf { y -> (32..39).count { x -> PixelColor.green(b.getPixel(x, y)) > 150 } }
-        }
-        assertEquals(0, mouthInk()) // A hot microphone cannot animate playback.
+        val front = image()
+        update { phase.value = HudCompanionPhase.SPEAKING }
+        assertTrue(front.sameAs(image()))
         update { output.floatValue = 1f }
-        val loud = mouthInk()
-        assertTrue(loud >= 10)
-        for (elapsed in listOf(96L, 175L, 260L)) {
-            compose.mainClock.advanceTimeBy(elapsed)
-            assertEquals(loud, mouthInk())
-        }
-        update { output.floatValue = .24f }
-        val quiet = mouthInk()
-        assertTrue(quiet in 1 until loud)
-        for (value in listOf(0f, .01f, Float.NaN)) {
+        compose.mainClock.advanceTimeBy(220)
+        val voiced = image()
+        val voicedHeight = centerBarHeight(voiced)
+
+        update { output.floatValue = 0f }
+        val paused = image()
+        assertTrue(centerBarHeight(paused) in 1 until voicedHeight)
+        for (value in listOf(.01f, Float.NaN, Float.POSITIVE_INFINITY)) {
             update { output.floatValue = value }
-            assertEquals(0, mouthInk())
+            compose.mainClock.advanceTimeBy(240)
+            assertTrue(paused.sameAs(image()))
         }
-        update { output.floatValue = .8f }
-        assertTrue(mouthInk() > quiet)
-        update { phase.value = HudCompanionPhase.LISTENING }
-        assertEquals(0, mouthInk())
+        update { output.floatValue = 1f }
+        assertTrue(voiced.sameAs(image()))
+        // A stale meter must stop driving the bars as soon as the speaking phase ends.
         update { phase.value = HudCompanionPhase.IDLE }
-        assertEquals(0, mouthInk())
+        assertTrue(centerBarHeight() < voicedHeight)
+        compose.mainClock.advanceTimeBy(190)
+        assertTrue(front.sameAs(image()))
     }
 
     @Test
-    fun playbackWithoutAnOutputMeterHoldsTheMouthStill() {
+    fun playbackWithoutAnOutputMeterShowsRestingBars() {
         render(mutableStateOf(HudCompanionPhase.SPEAKING), mutableFloatStateOf(1f))
+        compose.mainClock.advanceTimeBy(220)
         val still = image()
+        assertTrue(centerBarHeight(still) in 1..4)
         compose.mainClock.advanceTimeBy(900)
         assertTrue(still.sameAs(image()))
     }

@@ -26,6 +26,17 @@ class HudConversationScroll {
     /** Set when older entries were put in front, so the text being read stays where it is. */
     internal var prepended = false
 
+    var historyOpen by mutableStateOf(false)
+        private set
+
+    /** Enter the loaded history when the wearer scrolls past the top of the focused reply. */
+    fun openHistory() {
+        if (historyOpen) return
+        historyOpen = true
+        following = false
+        prepended = false
+    }
+
     /** Where the running swipes are headed; several quick ones add up. */
     private var target by mutableStateOf<Int?>(null)
     internal val ringMoving: Boolean get() = target != null
@@ -57,6 +68,7 @@ class HudConversationScroll {
 
     /** The next conversation opened from the launcher starts at its newest entry. */
     fun followOnOpen() {
+        historyOpen = false
         following = true
         prepended = false
     }

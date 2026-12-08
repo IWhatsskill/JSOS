@@ -37,6 +37,16 @@ data class HudDocument(
         }
 }
 
+/** The ring shortcut is available in the ordinary chat if its controls include photo analysis. */
+fun HudDocument.offersDirectChatPhoto(): Boolean {
+    val panel = root as? Panel ?: return false
+    return !view.voiceOnly && view.directPhotoOnTap && HudLayouts.isRokidConversation(view.layout) && !panel.outlined &&
+        view.chatTools?.items?.any { it.actionId == MenuItem.ACTION_PHOTO_ANALYSIS } == true &&
+        panel.children.firstOrNull() is TopStrip &&
+        panel.children.none { it is ListPanel || it is MenuBar || it is StagedInput } &&
+        view.companion != HudCompanionPhase.LISTENING && view.companion != HudCompanionPhase.SPEAKING
+}
+
 /** A conversation card that the wearer can pin while its usual transcript owns the display. */
 fun HudDocument.isPinnableChat(): Boolean = pinConversation()?.none { it is StagedInput } == true
 
@@ -51,7 +61,7 @@ fun HudDocument.isVoicePinnableChat(): Boolean {
 
 private fun HudDocument.pinConversation(): List<HudNode>? {
     val panel = root as? Panel ?: return null
-    if (!HudLayouts.isRokidConversation(view.layout) || panel.outlined) return null
+    if (view.voiceOnly || !HudLayouts.isRokidConversation(view.layout) || panel.outlined) return null
     return panel.children.takeIf { nodes ->
         nodes.firstOrNull() is TopStrip && nodes.any { it is Message } &&
             nodes.none { it is MenuBar || it is ListPanel }
@@ -79,7 +89,7 @@ data class HudView(
     val segmentedLauncher: Boolean = false,
     /** The single reading explicitly selected for this glasses link. */
     val measurement: HudMeasurement? = null,
-    /** Core identifies its normal glasses chat. The HUD still checks local input focus before editing. */
+    /** Core identifies a conversation with height controls. The HUD checks local focus before editing. */
     val chatHeightControl: Boolean = false,
     /** Ephemeral dictation identity, present for the visible microphone turn, never for individual amplitudes. */
     val microphoneTurn: Long = 0L,
@@ -92,6 +102,33 @@ data class HudView(
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
     val speakerTurn: Long = 0L,
     val chatHeader: HudChatHeader? = null,
+    /** An app opened from a temporary notice scrolls independently of the underlying chat. */
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val noticeApp: String? = null,
+    /** A confirmed wait for the active question's first reply. Null lets the renderer infer legacy waits. */
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val awaitingReply: Boolean? = null,
+    /** Main gateway conversations open on one answer, with the transcript available in history. */
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val focusLatestReply: Boolean = false,
+    /** Local prediction can open these controls directly below the current chat. */
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val chatTools: MenuBar? = null,
+    val directPhotoOnTap: Boolean = true,
+    /** An explicit ring-started conversation keeps its STOP control accessible between turns. */
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val continuousListening: Boolean = false,
+    /** Optional compact chat refinement. Older HUDs still render the COMPACT preset. */
+    val compactTextSize: ViewCompactTextSize? = null,
+    /** Show the companion in place of the transcript, keeping the same chat and audio turns. */
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val voiceOnly: Boolean = false,
 )
 
 /** Backend values for the active conversation. Unknown values stay absent. */
@@ -166,6 +203,13 @@ object HudLayouts {
 }
 
 enum class ViewSize { COMPACT, NORMAL, COMFORTABLE, LARGE }
+
+/** Reduce the transcript's glyph size while keeping the compact line spacing. */
+@Serializable
+enum class ViewCompactTextSize(val scale: Float) {
+    SMALL(0.94f),
+    EXTRA_SMALL(0.88f),
+}
 
 /** FULL: all below the ghost band; MID: its upper 66 %; BOTTOM: the lower half of the display. */
 enum class ViewPosition { FULL, MID, BOTTOM }
@@ -288,6 +332,7 @@ data class MenuItem(
 ) {
     companion object {
         const val ACTION_EXIT = "exit"
+        const val ACTION_PHOTO_ANALYSIS = "photo-analysis"
     }
 }
 
@@ -337,6 +382,8 @@ data class ListPanel(
     val alert: Boolean = false,
     /** A gateway question with a readable focused answer. Older HUDs render its ordinary rows. */
     val question: Boolean = false,
+    val settings: Boolean = false,
+    val handoff: Boolean = false,
 ) : HudNode {
     /**
      * The rows on screen: [HudDocumentLimits.LIST_VISIBLE_ROWS] around the selected one, as 2.x's
@@ -360,6 +407,9 @@ data class ListRow(
     val mark: String = "",
     /** Optional local action, independent of the row's translated label and its position. */
     val actionId: String = "",
+    val icon: String = "",
+    val valueLabel: String = "",
+    val opensSubmenu: Boolean = false,
 ) {
     companion object {
         const val ACTION_CHAT_PIN = "chat_pin"
@@ -453,10 +503,10 @@ fun HudDocument.validate(): HudValidation {
                 }
             is StatusStrip, is TopStrip -> null
             is MenuBar -> {
-                val limit = when {
-                    node.launcher -> HudDocumentLimits.MAX_LAUNCHER_ITEMS
-                    node.items.any { it.icon == "metrics" } -> HudDocumentLimits.MAX_MENU_ITEMS + 1
-                    else -> HudDocumentLimits.MAX_MENU_ITEMS
+                val limit = if (node.launcher) HudDocumentLimits.MAX_LAUNCHER_ITEMS else {
+                    val metrics = if (node.items.any { it.icon == "metrics" }) 1 else 0
+                    val analysis = if (node.items.any { it.actionId == MenuItem.ACTION_PHOTO_ANALYSIS }) 1 else 0
+                    HudDocumentLimits.MAX_MENU_ITEMS + metrics + analysis
                 }
                 when {
                     node.pages.isNotEmpty() && (node.pages.sum() != node.items.size || node.pages.any { it < 1 }) ->
@@ -516,6 +566,11 @@ val HudDocument.card: ListPanel?
             ?.filterIsInstance<ListPanel>()
             ?.singleOrNull()
             ?.takeIf { it.alert }
+
+/** A transfer selection, scoped to the visible window like a prompt but without alert behavior. */
+val HudDocument.handoffPanel: ListPanel?
+    get() = (root as? Panel)?.children?.filterIsInstance<ListPanel>()?.singleOrNull()
+        ?.takeIf { it.handoff && !it.alert }
 
 object HudDocumentJson {
     val codec: Json =

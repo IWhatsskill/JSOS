@@ -129,3 +129,4 @@ internal fun sidebarGesture(
     }
     return SidebarGesture(modifier, moving?.source?.key, moving?.drop)
 }
+

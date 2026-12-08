@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hud_local_unpin">取消固定</string>
+    <string name="hud_local_brightness">亮度 %1$d/%2$d</string>
+    <string name="hud_local_brightness_unavailable">亮度不可用</string>
+    <string name="hud_local_link_idle">连接未启动</string>
+    <string name="hud_local_link_start">正在启动 CXR 桥接</string>
+    <string name="hud_local_link_search">等待手机上的 JSOS Core</string>
+    <string name="hud_local_link_lost">手机连接已断开</string>
+    <string name="hud_local_link_ready">Core %1$s 已连接</string>
+    <string name="hud_local_exit">退出</string>
+    <string name="hud_local_update_core">更新 JSOS Core 后即可在这里回答。</string>
+    <string name="hud_local_chat_pinned">聊天已固定。</string>
+    <string name="hud_local_chat_unpinned">聊天已取消固定。</string>
+    <string name="hud_local_app_missing">眼镜上没有此名称的应用。</string>
+    <string name="hud_local_app_ambiguous">有多个眼镜应用与此名称匹配。</string>
+    <string name="hud_local_app_open_failed">无法打开眼镜应用。</string>
+    <string name="hud_local_ring_regular">戒指由常规 JSOS 应用管理。</string>
+    <string name="hud_local_ring_unknown">无法确认哪个应用管理戒指。</string>
+    <string name="hud_local_state_off">关闭</string>
+    <string name="hud_local_state_start">启动中</string>
+    <string name="hud_local_state_search">搜索</string>
+    <string name="hud_local_state_ready">就绪</string>
+    <string name="hud_local_state_lost">断开</string>
+    <string name="hud_local_state_failed">失败</string>
+</resources>

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="jsos_diagnostics_permissions">Berechtigungen</string>
+    <string name="jsos_diagnostics_microphone">Mikrofon</string>
+    <string name="jsos_diagnostics_location">Standort</string>
+    <string name="jsos_diagnostics_nearby_devices">Geräte in der Nähe</string>
+    <string name="jsos_diagnostics_app_notifications">App-Benachrichtigungen</string>
+    <string name="jsos_diagnostics_manage_app_access">App-Berechtigungen verwalten</string>
+    <string name="jsos_diagnostics_settings_unavailable">Die Android-Einstellungen konnten nicht geöffnet werden.</string>
+    <string name="jsos_diagnostics_connecting">Verbindet</string>
+    <string name="jsos_diagnostics_pairing_required">Kopplung nötig</string>
+    <string name="jsos_diagnostics_retrying">Verbindet erneut</string>
+    <string name="jsos_diagnostics_connection_error">Verbindungsfehler</string>
+    <string name="jsos_diagnostics_granted">Erlaubt</string>
+    <string name="jsos_diagnostics_denied">Nicht erlaubt</string>
+    <string name="jsos_diagnostics_precise">Genau</string>
+    <string name="jsos_diagnostics_approximate">Ungefähr</string>
+</resources>

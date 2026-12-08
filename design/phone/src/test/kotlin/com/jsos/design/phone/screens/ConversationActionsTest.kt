@@ -59,14 +59,14 @@ class ConversationActionsTest {
                 )
             }
         }
-        compose.onNodeWithContentDescription("Chat-Werkzeuge").performClick()
-        compose.onNodeWithText("Vollzugriff").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Zugriff").performClick()
+        compose.onNodeWithContentDescription("Chat tools").performClick()
+        compose.onNodeWithText("Full access").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Access").performClick()
         compose.onAllNodes(radio).assertCountEquals(5)
         compose.onAllNodes(radio and isSelected()).assertCountEquals(1)
-        val agent = compose.onNode(radio and hasText("Agentenstandard"))
-        val guarded = compose.onNode(radio and hasText("Nachfragen"))
-        val full = compose.onNode(radio and hasText("Vollzugriff") and hasText("Standard"))
+        val agent = compose.onNode(radio and hasText("Agent default"))
+        val guarded = compose.onNode(radio and hasText("Ask me"))
+        val full = compose.onNode(radio and hasText("Full access") and hasText("Default"))
         agent.assertIsSelected()
         full.performScrollTo().assertIsNotSelected().assertIsNotEnabled()
         full.performTouchInput { click() }
@@ -95,15 +95,15 @@ class ConversationActionsTest {
         }
         compose.onAllNodes(radio).assertCountEquals(5)
         compose.onAllNodes(radio and isSelected()).assertCountEquals(0)
-        val readOnly = compose.onNode(radio and hasText("Nur lesen"))
+        val readOnly = compose.onNode(radio and hasText("Read only"))
         readOnly.performScrollTo().assertIsNotEnabled().performTouchInput { click() }
         compose.runOnIdle {
             assertEquals(0, writes)
             access = ChatAccessState(sessionId = "one", selected = "read-only", pending = true, canChange = true)
         }
-        compose.onNodeWithText("Änderung wird übernommen …").assertIsDisplayed()
+        compose.onNodeWithText("Applying change…").assertIsDisplayed()
         readOnly.assertIsSelected()
-        compose.onNode(radio and hasText("Nachfragen")).performScrollTo().assertIsNotEnabled().performTouchInput { click() }
+        compose.onNode(radio and hasText("Ask me")).performScrollTo().assertIsNotEnabled().performTouchInput { click() }
         compose.runOnIdle { assertEquals(0, writes) }
     }
 
@@ -128,12 +128,12 @@ class ConversationActionsTest {
                 )
             }
         }
-        compose.onNodeWithContentDescription("Nachrichtenaktionen").performClick()
-        compose.onNodeWithText("Kopieren").performClick()
+        compose.onNodeWithContentDescription("Message actions").performClick()
+        compose.onNodeWithText("Copy").performClick()
         val context=ApplicationProvider.getApplicationContext<Context>()
         assertEquals(original,context.getSystemService(ClipboardManager::class.java)?.primaryClip?.getItemAt(0)?.text?.toString())
-        compose.onNodeWithContentDescription("Nachrichtenaktionen").performClick()
-        compose.onNodeWithText("Zitieren").performClick()
+        compose.onNodeWithContentDescription("Message actions").performClick()
+        compose.onNodeWithText("Quote").performClick()
         compose.runOnIdle {
             assertEquals("> Erste Zeile\n> Zweite Zeile\n\n",lastDraft)
             assertEquals(0,sends)
@@ -150,11 +150,11 @@ class ConversationActionsTest {
                 })
             }
         }
-        compose.onNodeWithContentDescription("Chataktionen").performClick()
-        compose.onNodeWithText("Kontext",useUnmergedTree=true).performClick()
-        compose.onNodeWithText("Änderungen ansehen · Git-Diff").performClick()
-        compose.onNodeWithContentDescription("Chataktionen").assertIsDisplayed().performClick()
-        compose.onNodeWithText("Gemeinsamer Chat-Browser").performClick()
+        compose.onNodeWithContentDescription("Chat actions").performClick()
+        compose.onNodeWithText("Context",useUnmergedTree=true).performClick()
+        compose.onNodeWithText("Review changes · Git diff").performClick()
+        compose.onNodeWithContentDescription("Chat actions").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Shared chat browser").performClick()
         compose.runOnIdle { assertEquals(listOf(ChatWorkPage.Diff,ChatWorkPage.Browser),opened) }
     }
 }

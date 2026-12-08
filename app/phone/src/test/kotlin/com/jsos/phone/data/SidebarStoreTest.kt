@@ -76,3 +76,4 @@ class SidebarStoreTest {
         assertEquals(listOf("a"),sidebarOrdered(listOf("a"),ordered.pinnedOrder))
     }
 }
+

@@ -58,7 +58,7 @@ class ComposerInputTest {
             }
         }
         val text = compose.onNode(hasSetTextAction())
-        val send = compose.onNodeWithContentDescription("Senden")
+        val send = compose.onNodeWithContentDescription("Send")
         val voice = compose.onNodeWithContentDescription("Live Talk")
         voice.performClick()
         text.performTextInput("Hallo")
@@ -126,7 +126,7 @@ class ComposerInputTest {
         advance(5_100)
         compose.runOnIdle { assertEquals(before + 2, hides) }
         ime(0); advance(32); ime(240); advance(32)
-        compose.onNodeWithContentDescription("Chat-Werkzeuge").performClick(); advance(160)
+        compose.onNodeWithContentDescription("Chat tools").performClick(); advance(160)
         val inMenu = hides
         advance(5_100)
         compose.runOnIdle { assertEquals(inMenu, hides) }
@@ -170,8 +170,9 @@ class ComposerInputTest {
                 assertTrue("Send outline vertical margins", abs(upperRing.first() - (frame.height - 1 - lowerRing.last())) <= 2)
             }
         }
-        centered("Chat-Werkzeuge"); centered("Diktieren"); centered("Live Talk")
+        centered("Chat tools"); centered("Dictate"); centered("Live Talk")
         compose.onNode(hasSetTextAction()).performTextInput("Nachricht")
-        centered("Senden")
+        centered("Send")
     }
 }
+

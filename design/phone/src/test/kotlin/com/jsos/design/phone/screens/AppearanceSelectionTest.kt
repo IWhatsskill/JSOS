@@ -41,7 +41,7 @@ class AppearanceSelectionTest {
         compose.onNodeWithText("Absolutely").assertIsDisplayed()
         // Reading the default does not manufacture an explicit selection.
         org.junit.Assert.assertFalse(prefs.contains("color_world"))
-        compose.onNodeWithText("Farbstimmung").performClick()
+        compose.onNodeWithText("Color theme").performClick()
         val sheetList = hasAnyAncestor(hasScrollToIndexAction())
         listOf("Polarlicht", "Aprikose", "Kobalt", "Absolutely").forEach { label ->
             compose.onNode(sheetList and hasText(label)).assertIsDisplayed()
@@ -55,8 +55,8 @@ class AppearanceSelectionTest {
             assertNotSame(firstActivity, activity)
             showSettings(activity)
         }
-        compose.onNodeWithText("Darstellung").assertIsDisplayed()
-        compose.onNodeWithText("Farbstimmung").assertIsDisplayed()
+        compose.onNodeWithText("Appearance").assertIsDisplayed()
+        compose.onNodeWithText("Color theme").assertIsDisplayed()
         compose.onNodeWithText("Polarlicht").assertIsDisplayed()
     }
 
@@ -80,6 +80,6 @@ class AppearanceSelectionTest {
     }
 
     private fun openAppearance() {
-        compose.onNodeWithText("Darstellung").performScrollTo().performClick()
+        compose.onNodeWithText("Appearance").performScrollTo().performClick()
     }
 }

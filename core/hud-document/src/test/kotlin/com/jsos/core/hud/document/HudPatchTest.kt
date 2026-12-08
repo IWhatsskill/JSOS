@@ -7,12 +7,27 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class HudPatchTest {
+    @Test fun voiceOnlyChangesTheViewWithoutReplacingTheConversationOrAudioTurn() {
+        val content = Panel(listOf(TopStrip(Pulse.LIVE, ""), Message("Agent", "Keep this reply.")), outlined = false)
+        val chat = HudDocument(1, content, HudView(layout = HudLayouts.ROKID_CHAT, windowId = 8,
+            speakerTurn = 12L, companion = HudCompanionPhase.SPEAKING))
+        assertTrue("voiceOnly" !in HudDocumentJson.encode(chat))
+        assertTrue(!HudDocumentJson.decode(HudDocumentJson.encode(chat)).view.voiceOnly)
+        val focused = chat.copy(revision = 2L, view = chat.view.copy(voiceOnly = true))
+        assertEquals(focused, HudDocumentJson.decode(HudDocumentJson.encode(focused)))
+        assertEquals(focused, requireNotNull(HudPatch.between(chat, focused)).applyTo(chat))
+        assertEquals(chat.windowKey, focused.windowKey)
+        assertTrue(!focused.isPinnableChat() && !focused.offersDirectChatPhoto())
+        val restored = chat.copy(revision = 3L)
+        assertEquals(restored, requireNotNull(HudPatch.between(focused, restored)).applyTo(focused))
+    }
+
     @Test fun activeChatHeaderRoundTripsAndClearsWhenAbsent() {
         val old = HudDocument(1, Panel(emptyList()))
         assertTrue("chatHeader" !in HudDocumentJson.encode(old))
         assertNull(HudDocumentJson.decode(HudDocumentJson.encode(old)).view.chatHeader)
 
-        for (header in listOf(HudChatHeader("ASSIST", "gpt-6.2-sol", "high"), HudChatHeader(thinking = "off"))) {
+        for (header in listOf(HudChatHeader("JARVIS", "gpt-6.2-sol", "high"), HudChatHeader(thinking = "off"))) {
             val chat = old.copy(revision = 2L, view = HudView(chatHeader = header))
             assertEquals(chat, HudDocumentJson.decode(HudDocumentJson.encode(chat)))
             assertEquals(chat, requireNotNull(HudPatch.between(old, chat)).applyTo(old))

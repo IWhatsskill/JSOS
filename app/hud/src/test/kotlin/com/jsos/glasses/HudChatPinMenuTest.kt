@@ -51,6 +51,25 @@ class HudChatPinMenuTest {
     }
 
     @Test
+    fun compactPinSelectionRelabelsTheVisibleRailAndItsTemplate() {
+        val tools = MenuBar(listOf(
+            MenuItem("Anpinnen", "pin", actionId = ListRow.ACTION_CHAT_PIN),
+            MenuItem("Apps", "apps"),
+            MenuItem("Foto analysieren", "photo-analysis", actionId = MenuItem.ACTION_PHOTO_ANALYSIS),
+        ), selected = 0)
+        val root = chat.root as Panel
+        val open = chat.copy(root = root.copy(children = root.children + tools), view = chat.view.copy(chatTools = tools))
+        val decorated = HudChatPinMenu.label(open, pinned = true)
+        val displayed = (decorated.root as Panel).children.filterIsInstance<MenuBar>().single()
+        assertTrue(HudChatPinMenu.isSelected(open))
+        assertTrue(HudChatPinMenu.isSelected(decorated))
+        assertTrue(HudChatPinMenu.sameTapTarget(decorated, open))
+        assertEquals("Lösen", displayed.items.first().label)
+        assertEquals(displayed, decorated.view.chatTools)
+        assertEquals("Anpinnen", HudChatPinMenu.label(open, pinned = false).view.chatTools!!.items.first().label)
+    }
+
+    @Test
     fun tapNeverTransfersFromDisplayedChatToAnUnseenChoice() {
         val updated = chat.copy(revision = 2,
             root = Panel(listOf(TopStrip(Pulse.THINK, "Connected"), Message("Agent", "More")), outlined = false))

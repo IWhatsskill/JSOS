@@ -3,6 +3,7 @@ package com.jsos.design.hud.screens
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import com.jsos.design.hud.R
 import com.jsos.design.hud.components.HudListPanel
 import com.jsos.design.hud.components.HudMenuBar
 import com.jsos.design.hud.components.HudMessage
@@ -10,6 +11,7 @@ import com.jsos.design.hud.components.HudScaffold
 import com.jsos.design.hud.components.HudSendModeRow
 import com.jsos.design.hud.components.HudStagingBox
 import com.jsos.design.hud.components.HudTopStrip
+import com.jsos.design.localization.uiString
 
 /** Conversation view: top strip, messages (newest last, streaming outlined), menu at the bottom. */
 @Composable
@@ -33,7 +35,7 @@ fun HudSessionsScreen(
 ) {
     HudScaffold(guide = guide) {
         HudTopStrip(pulse = state.pulse, meta = state.meta)
-        HudListPanel(title = "SESSIONS", rows = state.rows, hint = state.hint)
+        HudListPanel(title = uiString(R.string.hud_render_sessions), rows = state.rows, hint = state.hint)
     }
 }
 
@@ -48,7 +50,7 @@ fun HudStagingScreen(
         HudMessage(state.lastMessage)
         Spacer(modifier = Modifier.weight(1f))
         HudStagingBox(photos = state.photos, transcript = state.transcript)
-        HudSendModeRow(mode = state.mode, hint = "TAP SEND · 2XTAP CANCEL")
+        HudSendModeRow(mode = state.mode, hint = uiString(R.string.hud_render_send_hint))
         HudMenuBar(items = state.menu, selectedIndex = state.selectedMenu)
     }
 }

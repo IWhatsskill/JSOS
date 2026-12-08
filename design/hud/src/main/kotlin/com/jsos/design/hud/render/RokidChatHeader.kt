@@ -35,9 +35,11 @@ internal fun RokidChatHeader(header: HudChatHeader) {
         fontWeight = FontWeight.Medium, letterSpacing = 0.sp,
     )
     Column(Modifier.fillMaxWidth().testTag("hud-chat-header"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        agent?.let {
-            Text(it, color = colors.green, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                style = detail.copy(fontSize = 15.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold))
+        if (agent != null) {
+            Text(
+                agent, color = colors.green, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = detail.copy(fontSize = 15.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold),
+            )
         }
         if (model != null || thinking != null) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,

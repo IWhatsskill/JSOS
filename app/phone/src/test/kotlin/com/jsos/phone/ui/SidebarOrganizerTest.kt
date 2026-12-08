@@ -1,5 +1,7 @@
 package com.jsos.phone.ui
 
+import com.jsos.design.localization.ProvideUiLanguage
+
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.mutableStateOf
@@ -34,13 +36,15 @@ class SidebarOrganizerTest {
     private fun start(edit: Boolean = true, count: Int = 3) {
         val sessions = listOf("Alpha","Beta","Gamma") + (4..count).map { "Chat $it" }
         compose.setContent {
-            JsosPhoneTheme {
-                Box(Modifier.fillMaxSize()) {
-                    SidebarOrganizer(current.value, sessions.map { SessionChoice(it,it) }, "", edit, true,
-                        pages = listOf(SidebarLink("deck","Deck",JsosIcons.List),SidebarLink("voice","Voice",JsosIcons.Voice)),
-                        tools = listOf(SidebarLink("first","Fotos",JsosIcons.Camera),SidebarLink("second","Diktat",JsosIcons.Mic)),
-                        hudStatus = "HUD offline", update = { current.value = it(current.value) }, onDrag = { held = it; if (it) dragCount++ },
-                        openSession = { navigations++ }, openPage = { navigations++ }, openTool = { navigations++ }, header = {})
+            ProvideUiLanguage("de") {
+                JsosPhoneTheme {
+                    Box(Modifier.fillMaxSize()) {
+                        SidebarOrganizer(current.value, sessions.map { SessionChoice(it,it) }, "", edit, true,
+                            pages = listOf(SidebarLink("deck","Deck",JsosIcons.List),SidebarLink("voice","Voice",JsosIcons.Voice)),
+                            tools = listOf(SidebarLink("first","Fotos",JsosIcons.Camera),SidebarLink("second","Diktat",JsosIcons.Mic)),
+                            hudStatus = "HUD offline", update = { current.value = it(current.value) }, onDrag = { held = it; if (it) dragCount++ },
+                            openSession = { navigations++ }, openPage = { navigations++ }, openTool = { navigations++ }, header = {})
+                    }
                 }
             }
         }
@@ -163,3 +167,4 @@ class SidebarOrganizerTest {
         compose.runOnIdle { assertFalse(SidebarSections.PAGES in current.value.pinnedSections) }
     }
 }
+

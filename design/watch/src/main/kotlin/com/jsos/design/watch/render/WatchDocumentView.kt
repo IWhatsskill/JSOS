@@ -1,5 +1,8 @@
 package com.jsos.design.watch.render
 
+import com.jsos.design.watch.R
+import com.jsos.design.localization.uiString
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
@@ -46,17 +49,18 @@ private fun flatten(node: HudNode): List<HudNode> =
 /** The meta line reads "[OK] | SESSION | 21:11"; only the session fits on the watch. */
 private fun session(meta: String): String = meta.split('|').getOrNull(1)?.trim() ?: meta
 
+@Composable
 private fun Pulse.label(): String =
     when (this) {
-        Pulse.READY -> "READY"
-        Pulse.THINK -> "THINK"
-        Pulse.LIVE -> "LIVE"
-        Pulse.LISTEN -> "LISTEN"
-        Pulse.DONE -> "DONE"
-        Pulse.ERROR -> "OFFLINE"
-        Pulse.LOAD -> "LOAD"
-        Pulse.WAKE -> "WAKE"
-        Pulse.HEAR -> "HEAR"
+        Pulse.READY -> uiString(R.string.watch_ready)
+        Pulse.THINK -> uiString(R.string.watch_thinking)
+        Pulse.LIVE -> uiString(R.string.watch_live_talk)
+        Pulse.LISTEN -> uiString(R.string.watch_listening)
+        Pulse.DONE -> uiString(R.string.watch_done)
+        Pulse.ERROR -> uiString(R.string.watch_offline)
+        Pulse.LOAD -> uiString(R.string.watch_loading)
+        Pulse.WAKE -> uiString(R.string.watch_wake)
+        Pulse.HEAR -> uiString(R.string.watch_listening)
     }
 
 private fun Pulse?.tone(): WatchTone =

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_service_channel">Conexión de Core</string>
+    <string name="maps_navigation_service">JSOS · Navegación y notificaciones en el visor</string>
+    <string name="pressure_permission_title">Presión arterial en JSOS</string>
+    <string name="pressure_permission_info">Al seleccionar Presión arterial en el menú de las gafas, JSOS lee la última medición autorizada de los últimos 30 días. Envía el valor y la hora original de la medición a las gafas mediante la conexión directa. El acceso adicional en segundo plano permite consultarlo con el Pixel bloqueado. Puedes revocar el acceso en Health Connect.</string>
+</resources>

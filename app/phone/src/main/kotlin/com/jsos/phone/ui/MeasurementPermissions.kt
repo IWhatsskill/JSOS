@@ -1,5 +1,7 @@
 package com.jsos.phone.ui
 
+import com.jsos.design.localization.uiString
+import com.jsos.phone.R
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -58,22 +60,22 @@ internal fun MeasurementPermissions() {
     JsosCard {
         val c = JsosPhoneTheme.colors
         val t = JsosPhoneTheme.typography
-        Text("Messwerte", style = t.button, color = c.text)
-        Text(if (gps) "Tempo · Genauer Standort freigegeben" else "Für Tempo auf der Brille benötigt JSOS den genauen Pixel-Standort.",
+        Text(uiString(R.string.jsos_core_shell_measurements), style = t.button, color = c.text)
+        Text(if (gps) uiString(R.string.jsos_core_shell_speed_access) else uiString(R.string.jsos_core_shell_speed_location_needed),
             style = t.bodySmall, color = c.mutedStrong)
-        if (!gps) PillButton("Genauen Standort freigeben") { request(Manifest.permission.ACCESS_FINE_LOCATION) }
+        if (!gps) PillButton(uiString(R.string.jsos_core_shell_allow_precise_location)) { request(Manifest.permission.ACCESS_FINE_LOCATION) }
         Text(when {
-            !health -> if (android.os.Build.VERSION.SDK_INT < 34) "Blutdruck in JSOS benötigt Android 14 oder neuer"
-                else "Health Connect ist auf diesem Pixel nicht verfügbar"
-            bp -> "Blutdruck · Zugriff auf freigegebene Messungen"
-            else -> "Für Blutdruck liest JSOS den letzten Messwert aus Health Connect, wenn du ihn auf der Brille auswählst."
+            !health -> if (android.os.Build.VERSION.SDK_INT < 34) uiString(R.string.jsos_core_shell_blood_pressure_min_android)
+                else uiString(R.string.jsos_core_shell_health_connect_unavailable)
+            bp -> uiString(R.string.jsos_core_shell_blood_pressure_granted)
+            else -> uiString(R.string.jsos_core_shell_blood_pressure_detail)
         }, style = t.bodySmall, color = c.mutedStrong)
-        if (health && !bp) PillButton("Blutdruck freigeben") { request(READ_PRESSURE) }
+        if (health && !bp) PillButton(uiString(R.string.jsos_core_shell_allow_bp)) { request(READ_PRESSURE) }
         if (health && bp && !bg && backgroundReadSupported(context)) {
-            Text("Abruf auch bei gesperrtem Pixel zulassen.", style = t.bodySmall, color = c.mutedStrong)
-            PillButton("Hintergrundzugriff freigeben") { request(READ_HEALTH_BACKGROUND) }
+            Text(uiString(R.string.jsos_core_shell_locked_phone_access), style = t.bodySmall, color = c.mutedStrong)
+            PillButton(uiString(R.string.jsos_core_shell_allow_health_background)) { request(READ_HEALTH_BACKGROUND) }
         }
-        if (bp && health) PillButton("Health-Connect-Zugriff verwalten") { openMeasurementSettings(context, READ_PRESSURE) }
+        if (bp && health) PillButton(uiString(R.string.jsos_core_shell_manage_health_connect)) { openMeasurementSettings(context, READ_PRESSURE) }
     }
 }
 

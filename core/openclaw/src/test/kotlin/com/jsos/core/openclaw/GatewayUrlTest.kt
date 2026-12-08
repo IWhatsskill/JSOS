@@ -10,7 +10,7 @@ class GatewayUrlTest {
     fun `bare hosts stay cleartext and get the default port`() {
         assertEquals("ws://gateway.local:18789", GatewayUrl.webSocketUrl("gateway.local"))
         assertEquals("ws://gateway.local:9000", GatewayUrl.webSocketUrl("gateway.local:9000", 18789))
-        assertEquals("ws://192.0.2.10:18789", GatewayUrl.webSocketUrl(" 192.0.2.10/ "))
+        assertEquals("ws://10.0.0.5:18789", GatewayUrl.webSocketUrl(" 10.0.0.5/ "))
         assertTrue(GatewayUrl.isCleartext(GatewayUrl.webSocketUrl("gateway.local")))
     }
 

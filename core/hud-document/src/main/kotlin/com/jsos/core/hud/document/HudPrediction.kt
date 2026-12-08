@@ -20,6 +20,8 @@ object HudPrediction {
         val list = area.list
         val bar = area.bar
         val staged = area.staged
+        val belowChat = if (document.view.menuStyle == HudMenuStyles.ROKID) document.view.chatTools
+            else menu?.copy(selected = 0)
         return when {
             bar?.launcher == true -> {
                 if (bar.items.isEmpty()) return null
@@ -49,13 +51,14 @@ object HudPrediction {
                 when {
                     next < 0 -> area.replace(staged, staged.copy(selected = -1))
                     // Backward past the row's last item: on into the menu.
-                    next > staged.lastIndex -> if (document.view.menuStyle == HudMenuStyles.ROKID) null else menu?.let { area.withMenu(it) }
+                    next > staged.lastIndex -> belowChat
+                        ?.let(area::withMenu)
                     else -> area.replace(staged, staged.copy(selected = next))
                 }
             }
             // The conversation: the glasses scroll it themselves and report only its ends -
             // backward at its end goes on down, forward at its top asks Core for more.
-            step > 0 -> if (document.view.menuStyle == HudMenuStyles.ROKID && (staged?.entryIndex ?: -1) < 0) null else area.below(menu)
+            step > 0 -> area.below(belowChat)
             else -> null
         }
     }
@@ -81,7 +84,7 @@ object HudPrediction {
             document.view.menuStyle == HudMenuStyles.ROKID && !area.inRow -> null
             area.list != null || area.bar != null -> null
             area.inRow -> area.withoutMenu(onSend = false)
-            else -> area.below(menu)
+            else -> area.below(menu?.copy(selected = 0))
         }
     }
 
@@ -133,11 +136,11 @@ object HudPrediction {
                 else -> menu?.let { withMenu(it) }
             }
 
-        /** The menu at the bottom on its first box, as Core opens it; the input row not chosen. */
+        /** The menu at its supplied selection, with the input row unselected. */
         fun withMenu(menu: MenuBar): HudDocument =
             with(
                 root.children.map { if (it is StagedInput) it.copy(selected = -1) else it } +
-                    menu.copy(selected = 0),
+                    menu,
             )
 
         private fun with(children: List<HudNode>): HudDocument = document.copy(root = root.copy(children = children))

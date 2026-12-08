@@ -829,17 +829,88 @@ class OpenClawClientTest {
         }
 
     @Test
-    fun `new session resets the key and clears the conversation`() =
+    fun `new chat creates a separate session for the selected agent and the original history still loads`() =
         runBlocking<Unit> {
-            gateway.history = listOf(FakeGateway.historyMessage("assistant", "old", 1))
+            val previous = "agent:review:release"
+            val created = "agent:review:new-chat"
+            val oldText = listOf("Check the draft.", "The draft is ready.")
+            gateway.mainSessionKey = previous
+            gateway.sessions = listOf(FakeGateway.sessionRow(previous, agentId = "review"))
+            gateway.historyBySession = mapOf(
+                previous to listOf(
+                    FakeGateway.historyMessage("user", oldText[0], 1),
+                    FakeGateway.historyMessage("assistant", oldText[1], 2),
+                ),
+            )
+            gateway.pluginMethods = mapOf(
+                Methods.SESSIONS_CREATE to {
+                    gateway.sessions += FakeGateway.sessionRow(created, agentId = "review")
+                    FakeGateway.PluginAnswer.Ok(buildJsonObject { put("key", created) })
+                },
+            )
             client.connect(gateway.start())
             awaitConnected()
-            withTimeout(5_000) { client.messages.first { it.isNotEmpty() } }
+            withTimeout(5_000) { client.messages.first { it.map { message -> message.content } == oldText } }
+            client.refreshSessions()
 
             assertTrue(client.createSession())
-
-            assertEquals("agent:main:main-reset", client.currentSessionKey.value)
+            val params = awaitRequest(Methods.SESSIONS_CREATE).objectOrNull("params")
+            assertEquals("review", params.string("agentId"))
+            assertNull(params.string("key"))
+            assertEquals(created, client.currentSessionKey.value)
             assertTrue(client.messages.value.isEmpty())
+            assertEquals(setOf(previous, created), client.sessions.value.map { it.key }.toSet())
+
+            client.switchSession(previous)
+            withTimeout(5_000) { client.messages.first { it.map { message -> message.content } == oldText } }
+            assertEquals(previous, client.currentSessionKey.value)
+        }
+
+    @Test
+    fun `a refused or invalid new chat keeps the current key and transcript`() =
+        runBlocking<Unit> {
+            val previous = gateway.mainSessionKey
+            gateway.history = listOf(FakeGateway.historyMessage("assistant", "Keep this reply.", 1))
+            var answer: FakeGateway.PluginAnswer =
+                FakeGateway.PluginAnswer.Fail("not_implemented", "no handler")
+            gateway.pluginMethods = mapOf(Methods.SESSIONS_CREATE to { answer })
+            client.connect(gateway.start())
+            awaitConnected()
+            val oldMessages = withTimeout(5_000) { client.messages.first { it.isNotEmpty() } }
+
+            val responses = listOf(
+                answer,
+                FakeGateway.PluginAnswer.Ok(buildJsonObject {}),
+                FakeGateway.PluginAnswer.Ok(buildJsonObject { put("key", previous) }),
+            )
+            for (response in responses) {
+                answer = response
+                assertFalse(client.createSession())
+                awaitRequest(Methods.SESSIONS_CREATE)
+                assertEquals(previous, client.currentSessionKey.value)
+                assertEquals(oldMessages, client.messages.value)
+            }
+        }
+
+    @Test
+    fun `a late creation reply does not replace a more recent session choice`() =
+        runBlocking<Unit> {
+            val other = "agent:main:other"
+            val created = "agent:main:new-chat"
+            val reply = java.util.concurrent.CompletableFuture<FakeGateway.PluginAnswer>()
+            gateway.pluginMethods = mapOf(
+                Methods.SESSIONS_CREATE to { reply.get(5, java.util.concurrent.TimeUnit.SECONDS) },
+            )
+            client.connect(gateway.start())
+            awaitConnected()
+
+            val first = async { client.createSession() }
+            awaitRequest(Methods.SESSIONS_CREATE)
+            assertFalse(client.createSession())
+            client.switchSession(other, loadHistory = false)
+            reply.complete(FakeGateway.PluginAnswer.Ok(buildJsonObject { put("key", created) }))
+            assertFalse(first.await())
+            assertEquals(other, client.currentSessionKey.value)
         }
 
     @Test
@@ -919,6 +990,90 @@ class OpenClawClientTest {
             client.disconnect()
             client.retryAfterAuthentication()
             assertEquals(ConnectionState.Disconnected, client.connectionState.value)
+        }
+
+    @Test
+    fun `a scheduled reply refreshes the open custom chat and only wakes once`() =
+        runBlocking<Unit> {
+            val active = "agent:main:project:fixture"
+            val scheduled = "Planned fixture"
+            gateway.mainSessionKey = active
+            gateway.history = listOf(FakeGateway.historyMessage("user", "Earlier question", 1))
+            val wakes = collectInto(client.replyWakeEvents)
+            val events = collectInto(client.chatEvents)
+            client.connect(gateway.start())
+            awaitConnected()
+            withTimeout(5_000) { client.messages.first { it.any { row -> row.content == "Earlier question" } } }
+            awaitRequest(Methods.SESSIONS_MESSAGES_SUBSCRIBE)
+            val selection = client.selectionStamp
+
+            val message = buildJsonObject {
+                FakeGateway.historyMessage("assistant", scheduled, 2).forEach { (name, value) -> put(name, value) }
+                putJsonObject("openclawAutomation") {
+                    put("kind", "cron")
+                    put("runId", "cron:fixture:2")
+                }
+            }
+            gateway.history = gateway.history + message
+            repeat(2) {
+                gateway.pushEvent(
+                    Events.SESSION_MESSAGE,
+                    buildJsonObject {
+                        put("sessionKey", active)
+                        put("messageId", "committed-fixture")
+                        put("message", message)
+                    },
+                )
+            }
+
+            val visible = withTimeout(5_000) { client.messages.first { it.any { row -> row.content == scheduled } } }
+            assertEquals(listOf("Earlier question", scheduled), visible.map { it.content })
+            awaitItem(wakes) { it == active }
+            assertEquals(listOf(active), wakes)
+            assertEquals(selection, client.selectionStamp)
+            assertEquals(1, events.count { it is ChatEvent.SessionChanged })
+        }
+
+    @Test
+    fun `retrying the roster subscription wakes for scheduled results in other user chats`() =
+        runBlocking<Unit> {
+            gateway.advertiseSessionMessages = true
+            val attempts = java.util.concurrent.atomic.AtomicInteger()
+            gateway.pluginMethods =
+                mapOf(
+                    Methods.SESSIONS_SUBSCRIBE to {
+                        if (attempts.incrementAndGet() == 1) FakeGateway.PluginAnswer.Fail("UNAVAILABLE", "Retry")
+                        else FakeGateway.PluginAnswer.Ok(buildJsonObject { put("subscribed", true) })
+                    },
+                )
+            val wakes = collectInto(client.replyWakeEvents)
+            client.connect(gateway.start())
+            awaitConnected()
+            withTimeout(5_000) {
+                while (attempts.get() < 2) delay(10)
+            }
+
+            val other = "agent:main:project:other"
+            for (key in listOf("agent:main:cron:internal", other)) {
+                gateway.pushEvent(
+                    Events.SESSION_MESSAGE,
+                    buildJsonObject {
+                        put("sessionKey", key)
+                        put("messageId", key)
+                        putJsonObject("message") {
+                            put("role", "assistant")
+                            put("content", "Background fixture")
+                            putJsonObject("openclawAutomation") {
+                                put("kind", "cron")
+                                put("runId", "cron:$key")
+                            }
+                        }
+                    },
+                )
+            }
+            awaitItem(wakes) { it == other }
+            assertEquals(listOf(other), wakes)
+            assertEquals(gateway.mainSessionKey, client.currentSessionKey.value)
         }
 
     @Test

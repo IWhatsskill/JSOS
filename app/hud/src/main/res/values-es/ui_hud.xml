@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hud_local_unpin">Desfijar</string>
+    <string name="hud_local_brightness">Brillo %1$d/%2$d</string>
+    <string name="hud_local_brightness_unavailable">Brillo no disponible</string>
+    <string name="hud_local_link_idle">Conexión sin iniciar</string>
+    <string name="hud_local_link_start">Iniciando puente CXR</string>
+    <string name="hud_local_link_search">Esperando a JSOS Core en el teléfono</string>
+    <string name="hud_local_link_lost">Conexión con el teléfono perdida</string>
+    <string name="hud_local_link_ready">Core %1$s conectado</string>
+    <string name="hud_local_exit">Salir</string>
+    <string name="hud_local_update_core">Actualiza JSOS Core para responder aquí.</string>
+    <string name="hud_local_chat_pinned">Chat fijado.</string>
+    <string name="hud_local_chat_unpinned">Chat desfijado.</string>
+    <string name="hud_local_app_missing">No hay una app con ese nombre en las gafas.</string>
+    <string name="hud_local_app_ambiguous">Varias apps de las gafas coinciden con ese nombre.</string>
+    <string name="hud_local_app_open_failed">No se pudo abrir la app en las gafas.</string>
+    <string name="hud_local_ring_regular">El anillo se gestiona desde la app habitual de JSOS.</string>
+    <string name="hud_local_ring_unknown">No se pudo comprobar qué app gestiona el anillo.</string>
+    <string name="hud_local_state_off">APAGADO</string>
+    <string name="hud_local_state_start">INICIANDO</string>
+    <string name="hud_local_state_search">BUSCANDO</string>
+    <string name="hud_local_state_ready">LISTO</string>
+    <string name="hud_local_state_lost">PERDIDO</string>
+    <string name="hud_local_state_failed">FALLO</string>
+</resources>

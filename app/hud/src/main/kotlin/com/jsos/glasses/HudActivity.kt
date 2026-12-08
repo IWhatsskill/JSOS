@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
+import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Window
@@ -52,7 +53,9 @@ import com.jsos.core.hud.document.Panel
 import com.jsos.core.hud.document.Pulse
 import com.jsos.core.hud.document.TopStrip
 import com.jsos.core.hud.document.card
+import com.jsos.core.hud.document.handoffPanel
 import com.jsos.core.hud.document.isVoicePinnableChat
+import com.jsos.core.hud.document.offersDirectChatPhoto
 import com.jsos.core.hud.document.validate
 import com.jsos.core.protocol.Gesture
 import com.jsos.core.protocol.GestureRecognizer
@@ -61,6 +64,7 @@ import com.jsos.core.protocol.HudCommandBody
 import com.jsos.core.protocol.HudCommandKinds
 import com.jsos.core.protocol.HudInputKinds
 import com.jsos.core.protocol.HudInputSources
+import com.jsos.core.protocol.HudPhotoTarget
 import com.jsos.core.protocol.LinkState
 import com.jsos.core.protocol.ProtocolJson
 import com.jsos.core.protocol.HudPromptTarget
@@ -72,6 +76,8 @@ import com.jsos.design.hud.render.HudConversationScroll
 import com.jsos.design.hud.render.HudDocumentScreen
 import com.jsos.design.hud.render.HudPromptScroll
 import com.jsos.design.hud.render.LocalHudPromptScroll
+import com.jsos.design.localization.ProvideUiLanguage
+import com.jsos.design.localization.UiResources
 import com.jsos.glasses.ring.RingActionSettings
 import com.jsos.glasses.ring.RingCommands
 import com.jsos.glasses.ring.RokidAssistClient
@@ -197,17 +203,41 @@ class HudActivity : ComponentActivity() {
     private var ringAssist: RokidAssistClient? = null
     private val gate = DocumentGate()
     private val launcherDpad = LauncherDpad()
+    private data class RenderedAppNotice(
+        val slot: HudAppNoticeSlot,
+        val id: String,
+        val windowId: Long,
+        val owner: String,
+        val peer: String,
+    )
+
     private var renderedPrompt: HudPromptTarget? = null
     private var touchPrompt: HudPromptTarget? = null
     private var ringPrompt: HudPromptTarget? = null
-    private val touch = GestureRecognizer(lifecycleScope, { touchPrompt = renderedPrompt }) { report(it, HudInputSources.TOUCHPAD, touchPrompt) }
-    private val recovery by lazy { HudDocumentRecovery(lifecycleScope) { link.sendInput(HudInputKinds.SYNC, HudInputSources.HUD) } }
+    private var ringWindow: HudRingWindow? = null
+    private var renderedAppNotice: RenderedAppNotice? = null
+    private var ringAppNotice: RenderedAppNotice? = null
+    private var displayedChatPhoto: HudPhotoTarget? = null
+    private var ringChatPhoto: HudPhotoTarget? = null
+    private val touch = GestureRecognizer(lifecycleScope, { touchPrompt = renderedPrompt }) {
+        report(it, HudInputSources.TOUCHPAD, touchPrompt)
+    }
+    private val chatLaunch = HudChatLaunch()
+    private val recovery by lazy {
+        HudDocumentRecovery(lifecycleScope) {
+            chatLaunch.input?.let(::sendChatLaunch)
+            link.sendInput(HudInputKinds.SYNC, HudInputSources.HUD)
+        }
+    }
     private var closing = false
     private var keyWindowCallback: Window.Callback? = null
     private var previousKeyWindowCallback: Window.Callback? = null
     private val ring by lazy {
         RingTaps(lifecycleScope, windowMs = RING_TAP_WINDOW_MS, onSequenceStart = {
             ringPrompt = renderedPrompt
+            ringWindow = visibleRingWindow()
+            ringAppNotice = renderedAppNotice
+            ringChatPhoto = displayedChatPhoto
             ringHeightTarget = displayedHeightTarget
             ringHeightMode = heightEditor.mode
         }, onGesture = ::onRing)
@@ -237,6 +267,8 @@ class HudActivity : ComponentActivity() {
         gesture: Gesture,
         source: String,
         expectedPrompt: HudPromptTarget? = renderedPrompt,
+        expectedAppNotice: RenderedAppNotice? = null,
+        expectedChatPhoto: HudPhotoTarget? = null,
     ) {
         if (closing) return
         val kind = gesture.toInputKind(source)
@@ -249,13 +281,29 @@ class HudActivity : ComponentActivity() {
         }
         if (revealHud()) return
         val shown = document ?: LinkStatusDocument.build(link.state.value, BuildConfig.VERSION_NAME)
-        if (shown.card != null && (link.state.value as? LinkState.Ready)?.peer?.scopedPromptInput == false) {
-            Toast.makeText(this, "Für Rückfragen bitte JSOS Core aktualisieren.", Toast.LENGTH_SHORT).show()
+        val scopedList = shown.card ?: shown.handoffPanel
+        if (scopedList != null && (link.state.value as? LinkState.Ready)?.peer?.scopedPromptInput == false) {
+            Toast.makeText(this, uiText(R.string.hud_local_update_core), Toast.LENGTH_SHORT).show()
             return
         }
-        if (expectedPrompt != renderedPrompt || (shown.card != null && expectedPrompt == null)) return
+        if (expectedPrompt != renderedPrompt || (scopedList != null && expectedPrompt == null)) return
         if (expectedPrompt != null && expectedPrompt != shown.promptTarget(link.state.value as? LinkState.Ready)) return
         val ready = link.state.value as? LinkState.Ready
+        if (source == HudInputSources.RING && expectedAppNotice != null) {
+            val action = when (gesture) {
+                Gesture.TAP -> HudInputKinds.APP_NOTICE_OPEN
+                Gesture.SWIPE_BACKWARD -> HudInputKinds.APP_NOTICE_DISMISS
+                else -> null
+            }
+            if (action != null) {
+                handleAppNotice(expectedAppNotice, shown, ready, action)
+                return
+            }
+        }
+        if (gesture == Gesture.TAP && source == HudInputSources.RING && expectedChatPhoto != null) {
+            sendDirectChatPhoto(expectedChatPhoto)
+            return
+        }
         val currentHeight = shown.chatHeightTarget(ready?.peer?.session?.takeIf { it == baseOwner })
         if (source == HudInputSources.RING) {
             // A delayed tap must not pin another chat or a reopened one after its editor closed.
@@ -275,8 +323,12 @@ class HudActivity : ComponentActivity() {
             if (!HudChatPinMenu.sameTapTarget(visible, shown)) return
             if (visible.offersChatPin()) {
                 if (!visualResumed || link.state.value !is LinkState.Ready || camera.presentation.value.active) return
-                if (conversation.atEnd) updateChatPin(!chatPinned)
-                else conversationScope?.launch { conversation.toEnd() }
+                val scroll = conversation
+                if (source == HudInputSources.RING && shown.view.directPhotoOnTap && shown.view.chatTools != null) {
+                    if (scroll.historyOpen) scroll.followOnOpen()
+                    conversationScope?.launch { scroll.toEnd() }
+                } else if (scroll.atEnd) updateChatPin(!chatPinned)
+                else conversationScope?.launch { scroll.toEnd() }
                 wake.nudge()
                 return
             }
@@ -291,7 +343,7 @@ class HudActivity : ComponentActivity() {
             if (pinSelection != null || (!chatPinned && (link.state.value !is LinkState.Ready || !visualResumed))) return
             updateChatPin(!chatPinned)
         }
-        val readPrompt = shown.card != null && when (kind) {
+        val readPrompt = scopedList != null && when (kind) {
             HudInputKinds.NEWER -> promptScroll.move(forward = true)
             HudInputKinds.OLDER -> promptScroll.move(forward = false)
             else -> false
@@ -364,6 +416,7 @@ class HudActivity : ComponentActivity() {
                 } ?: break
         }
         document = shown
+        clearStaleRingSequence()
     }
 
     /**
@@ -371,12 +424,47 @@ class HudActivity : ComponentActivity() {
      * never also a tap (which would run a menu box before going back); three and four taps run the
      * actions Core chose, as outside JSOS.
      */
+    private fun handleAppNotice(
+        target: RenderedAppNotice,
+        shown: HudDocument,
+        ready: LinkState.Ready?,
+        action: String,
+    ) {
+        if (target != renderedAppNotice || target.windowId != shown.view.windowId ||
+            ready?.peer?.session != target.owner || link.localSession != target.peer ||
+            !showsActionableAppNotice(shown) || !power.isInteractive || !visualResumed ||
+            camera.presentation.value.active || heightEditor.mode != ChatHeightMode.CHAT ||
+            !target.slot.isActionable(target.id)
+        ) return
+        if (link.sendInput(action, HudInputSources.RING, noticeId = target.id)) {
+            target.slot.consume(target.id, slideAway = action == HudInputKinds.APP_NOTICE_DISMISS)
+            wake.nudge()
+        }
+    }
+
+    private fun showsActionableAppNotice(document: HudDocument): Boolean =
+        document.view.windowId > 0L && document.view.noticeApp == null &&
+            document.card == null && HudPrediction.inConversation(document)
+
+    private fun visibleRingWindow(): HudRingWindow {
+        val ready = link.state.value as? LinkState.Ready
+        return document.ringWindow(ready?.peer?.session, link.localSession)
+    }
+
+    private fun clearStaleRingSequence() {
+        val started = ringWindow ?: return
+        if (started != visibleRingWindow()) {
+            ring.cancel()
+            ringWindow = null
+        }
+    }
+
     private fun onRing(gesture: RingGesture) {
-        if (closing) return
+        if (closing || !visualResumed || ringWindow != visibleRingWindow()) return
         when (gesture) {
             RingGesture.SWIPE_FORWARD -> report(Gesture.SWIPE_FORWARD, HudInputSources.RING, ringPrompt)
-            RingGesture.SWIPE_BACKWARD -> report(Gesture.SWIPE_BACKWARD, HudInputSources.RING, ringPrompt)
-            RingGesture.TAP -> report(Gesture.TAP, HudInputSources.RING, ringPrompt)
+            RingGesture.SWIPE_BACKWARD -> report(Gesture.SWIPE_BACKWARD, HudInputSources.RING, ringPrompt, ringAppNotice)
+            RingGesture.TAP -> report(Gesture.TAP, HudInputSources.RING, ringPrompt, ringAppNotice, ringChatPhoto)
             RingGesture.DOUBLE_TAP -> report(Gesture.DOUBLE_TAP, HudInputSources.RING, ringPrompt)
             RingGesture.TAP_SWIPE_FORWARD -> enterRingSleep()
             RingGesture.TAP_SWIPE_BACKWARD -> {
@@ -398,6 +486,7 @@ class HudActivity : ComponentActivity() {
         } else {
             if (document?.card != null) return
             // Blank the HUD without pausing the activity or stopping an active camera session.
+            link.sendInput(HudInputKinds.HUD_HIDDEN, HudInputSources.HUD)
             ringSleeping = true
             updateChatPin(false)
             log("hud ring sleep; camera active=${camera.presentation.value.active}")
@@ -435,6 +524,7 @@ class HudActivity : ComponentActivity() {
      * worn (JSOS 2.x saw both), so both are normalised here.
      */
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.isFromSource(InputDevice.SOURCE_MOUSE) && super.dispatchTouchEvent(event)) return true
         feedTouch(event.action, event)
         return true
     }
@@ -449,6 +539,20 @@ class HudActivity : ComponentActivity() {
             }
         feedTouch(action, event)
         return true
+    }
+
+    private fun sendDirectChatPhoto(target: HudPhotoTarget) {
+        val shown = document ?: return
+        val ready = link.state.value as? LinkState.Ready ?: return
+        if (closing || !visualResumed || !power.isInteractive || hudApp.manualDark.value || ringSleeping ||
+            camera.presentation.value.active || displayedChatPhoto != target || renderedPrompt != null ||
+            ready.peer.session != target.coreSession || baseOwner != target.coreSession ||
+            shown.view.windowId != target.windowId || !shown.offersDirectChatPhoto() ||
+            heightEditor.mode != ChatHeightMode.CHAT || conversation.historyOpen
+        ) return
+        val sent = link.sendInput(HudInputKinds.PHOTO_ANALYSIS, HudInputSources.RING, ++inputs, photoTarget = target)
+        log("hud direct photo sent=$sent")
+        if (sent) wake.nudge()
     }
 
     private fun feedTouch(
@@ -515,7 +619,10 @@ class HudActivity : ComponentActivity() {
                 )} ($keyCode) +${SystemClock.uptimeMillis() - event.eventTime} ms",
             )
         }
-        if (event.repeatCount == 0 && ring.onKeyDown(keyCode, event.eventTime)) return true
+        if (event.repeatCount == 0) {
+            clearStaleRingSequence()
+            if (ring.onKeyDown(keyCode, event.eventTime)) return true
+        }
         cancelVoiceHold(keyCode)
         if (document?.let(HudPrediction::menuOf)?.launcher == true &&
             launcherDpad.handle(keyCode, event.repeatCount, event.eventTime) { report(it, HudInputSources.KEY) }
@@ -551,9 +658,17 @@ class HudActivity : ComponentActivity() {
         }
         pinSelection?.let { if (incoming.input >= it || !HudChatPinMenu.isSelected(incoming)) pinSelection = null }
         if (HudPrediction.menuOf(incoming)?.launcher == true && base?.let(HudPrediction::menuOf)?.launcher != true) {
-            conversation.followOnOpen()
+            chatConversation.followOnOpen()
         }
         val owner = (link.state.value as? LinkState.Ready)?.peer?.session ?: return false
+        val previous = base
+        // Approvals temporarily take the whole field. A changed chat opens on its own newest reply.
+        if (previous?.view?.focusLatestReply == true && incoming.card == null &&
+            (!incoming.view.focusLatestReply || incoming.view.windowId != previous.view.windowId || owner != baseOwner)
+        ) chatConversation.followOnOpen()
+        if (incoming.view.noticeApp != null && (owner != baseOwner || incoming.view.noticeApp != base?.view?.noticeApp)) {
+            noticeConversation = HudConversationScroll()
+        }
         if (displayedHeightTarget != incoming.chatHeightTarget(owner)) heightEditor.show(null)
         val newCard = hudApp.promptWake.accept(owner, incoming.view.windowId.takeIf { incoming.card != null }, hudApp.manualDark.value)
         baseOwner = owner
@@ -579,14 +694,17 @@ class HudActivity : ComponentActivity() {
     }
 
     private fun HudDocument.promptTarget(ready: LinkState.Ready?): HudPromptTarget? {
-        val panel = card ?: return null
+        val panel = card ?: handoffPanel ?: return null
         val peer = ready?.peer ?: return null
         if (!peer.scopedPromptInput || peer.session.isBlank() || peer.session != baseOwner || view.windowId <= 0) return null
         return HudPromptTarget(peer.session, view.windowId, panel.rows.indexOfFirst { it.selected })
     }
 
-    /** The conversation's scroll, moved right here by the wearer's swipes. */
-    private val conversation = HudConversationScroll()
+    /** The temporary view never scrolls or resizes the underlying chat. */
+    private var chatConversation by mutableStateOf(HudConversationScroll())
+    private var noticeConversation = HudConversationScroll()
+    private val conversation: HudConversationScroll
+        get() = if (document?.view?.noticeApp != null) noticeConversation else chatConversation
     private var conversationScope: CoroutineScope? = null
 
     /**
@@ -595,28 +713,28 @@ class HudActivity : ComponentActivity() {
      */
     private fun scrollHere(kind: String): Boolean {
         val shown = document ?: return false
-        if (!HudPrediction.inConversation(shown)) return false
+        if (shown.view.voiceOnly || !HudPrediction.inConversation(shown)) return false
         val scope = conversationScope ?: return false
+        val scroll = conversation
         when (kind) {
-            HudInputKinds.OLDER ->
-                if (conversation.atTop) {
+            HudInputKinds.OLDER -> {
+                if (scroll.atTop) {
+                    if (shown.view.focusLatestReply) scroll.openHistory()
                     return false
-                } else {
-                    scope.launch {
-                        conversation
-                            .older()
-                    }
                 }
-            HudInputKinds.NEWER ->
-                if (conversation.atEnd) {
-                    return false
-                } else {
-                    scope.launch {
-                        conversation
-                            .newer()
-                    }
-                }
-            HudInputKinds.NEWEST -> scope.launch { conversation.toEnd() }
+                scope.launch { scroll.older() }
+            }
+            HudInputKinds.NEWER -> {
+                if (scroll.atEnd) {
+                    if (!shown.view.focusLatestReply || !scroll.historyOpen) return false
+                    scroll.followOnOpen()
+                    scope.launch { scroll.toEnd() }
+                } else scope.launch { scroll.newer() }
+            }
+            HudInputKinds.NEWEST -> {
+                if (shown.view.focusLatestReply && scroll.historyOpen) scroll.followOnOpen()
+                scope.launch { scroll.toEnd() }
+            }
             else -> return false
         }
         return true
@@ -676,6 +794,7 @@ class HudActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null && intent.isLauncherEntry()) chatLaunch.request()
         ContextCompat.registerReceiver(
             this,
             deviceEvents,
@@ -714,6 +833,7 @@ class HudActivity : ComponentActivity() {
                 val session = (state as? LinkState.Ready)?.peer?.session
                 if (session != displayedHeightTarget?.peer) heightEditor.show(null)
                 if (session != null) gate.onPeer(session)
+                chatLaunch.onLink(session, link.localSession)
                 recovery.onPeer(session)
             }
         }
@@ -736,11 +856,12 @@ class HudActivity : ComponentActivity() {
             link.displayUpdates.collect { frame ->
                 val owner = (link.state.value as? LinkState.Ready)?.peer?.session ?: return@collect
                 gate.onPeer(owner)
+                chatLaunch.onLink(owner, link.localSession)
                 recovery.onPeer(owner)
                 if (frame.type == SurfaceTypes.HUD_DOCUMENT) {
                     val full = runCatching { HudDocumentJson.decode(frame.body.toString()) }.getOrNull()
                     if (full == null || full.validate() != HudValidation.Valid) recovery.requestWhole()
-                    else if (recovery.canAccept(owner, full.revision) && show(full)) recovery.receivedWhole(owner)
+                    else if (recovery.canAccept(owner, full.revision)) receiveWhole(owner, full)
                     return@collect
                 }
                 val patch = runCatching { HudPatchJson.decode(frame.body.toString()) }.getOrNull()
@@ -769,7 +890,8 @@ class HudActivity : ComponentActivity() {
                         if (step != 1 && step != -1) return@collect
                         val level = HudBrightness.adjust(this@HudActivity, window, step)
                         if (visualResumed && !hudApp.manualDark.value && !ringSleeping) {
-                            val message = level?.let { "Helligkeit $it/${HudBrightness.STEPS}" } ?: "Helligkeit nicht verfügbar."
+                            val message = level?.let { uiText(R.string.hud_local_brightness, it, HudBrightness.STEPS) }
+                                ?: uiText(R.string.hud_local_brightness_unavailable)
                             Toast.makeText(this@HudActivity, message, Toast.LENGTH_SHORT).show()
                         }
                     }
@@ -804,115 +926,146 @@ class HudActivity : ComponentActivity() {
             ContextCompat.RECEIVER_EXPORTED,
         )
         setContent {
-            val scrollScope = rememberCoroutineScope()
-            DisposableEffect(scrollScope) {
-                conversationScope = scrollScope
-                onDispose {
-                    if (conversationScope === scrollScope) conversationScope = null
-                }
-            }
-            val state by link.state.collectAsStateWithLifecycle()
-            val cameraView by camera.presentation.collectAsStateWithLifecycle()
-            val manuallyDark by hudApp.manualDark.collectAsStateWithLifecycle()
-            val dark = manuallyDark || ringSleeping || cameraView.dark
-            if (dark) {
-                Box(Modifier.fillMaxSize().background(Color.Black))
-            } else {
-                val current = remember(document, chatPinned) {
-                    document?.let { HudChatPinMenu.label(it, chatPinned) }
-                }
-                val visibleLayout = current?.let { HudLayouts.normalize(it.view.layout) }
-                LaunchedEffect(visibleLayout, visualResumed) {
-                    if (visibleLayout != null && visualResumed) log("hud layout applied $visibleLayout")
-                }
-                val visual = hudApp.talkVisual
-                val frames = hudApp.talkDisplay.frames.collectAsStateWithLifecycle(minActiveState = Lifecycle.State.RESUMED)
-                // Presence affects the document branch; individual motion samples only redraw the leaf.
-                val ready = state as? LinkState.Ready
-                val coreSession = ready?.peer?.session
-                val localSession = if (ready != null) link.localSession else ""
-                val present by remember(frames, coreSession, localSession) {
-                    derivedStateOf {
-                        val frame = frames.value
-                        frame != null && frame.owner == coreSession && frame.peer == localSession
-                    }
-                }
-                val eligible = ready != null && mayShowTalkVisual(current, visualResumed, dark, cameraView.active, woke)
-                val faceVisible = visual != null && eligible && present
-                val meterTurn = current?.companionMeterTurn(cameraView.active) ?: 0L
-                val playbackMeter = current?.view?.speakerTurn == meterTurn && meterTurn > 0L
-                val level = if (meterTurn > 0L && ready != null && visualResumed && !faceVisible && !closing) {
-                    androidx.compose.runtime.key(playbackMeter) { rememberCompanionLevel(link, ready, meterTurn) }
-                } else null
-                val appNotice = if (ready != null && visualResumed && !faceVisible && !cameraView.active &&
-                    current != null && current.card == null && !closing) {
-                    rememberAppNotice(link, ready) { power.isInteractive && !hudApp.manualDark.value && !ringSleeping }
-                } else null
-                val promptTarget = current?.takeIf { visualResumed && !faceVisible }?.promptTarget(ready)
-                DisposableEffect(promptTarget) {
-                    renderedPrompt = promptTarget
-                    onDispose { renderedPrompt = null }
-                }
-                val allowPin = ready != null && visualResumed && !faceVisible && !cameraView.active
-                val heightTarget = if (allowPin) current?.chatHeightTarget(coreSession) else null
-                DisposableEffect(heightTarget) {
-                    displayedHeightTarget = heightTarget
-                    heightEditor.show(heightTarget)
+            val language by hudApp.uiLanguage.collectAsStateWithLifecycle()
+            val uiConfiguration = androidx.compose.ui.platform.LocalConfiguration.current
+            val resources = remember(language, uiConfiguration) { UiResources(this, language) }
+            ProvideUiLanguage(language) {
+                val scrollScope = rememberCoroutineScope()
+                DisposableEffect(scrollScope) {
+                    conversationScope = scrollScope
                     onDispose {
-                        displayedHeightTarget = null
-                        heightEditor.show(null)
+                        if (conversationScope === scrollScope) conversationScope = null
                     }
                 }
-                // Only consume the tap for the same chat card that actually reached the display.
-                val pinTarget = current?.takeIf {
-                    (allowPin && it.offersChatPin()) || (!faceVisible && HudChatPinMenu.isSelected(it))
-                }
-                // The command's own text may still be staged even though the conversation is visible.
-                val voicePinTarget = current?.takeIf { allowPin && it.isVoicePinnableChat() }
-                DisposableEffect(pinTarget, voicePinTarget) {
-                    displayedPinTarget = pinTarget
-                    displayedVoicePinTarget = voicePinTarget
-                    onDispose {
-                        displayedPinTarget = null
-                        displayedVoicePinTarget = null
+                val state by link.state.collectAsStateWithLifecycle()
+                val cameraView by camera.presentation.collectAsStateWithLifecycle()
+                val manuallyDark by hudApp.manualDark.collectAsStateWithLifecycle()
+                val dark = manuallyDark || ringSleeping || cameraView.dark
+                if (dark) {
+                    Box(Modifier.fillMaxSize().background(Color.Black))
+                } else {
+                    val current = remember(document, chatPinned, resources) {
+                        document?.let { HudChatPinMenu.label(it, chatPinned, resources.text(R.string.hud_local_unpin)) }
                     }
-                }
-                CompositionLocalProvider(LocalHudPromptScroll provides promptScroll) {
-                    HudDocumentScreen(
-                        current ?: LinkStatusDocument.build(state, BuildConfig.VERSION_NAME),
-                        scroll = conversation,
-                        chatPinned = chatPinned.takeIf { allowPin },
-                        chatPanelSize = heightEditor.size,
-                        chatHeightMode = heightTarget?.let { heightEditor.mode },
-                        microphoneLevel = level.takeUnless { playbackMeter },
-                        speakerLevel = level.takeIf { playbackMeter },
-                        battery = battery.percent,
-                        batteryMark = battery.mark,
-                        woke = woke,
-                        wakeLabel = wakeLabel,
-                        appNotice = appNotice?.let { notice ->
-                            { com.jsos.design.hud.render.HudAppNoticeCard(notice.app, notice.title, notice.text) }
-                        },
-                        contentOverride = if (visual != null && eligible && present) {
-                            {
-                                frames.value?.takeIf { it.owner == coreSession && it.peer == localSession }?.let {
-                                    // Keep only the displayed face awake; this never wakes a sleeping HUD.
-                                    val host = LocalView.current
-                                    val reading = (current?.root as? Panel)?.readingVisual == true
-                                    DisposableEffect(host, reading) {
-                                        val previous = host.keepScreenOn
-                                        host.keepScreenOn = true
-                                        log(if (reading) "reading face shown" else "live face shown")
-                                        onDispose {
-                                            host.keepScreenOn = previous
-                                            log(if (reading) "reading face hidden" else "live face hidden")
-                                        }
+                    val visibleLayout = current?.let { HudLayouts.normalize(it.view.layout) }
+                    LaunchedEffect(visibleLayout, visualResumed) {
+                        if (visibleLayout != null && visualResumed) log("hud layout applied $visibleLayout")
+                    }
+                    val visual = hudApp.talkVisual
+                    val frames = hudApp.talkDisplay.frames.collectAsStateWithLifecycle(minActiveState = Lifecycle.State.RESUMED)
+                    // Presence affects the document branch; individual motion samples only redraw the leaf.
+                    val ready = state as? LinkState.Ready
+                    val coreSession = ready?.peer?.session
+                    val localSession = if (ready != null) link.localSession else ""
+                    val present by remember(frames, coreSession, localSession) {
+                        derivedStateOf {
+                            val frame = frames.value
+                            frame != null && frame.owner == coreSession && frame.peer == localSession
+                        }
+                    }
+                    val eligible = ready != null && current?.view?.voiceOnly != true &&
+                        mayShowTalkVisual(current, visualResumed, dark, cameraView.active, woke)
+                    val faceVisible = visual != null && eligible && present
+                    val meterTurn = current?.companionMeterTurn(cameraView.active) ?: 0L
+                    val playbackMeter = current?.view?.speakerTurn == meterTurn && meterTurn > 0L
+                    val level = if (meterTurn > 0L && ready != null && visualResumed && !faceVisible && !closing) {
+                        androidx.compose.runtime.key(playbackMeter) { rememberCompanionLevel(link, ready, meterTurn) }
+                    } else null
+                    val noticeSlot = if (ready != null && visualResumed && !faceVisible && !cameraView.active &&
+                        current != null && current.card == null && !closing) {
+                        rememberAppNotice(link, ready) { power.isInteractive && !hudApp.manualDark.value && !ringSleeping }
+                    } else null
+                    val displayedNotice = (noticeSlot?.current ?: noticeSlot?.leaving)?.takeUnless {
+                        it.actionable && (current == null || !showsActionableAppNotice(current) ||
+                            it.windowId != current.view.windowId || heightEditor.mode != ChatHeightMode.CHAT)
+                    }
+                    val promptTarget = current?.takeIf { visualResumed && !faceVisible }?.promptTarget(ready)
+                    DisposableEffect(promptTarget) {
+                        renderedPrompt = promptTarget
+                        onDispose { renderedPrompt = null }
+                    }
+                    val allowPin = ready != null && visualResumed && !faceVisible && !cameraView.active
+                    val heightTarget = if (allowPin) current?.chatHeightTarget(coreSession) else null
+                    DisposableEffect(heightTarget) {
+                        displayedHeightTarget = heightTarget
+                        heightEditor.show(heightTarget)
+                        onDispose {
+                            displayedHeightTarget = null
+                            heightEditor.show(null)
+                        }
+                    }
+                    // Only consume the tap for the same chat card that actually reached the display.
+                    val pinTarget = current?.takeIf {
+                        (allowPin && it.offersChatPin()) || (!faceVisible && HudChatPinMenu.isSelected(it))
+                    }
+                    // The command's own text may still be staged even though the conversation is visible.
+                    val voicePinTarget = current?.takeIf { allowPin && it.isVoicePinnableChat() }
+                    DisposableEffect(pinTarget, voicePinTarget) {
+                        displayedPinTarget = pinTarget
+                        displayedVoicePinTarget = voicePinTarget
+                        onDispose {
+                            displayedPinTarget = null
+                            displayedVoicePinTarget = null
+                        }
+                    }
+                    val photoTarget = if (allowPin && coreSession != null && current != null &&
+                        current.offersDirectChatPhoto() && current.view.windowId > 0L &&
+                        heightEditor.mode == ChatHeightMode.CHAT && !conversation.historyOpen
+                    ) HudPhotoTarget(coreSession, current.view.windowId) else null
+                    DisposableEffect(photoTarget) {
+                        displayedChatPhoto = photoTarget
+                        onDispose { displayedChatPhoto = null }
+                    }
+                    CompositionLocalProvider(LocalHudPromptScroll provides promptScroll) {
+                        HudDocumentScreen(
+                            current ?: LinkStatusDocument.build(state, BuildConfig.VERSION_NAME, resources),
+                            scroll = conversation,
+                            chatPinned = chatPinned.takeIf { allowPin && current?.view?.noticeApp == null },
+                            chatPanelSize = heightEditor.size,
+                            chatHeightMode = heightTarget?.let { heightEditor.mode },
+                            microphoneLevel = level.takeUnless { playbackMeter },
+                            speakerLevel = level.takeIf { playbackMeter },
+                            battery = battery.percent,
+                            batteryMark = battery.mark,
+                            woke = woke,
+                            wakeLabel = wakeLabel,
+                            appNotice = if (noticeSlot != null && displayedNotice != null && current != null && coreSession != null) {
+                                {
+                                    val leaving = noticeSlot.leaving === displayedNotice
+                                    val target = if (displayedNotice.actionable && !leaving) {
+                                        RenderedAppNotice(noticeSlot, displayedNotice.id, current.view.windowId, coreSession, localSession)
+                                    } else null
+                                    DisposableEffect(target) {
+                                        if (target != null) renderedAppNotice = target
+                                        onDispose { if (renderedAppNotice === target) renderedAppNotice = null }
                                     }
-                                    visual.Render(it, Modifier.fillMaxSize())
+                                    com.jsos.design.hud.render.HudAppNoticeCard(
+                                        displayedNotice.app, displayedNotice.title, displayedNotice.text,
+                                        noticeId = displayedNotice.id, actionable = displayedNotice.actionable, leaving = leaving,
+                                    )
                                 }
-                            }
-                        } else null,
-                    )
+                            } else null,
+                            contentOverride = if (visual != null && eligible && present) {
+                                {
+                                    frames.value?.takeIf { it.owner == coreSession && it.peer == localSession }?.let {
+                                        // Keep only the displayed face awake; this never wakes a sleeping HUD.
+                                        val host = LocalView.current
+                                        val reading = (current?.root as? Panel)?.readingVisual == true
+                                        DisposableEffect(host, reading) {
+                                            val previous = host.keepScreenOn
+                                            host.keepScreenOn = true
+                                            log(if (reading) "reading face shown" else "live face shown")
+                                            onDispose {
+                                                host.keepScreenOn = previous
+                                                log(if (reading) "reading face hidden" else "live face hidden")
+                                            }
+                                        }
+                                        visual.Render(it, Modifier.fillMaxSize())
+                                    }
+                                }
+                            } else null,
+                        )
+                    }
                 }
             }
         }
@@ -930,6 +1083,7 @@ class HudActivity : ComponentActivity() {
     }
 
     private fun HudDocument.isLive(): Boolean =
+        view.continuousListening ||
         (root as? Panel)
             ?.children
             ?.filterIsInstance<TopStrip>()
@@ -952,9 +1106,12 @@ class HudActivity : ComponentActivity() {
         ) return
 
         updateChatPin(request.pinned)
-        val message = if (request.pinned) "Chat angepinnt." else "Chat gelöst."
+        val message = uiText(if (request.pinned) R.string.hud_local_chat_pinned else R.string.hud_local_chat_unpinned)
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
     }
+
+    private fun uiText(id: Int, vararg args: Any): String =
+        UiResources(this, hudApp.uiLanguage.value).text(id, *args)
 
     private fun openLauncherApp(name: String) {
         if (name.isBlank() || name.length > 100 || closing) return
@@ -964,16 +1121,47 @@ class HudActivity : ComponentActivity() {
                 it.activityInfo.exported && it.loadLabel(packageManager).toString().trim().equals(name.trim(), true)
             }
             when (matches.size) {
-                0 -> "Keine Brillen-App mit diesem Namen."
+                0 -> uiText(R.string.hud_local_app_missing)
                 1 -> {
                     val activity = matches.single().activityInfo
                     startActivity(launcher.setClassName(activity.packageName, activity.name))
                     null
                 }
-                else -> "Dieser Brillen-App-Name ist nicht eindeutig."
+                else -> uiText(R.string.hud_local_app_ambiguous)
             }
-        }.getOrElse { "Brillen-App konnte nicht geöffnet werden." }
+        }.getOrElse { uiText(R.string.hud_local_app_open_failed) }
         result?.let { Toast.makeText(this, it, Toast.LENGTH_SHORT).show() }
+    }
+
+    private fun receiveWhole(owner: String, full: HudDocument) {
+        if (chatLaunch.pending && !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+        // The link can outlive this Activity. Seed its command counter from the phone's full view.
+        inputs = maxOf(inputs, full.input)
+        chatLaunch.prepareInput(inputs)?.let { number ->
+            inputs = number
+            sendChatLaunch(number)
+        }
+        val opened = chatLaunch.confirm(full.input)
+        if (chatLaunch.pending && full.card == null) return
+        if (opened) chatConversation = HudConversationScroll()
+        if (show(full) && !chatLaunch.pending) recovery.receivedWhole(owner)
+        if (opened) log("hud launcher chat request acknowledged")
+    }
+
+    private fun sendChatLaunch(number: Long) {
+        link.sendInput(HudInputKinds.OPEN_CHAT, HudInputSources.HUD, number)
+    }
+
+    private fun Intent.isLauncherEntry(): Boolean =
+        action == Intent.ACTION_MAIN && hasCategory(Intent.CATEGORY_LAUNCHER)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (!intent.isLauncherEntry()) return
+        chatLaunch.request()
+        if (document?.card == null) document = null
+        recovery.requestWhole()
     }
 
     override fun onStart() {
@@ -993,15 +1181,20 @@ class HudActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        ring.cancel()
         heightEditor.show(null)
         launcherDpad.reset()
         pinSelection = null
         visualResumed = false
+        renderedAppNotice = null
         camera.pause(cameraOwner)
         super.onPause()
     }
 
     override fun onStop() {
+        if (!isChangingConfigurations && document?.view?.continuousListening == true) {
+            link.sendInput(HudInputKinds.HUD_HIDDEN, HudInputSources.HUD)
+        }
         recovery.setVisible(false)
         if (!isChangingConfigurations) updateChatPin(false)
         ringAssist?.release()

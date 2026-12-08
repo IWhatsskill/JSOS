@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
@@ -19,8 +20,11 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.jsos.core.hud.document.HudChatHeader
 import com.jsos.core.hud.document.HudDocument
 import com.jsos.core.hud.document.HudLayouts
 import com.jsos.core.hud.document.HudView
@@ -34,6 +38,7 @@ import com.jsos.core.hud.document.Panel
 import com.jsos.core.hud.document.Pulse
 import com.jsos.core.hud.document.StagedInput
 import com.jsos.core.hud.document.TopStrip
+import com.jsos.core.hud.document.ViewCompactTextSize
 import com.jsos.core.hud.document.ViewPosition
 import com.jsos.core.hud.document.ViewSize
 import com.jsos.design.hud.JsosHudTheme
@@ -200,6 +205,89 @@ class HudDocumentRendererTest {
     }
 
     @Test
+    fun compactRailShowsPinFirstAndPhotoOnSelectionInBothChatLayouts() {
+        val mode = mutableStateOf(HudLayouts.ROKID_CHAT)
+        val focused = mutableStateOf<Int?>(null)
+        val tools = MenuBar(listOf(
+            MenuItem("Pin", "pin", actionId = ListRow.ACTION_CHAT_PIN),
+            MenuItem("Apps", "apps"),
+            MenuItem("Photo analysis", "photo-analysis", actionId = MenuItem.ACTION_PHOTO_ANALYSIS),
+            MenuItem("Camera", "camera"), MenuItem("Microphone", "mic"),
+        ), selected = 0)
+        compose.setContent {
+            val children = listOf(TopStrip(Pulse.READY, "CONNECTED"), Message("Agent", "A short answer.")) +
+                listOfNotNull(focused.value?.let { tools.copy(selected = it) })
+            val document = HudDocument(1, Panel(children, outlined = false),
+                HudView(layout = mode.value, menuStyle = com.jsos.core.hud.document.HudMenuStyles.ROKID, chatTools = tools))
+            HudDocumentScreen(document, battery = 91, chatPanelSize = ChatPanelSize.LARGE)
+        }
+        fun bounds() = listOf("rokid-chat-frame", "rokid-chat-control-slot", "hud-battery-icon")
+            .map { compose.onNodeWithTag(it).fetchSemanticsNode().boundsInRoot }
+        for (layout in listOf(HudLayouts.ROKID_CHAT, HudLayouts.GLANCE)) {
+            compose.runOnIdle { mode.value = layout; focused.value = null }
+            compose.onNodeWithTag("rokid-chat-tools").assertDoesNotExist()
+            compose.onNodeWithText("Photo analysis").assertDoesNotExist()
+            val anchored = bounds()
+            compose.runOnIdle { focused.value = 0 }
+            compose.onNodeWithTag("rokid-chat-tools").assertIsDisplayed()
+            compose.onNodeWithText("Pin").assertIsDisplayed()
+            compose.runOnIdle { focused.value = 2 }
+            compose.onNodeWithText("Photo analysis").assertIsDisplayed()
+            assertEquals(anchored, bounds())
+        }
+    }
+
+    @Test
+    fun focusedAnswerPreservesGrowingParagraphsAndKeepsHistoryAndPromptsReachable() {
+        val scroll = HudConversationScroll()
+        val mode = mutableStateOf(HudLayouts.ROKID_CHAT)
+        val count = mutableStateOf(1)
+        val prompt = mutableStateOf<ListPanel?>(null)
+        val samples = listOf("First short paragraph.", "Second short paragraph.", "Third short paragraph.")
+        compose.setContent {
+            val content = prompt.value?.let { listOf(it) } ?: listOf(
+                TopStrip(Pulse.THINK, "CONNECTED"),
+                Message("Agent", "Earlier answer."),
+                Message("YOU", "What is new?", own = true),
+                Message("Agent", samples.take(count.value).joinToString("\n\n"), MessageKind.STREAMING),
+            )
+            val view = HudView(layout = mode.value, focusLatestReply = true,
+                chatHeader = HudChatHeader("Agent", "example-model", "low"))
+            HudDocumentScreen(HudDocument(1, Panel(content, outlined = false), view), scroll = scroll)
+        }
+
+        for ((layout, modeLabel) in listOf(HudLayouts.ROKID_CHAT to "Framed", HudLayouts.GLANCE to "Clear view")) {
+            compose.runOnIdle { mode.value = layout; count.value = 1; scroll.followOnOpen() }
+            compose.onNodeWithText(modeLabel).assertDoesNotExist()
+            compose.onNodeWithText("Agent").assertIsDisplayed()
+            compose.onNodeWithText("example-model").assertIsDisplayed()
+            compose.onNodeWithText("low").assertIsDisplayed()
+            compose.onNodeWithText("Earlier answer.").assertDoesNotExist()
+            val first = compose.onNodeWithText(samples.first()).assertIsDisplayed()
+            val initialTop = first.fetchSemanticsNode().boundsInRoot.top
+            compose.runOnIdle { count.value = 2 }
+            compose.onNodeWithText(samples[1]).assertIsDisplayed()
+            compose.runOnIdle { count.value = 3 }
+            val bounds = samples.map { compose.onNodeWithText(it).assertIsDisplayed().fetchSemanticsNode().boundsInRoot }
+            assertEquals(initialTop, bounds.first().top, 0f)
+            assertTrue(bounds.zipWithNext().all { (before, after) -> after.top - before.bottom >= 5f })
+
+            compose.runOnIdle { scroll.openHistory() }
+            compose.onNodeWithText("History").assertDoesNotExist()
+            compose.onNodeWithText("Earlier answer.").assertIsDisplayed()
+            compose.runOnIdle { scroll.followOnOpen() }
+            compose.onNodeWithText(modeLabel).assertDoesNotExist()
+            compose.onNodeWithText("Earlier answer.").assertDoesNotExist()
+        }
+        compose.runOnIdle { prompt.value = ListPanel("Approval", listOf(ListRow("Allow once", selected = true))) }
+        compose.onNodeWithText("Allow once").assertIsDisplayed()
+        compose.onNodeWithText(samples.first()).assertDoesNotExist()
+        compose.runOnIdle { prompt.value = ListPanel("Which option?", listOf(ListRow("Option A", selected = true)), question = true) }
+        compose.onNodeWithText("Option A").assertIsDisplayed()
+        compose.onNodeWithText(samples.first()).assertDoesNotExist()
+    }
+
+    @Test
     fun freeChatRemovesOnlyTheOutlineFromTheSharedConversation() {
         val pick = mutableStateOf(HudLayouts.ROKID_CHAT)
         val root = Panel(listOf(TopStrip(Pulse.READY, "CONNECTED"),
@@ -223,7 +311,7 @@ class HudDocumentRendererTest {
         assertEquals(listOf(0, 0), edgeLight())
         compose.onNodeWithText("Was siehst du?").assertIsDisplayed()
         compose.onNodeWithText("Ein Messgerät.").assertIsDisplayed()
-        compose.onNodeWithText("Anpinnen").assertIsDisplayed()
+        compose.onNodeWithText("Pin").assertIsDisplayed()
         assertTrue(HudDocument(1, root, view.copy(layout = HudLayouts.GLANCE)).offersChatPin())
         compose.onNodeWithTag("rokid-chat-scrollbar").assertDoesNotExist()
     }
@@ -361,11 +449,11 @@ class HudDocumentRendererTest {
         assertTrue("The controls must be below the face", footer.top >= badge.bottom - 1f)
         compose.onNodeWithTag("rokid-chat-control-slot").assertIsDisplayed()
         compose.onNodeWithTag("rokid-gesture-hints").assertDoesNotExist()
-        compose.onNodeWithText("Blättern").assertDoesNotExist()
-        compose.onNodeWithText("Chathöhe").assertDoesNotExist()
-        compose.onNodeWithText("Anpinnen").assertDoesNotExist()
+        compose.onNodeWithText("Scroll").assertDoesNotExist()
+        compose.onNodeWithText("Chat height").assertDoesNotExist()
+        compose.onNodeWithText("Pin").assertDoesNotExist()
         compose.onNodeWithTag("hud-clock").assertIsDisplayed()
-        compose.onNodeWithText("95%").assertIsDisplayed()
+        compose.onNodeWithText("95").assertIsDisplayed()
         compose.onRoot().captureRoboImage()
     }
 
@@ -621,6 +709,48 @@ class HudDocumentRendererTest {
 
         compose.onNodeWithText("SEND").assertIsDisplayed()
         compose.onRoot().captureRoboImage()
+    }
+
+    @Test
+    fun smallerChatTextKeepsCompactLineSpacingInFrameAndClearView() {
+        val message = "Die Route ist bereit.\nIn 140 Metern links abbiegen."
+        val layout = mutableStateOf(HudLayouts.ROKID_CHAT)
+        val size = mutableStateOf<ViewCompactTextSize?>(null)
+        val root = Panel(outlined = false, children = listOf(TopStrip(Pulse.READY, "JARVIS"), Message("JARVIS", message)))
+        compose.setContent {
+            HudDocumentScreen(HudDocument(1, root, HudView(
+                size = ViewSize.COMPACT, layout = layout.value, compactTextSize = size.value,
+            )))
+        }
+
+        fun readLayout(): TextLayoutResult {
+            val results = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithText(message).performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+                it(results)
+            }
+            return results.single()
+        }
+
+        for (mode in listOf(HudLayouts.ROKID_CHAT, HudLayouts.GLANCE)) {
+            compose.runOnIdle {
+                layout.value = mode
+                size.value = null
+            }
+            val compact = readLayout()
+            assertEquals(2, compact.lineCount)
+            for (choice in ViewCompactTextSize.entries) {
+                compose.runOnIdle { size.value = choice }
+                val measured = readLayout()
+                assertEquals(2, measured.lineCount)
+                assertEquals(compact.layoutInput.style.fontSize.value * choice.scale, measured.layoutInput.style.fontSize.value, .01f)
+                assertEquals(compact.layoutInput.style.lineHeight, measured.layoutInput.style.lineHeight)
+                assertEquals(
+                    compact.getLineBaseline(1) - compact.getLineBaseline(0),
+                    measured.getLineBaseline(1) - measured.getLineBaseline(0),
+                    1f,
+                )
+            }
+        }
     }
 
     private fun conversationAt(view: HudView) =

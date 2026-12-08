@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="jsos_phone_hud_deployment_actions">بدء تشغيل شاشة HUD أو تثبيتها</string>
+    <string name="jsos_phone_hud_deploy_use_hi_rokid">اختر Hi Rokid وصِل النظارة.</string>
+    <string name="jsos_phone_hud_deploy_install_hi_rokid">ثبّت Hi Rokid للسماح بالاتصال.</string>
+    <string name="jsos_phone_hud_deploy_connect_hi_rokid">صِل النظارة عبر Hi Rokid.</string>
+    <string name="jsos_phone_hud_brightness_use_direct">يتطلب ضبط السطوع في Core اتصالًا مباشرًا.</string>
+    <string name="jsos_phone_hud_brightness_no_value">قيمة السطوع الحالية غير متاحة.</string>
+    <string name="jsos_phone_hud_forget_use_direct">يمكن لـ Core إلغاء الاقتران المباشر.</string>
+    <string name="jsos_phone_hud_no_direct_pairing">لا يوجد اقتران مباشر محفوظ.</string>
+</resources>

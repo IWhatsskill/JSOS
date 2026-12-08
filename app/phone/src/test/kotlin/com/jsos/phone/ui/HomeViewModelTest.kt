@@ -1,6 +1,7 @@
 package com.jsos.phone.ui
 
 import com.jsos.core.openclaw.FakeGateway
+import com.jsos.core.openclaw.Methods
 import com.jsos.design.phone.screens.LatestMessage
 import com.jsos.phone.core.GatewaySettings
 import kotlinx.coroutines.CoroutineScope
@@ -10,6 +11,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -73,6 +76,35 @@ class HomeViewModelTest {
             assertEquals("Connected", state.liveState.first { it.label == "Gateway" }.value)
             assertEquals("5 · ws", state.liveState.first { it.label == "Protocol" }.value)
             assertEquals(LatestMessage("Main", "23:04", "Ready when you are."), state.latest)
+        }
+
+    @Test
+    fun `core new chat opens an empty session and can return to the original conversation`() =
+        runBlocking<Unit> {
+            val previous = gateway.mainSessionKey
+            val created = "agent:main:new-chat"
+            gateway.sessions = listOf(FakeGateway.sessionRow(previous))
+            gateway.historyBySession = mapOf(previous to listOf(FakeGateway.historyMessage("assistant", "Original reply", 1)))
+            gateway.pluginMethods = mapOf(
+                Methods.SESSIONS_CREATE to {
+                    gateway.sessions += FakeGateway.sessionRow(created)
+                    FakeGateway.PluginAnswer.Ok(buildJsonObject { put("key", created) })
+                },
+            )
+            runtime.saveSettings(GatewaySettings.forGateway(gateway))
+            val vm = HomeViewModel(runtime)
+            vm.connect()
+            val before = withTimeout(5_000) { vm.state.first { it.sessions.size == 1 && it.latest != null } }
+
+            vm.newSession()
+            gateway.awaitRequest(Methods.SESSIONS_CREATE)
+            withTimeout(5_000) { client.currentSessionKey.first { it == created } }
+            withTimeout(5_000) { client.messages.first { it.isEmpty() } }
+            assertEquals(setOf(previous, created), client.sessions.value.map { it.key }.toSet())
+
+            vm.selectSession(before.sessions.single())
+            withTimeout(5_000) { client.messages.first { it.singleOrNull()?.content == "Original reply" } }
+            assertEquals(previous, client.currentSessionKey.value)
         }
 
     @Test

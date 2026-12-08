@@ -11,6 +11,8 @@ import com.jsos.phone.ui.awaitRequest
 import com.jsos.phone.ui.forGateway
 import com.jsos.phone.ui.testClient
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -81,6 +83,31 @@ class TtsPlaybackTest {
             withTimeout(5_000) { runtime.tts.speaking.first { !it } }
             assertEquals(null, runtime.tts.readingSource.value)
             assertEquals(null, runtime.tts.queuedReading.value)
+        }
+
+    @Test
+    fun `local reply acknowledgement follows the audio decision and works while reading is off`() =
+        runBlocking<Unit> {
+            val playback = runtime.tts
+            connectAndAsk("Erste Frage")
+            val silent = async(start = CoroutineStart.UNDISPATCHED) { playback.processedReplies.first() }
+            gateway.pushChatEvent("run-1", "final", "Stumme Antwort")
+            val silentId = withTimeout(5_000) { silent.await() }
+            assertEquals(client.messages.value.last().id, silentId)
+            assertFalse(playback.speaking.value)
+            assertTrue(runtime.ttsEngine.spoken.isEmpty())
+
+            playback.setEnabled(true)
+            val answerId = "second-answer"
+            assertTrue(client.sendMessage("Zweite Frage", localMessageId = null, assistantMessageId = answerId))
+            gateway.awaitRequest(Methods.CHAT_SEND)
+            val reading = async(start = CoroutineStart.UNDISPATCHED) { playback.processedReplies.first { it == answerId } }
+            gateway.pushChatEvent("run-2", "final", "Vorgelesene Antwort")
+            withTimeout(5_000) { reading.await() }
+            assertTrue(playback.speaking.value)
+            assertEquals(listOf("Vorgelesene Antwort"), runtime.ttsEngine.spoken)
+            runtime.ttsEngine.finish()
+            withTimeout(5_000) { playback.speaking.first { !it } }
         }
 
     @Test

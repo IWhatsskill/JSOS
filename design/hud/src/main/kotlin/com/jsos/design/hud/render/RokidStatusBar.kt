@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -18,6 +19,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -42,6 +44,8 @@ import com.jsos.core.hud.document.HudNavigation
 import com.jsos.core.hud.document.HudView
 import com.jsos.core.hud.document.ViewPosition
 import com.jsos.design.hud.JsosHudTheme
+import com.jsos.design.hud.R
+import com.jsos.design.localization.uiString
 import java.time.Clock
 import java.util.Date
 import kotlinx.coroutines.delay
@@ -86,20 +90,22 @@ internal fun RokidStatusBar(
             Text(time, Modifier.testTag("hud-clock"), style = style, color = ink, maxLines = 1)
             if (weather != null) {
                 val (symbol, description) = when (weather.weatherCode) {
-                    0 -> if (weather.isDay) "☀" to "Klar" else "☾" to "Klar"
-                    1, 2, 3 -> "☁" to "Bewölkt"
-                    45, 48 -> "≋" to "Nebel"
-                    71, 73, 75, 77, 85, 86 -> "❄" to "Schnee"
-                    95, 96, 99 -> "ϟ" to "Gewitter"
-                    in 51..67, in 80..82 -> "☂" to "Niederschlag"
-                    else -> "" to "Wetter"
+                    0 -> if (weather.isDay) "☀" to uiString(R.string.hud_render_weather_clear) else "☾" to uiString(R.string.hud_render_weather_clear)
+                    1, 2, 3 -> "☁" to uiString(R.string.hud_render_weather_cloudy)
+                    45, 48 -> "≋" to uiString(R.string.hud_render_weather_fog)
+                    71, 73, 75, 77, 85, 86 -> "❄" to uiString(R.string.hud_render_weather_snow)
+                    95, 96, 99 -> "ϟ" to uiString(R.string.hud_render_weather_thunder)
+                    in 51..67, in 80..82 -> "☂" to uiString(R.string.hud_render_weather_precip)
+                    else -> "" to uiString(R.string.hud_render_weather)
                 }
-                val ageLabel = age?.let { " · vor ${it / 60} Min." }.orEmpty()
-                Text((if (symbol.isEmpty()) "" else "$symbol\uFE0E ") + "${weather.temperatureC}°" + ageLabel,
-                    Modifier.testTag("hud-weather").semantics { contentDescription = "$description, ${weather.temperatureC} Grad$ageLabel" },
+                val ageLabel = age?.let { " · " + uiString(R.string.hud_render_weather_age, it / 60L) }.orEmpty()
+                val accessibleWeather = uiString(R.string.hud_render_degrees, description, weather.temperatureC) + ageLabel
+                Text((if (symbol.isEmpty()) "" else "$symbol\uFE0E ") + "${weather.temperatureC}°",
+                    Modifier.testTag("hud-weather").semantics { contentDescription = accessibleWeather },
                     style = style, fontFamily = FontFamily.SansSerif, color = ink, maxLines = 1)
             } else if (view.weatherEnabled) {
-                Text("–", Modifier.testTag("hud-weather").semantics { contentDescription = "Standortwetter ausstehend" },
+                val weatherPending = uiString(R.string.hud_render_weather_pending)
+                Text("–", Modifier.testTag("hud-weather").semantics { contentDescription = weatherPending },
                     style = style, color = ink, maxLines = 1)
             }
         }
@@ -114,16 +120,22 @@ internal fun RokidStatusBar(
                 }
                 val shortLabel = reading.label.substringBefore(" · ")
                 val numeric = if (reading.value == "–" || reading.value == "—" || shortLabel == "SpO₂") "$shortLabel ${reading.value}" else reading.value
-                val label = listOfNotNull(numeric, stamp).joinToString(" · ")
-                Text(label, Modifier.weight(1f, fill = false).testTag("hud-measurement").semantics {
+                Text(numeric, Modifier.weight(1f, fill = false).testTag("hud-measurement").semantics {
                     contentDescription = listOfNotNull(reading.label, reading.value, reading.detail, stamp).joinToString(", ")
                 }, style = style.copy(fontSize = 12.sp), color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             val mark = LocalHudBatteryMark.current
-            if (battery != null || mark != HudBatteryMark.NONE) Row(horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                HudBatteryIcon(battery, mark, Modifier.size(24.dp, 13.dp))
-                if (battery != null) Text("$battery%", style = style, color = ink, maxLines = 1)
+            if (battery != null || mark != HudBatteryMark.NONE) {
+                Row(
+                    Modifier.width(53.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    HudBatteryIcon(battery, mark)
+                    Box(Modifier.width(27.dp).testTag("hud-battery-level"), contentAlignment = Alignment.CenterStart) {
+                        if (battery != null) Text(battery.toString(), style = style, color = ink, maxLines = 1)
+                    }
+                }
             }
         }
     }
@@ -131,58 +143,65 @@ internal fun RokidStatusBar(
 
 /** Invert the power glyph within the filled part so it remains legible on a monochrome display. */
 @Composable
-internal fun HudBatteryIcon(
-    percent: Int?,
-    mark: HudBatteryMark,
-    modifier: Modifier = Modifier.size(21.dp, 11.dp),
-) {
+internal fun HudBatteryIcon(percent: Int?, mark: HudBatteryMark) {
     val ink = JsosHudTheme.colors.green
-    Canvas(modifier.testTag("hud-battery-icon").semantics {
-        contentDescription = mark.description
+    val batteryDescription = uiString(
+        when (mark) {
+            HudBatteryMark.NONE -> R.string.hud_render_battery
+            HudBatteryMark.CHARGING -> R.string.hud_render_battery_charging
+            HudBatteryMark.FULL_PLUGGED -> R.string.hud_render_battery_full
+        },
+    )
+    Canvas(Modifier.size(10.dp, 16.dp).testTag("hud-battery-icon").semantics {
+        contentDescription = batteryDescription
     }) {
-        val stroke = size.height / 11f
-        val caseWidth = size.width - 3 * stroke
-        drawRect(ink, Offset(stroke / 2, stroke / 2),
-            Size(caseWidth - stroke, size.height - stroke), style = Stroke(stroke))
-        drawRect(ink, Offset(caseWidth, size.height * .3f), Size(2 * stroke, size.height * .4f))
-        val fill = (caseWidth - 4 * stroke).coerceAtLeast(0f) * (percent ?: 0) / 100f
-        val top = 2 * stroke
-        if (fill > 0) drawRect(ink, Offset(2 * stroke, top), Size(fill, (size.height - 4 * stroke).coerceAtLeast(0f)))
-        if (mark != HudBatteryMark.NONE) {
-            val x = caseWidth / 2
-            val y = size.height / 2
-            val glyph = Path().apply {
-                if (mark == HudBatteryMark.CHARGING) {
-                    moveTo(x + 2.8f * stroke, y - 4f * stroke)
-                    lineTo(x - 3.5f * stroke, y + .8f * stroke)
-                    lineTo(x - .5f * stroke, y + .8f * stroke)
-                    lineTo(x - 2.2f * stroke, y + 4f * stroke)
-                    lineTo(x + 3.5f * stroke, y - .8f * stroke)
-                    lineTo(x + .5f * stroke, y - .8f * stroke)
-                } else {
-                    // Two contacts above the housing and a cable below.
-                    moveTo(x - 3.2f * stroke, y - 1.4f * stroke)
-                    lineTo(x - 2.6f * stroke, y - 1.4f * stroke)
-                    lineTo(x - 2.6f * stroke, y - 4f * stroke)
-                    lineTo(x - 1.2f * stroke, y - 4f * stroke)
-                    lineTo(x - 1.2f * stroke, y - 1.4f * stroke)
-                    lineTo(x + 1.2f * stroke, y - 1.4f * stroke)
-                    lineTo(x + 1.2f * stroke, y - 4f * stroke)
-                    lineTo(x + 2.6f * stroke, y - 4f * stroke)
-                    lineTo(x + 2.6f * stroke, y - 1.4f * stroke)
-                    lineTo(x + 3.2f * stroke, y - 1.4f * stroke)
-                    lineTo(x + 3.2f * stroke, y + .4f * stroke)
-                    lineTo(x + 1f * stroke, y + 2.5f * stroke)
-                    lineTo(x + 1f * stroke, y + 4f * stroke)
-                    lineTo(x - 1f * stroke, y + 4f * stroke)
-                    lineTo(x - 1f * stroke, y + 2.5f * stroke)
-                    lineTo(x - 3.2f * stroke, y + .4f * stroke)
-                }
-                close()
+        scale(size.width / 11f, size.height / 18f, Offset.Zero) {
+            drawRoundRect(ink, Offset(3.75f, .4f), Size(3.5f, 2.4f), CornerRadius(.65f))
+            drawRoundRect(
+                ink, Offset(.65f, 2.8f), Size(9.7f, 14.55f), CornerRadius(1.7f),
+                style = Stroke(1.05f),
+            )
+            val innerLeft = 2.25f
+            val innerRight = 8.75f
+            val innerBottom = 15.85f
+            val fill = 11.4f * (percent ?: 0).coerceIn(0, 100) / 100f
+            val fillTop = innerBottom - fill
+            if (fill > 0) {
+                drawRoundRect(
+                    ink, Offset(innerLeft, fillTop), Size(innerRight - innerLeft, fill),
+                    CornerRadius(minOf(.65f, fill / 2f)),
+                )
             }
-            drawPath(glyph, ink)
-            if (fill > 0) clipRect(2 * stroke, top, 2 * stroke + fill, size.height - top) {
-                drawPath(glyph, Color.Black)
+            if (mark != HudBatteryMark.NONE) {
+                val glyph = Path().apply {
+                    if (mark == HudBatteryMark.CHARGING) {
+                        moveTo(6.6f, 4.7f)
+                        lineTo(2.95f, 10.3f)
+                        lineTo(5.3f, 10.3f)
+                        lineTo(4.5f, 15.1f)
+                        lineTo(8.15f, 8.85f)
+                        lineTo(5.95f, 8.85f)
+                    } else {
+                        moveTo(3f, 8.3f)
+                        lineTo(3f, 5.85f)
+                        lineTo(4.25f, 5.85f)
+                        lineTo(4.25f, 8.3f)
+                        lineTo(6.75f, 8.3f)
+                        lineTo(6.75f, 5.85f)
+                        lineTo(8f, 5.85f)
+                        lineTo(8f, 10.25f)
+                        lineTo(6.2f, 12.1f)
+                        lineTo(6.2f, 14.35f)
+                        lineTo(4.8f, 14.35f)
+                        lineTo(4.8f, 12.1f)
+                        lineTo(3f, 10.25f)
+                    }
+                    close()
+                }
+                drawPath(glyph, ink)
+                if (fill > 0) clipRect(innerLeft, fillTop, innerRight, innerBottom) {
+                    drawPath(glyph, Color.Black)
+                }
             }
         }
     }
@@ -246,9 +265,9 @@ private fun NavigationGuidance(navigation: HudNavigation) {
                         overflow = TextOverflow.Ellipsis)
                 }
                 if (next != null) {
-                    val muted = ink.copy(alpha = .8f)
+                    val muted = JsosHudTheme.colors.inkPrimary
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("danach", style = body.copy(fontSize = 12.sp, lineHeight = 14.sp), color = muted, maxLines = 1)
+                        Text(uiString(R.string.hud_render_next_turn), style = body.copy(fontSize = 12.sp, lineHeight = 14.sp), color = muted, maxLines = 1)
                         ManeuverArrow(next, 16.dp, muted, 2.5f)
                     }
                 }
@@ -297,29 +316,36 @@ internal fun RokidGestureHints(
 ) {
     val style = JsosHudTheme.typography.body.copy(fontFamily = FontFamily.SansSerif, fontSize = 12.sp, lineHeight = 15.sp)
     val ink = JsosHudTheme.colors.green
-    val muted = ink.copy(alpha = .62f)
+    val muted = JsosHudTheme.colors.inkPrimary
     val title = style.copy(fontWeight = FontWeight.SemiBold)
     when (mode) {
         ChatHeightMode.CHAT -> Unit
         ChatHeightMode.FOCUSED -> Column(modifier.fillMaxWidth().testTag("rokid-gesture-hints")) {
             Box(Modifier.fillMaxWidth()) {
-                Text("Blättern", Modifier.align(Alignment.CenterStart), style = style, color = muted)
-                Text("Chathöhe", Modifier.align(Alignment.Center), style = title, color = ink)
+                Text(uiString(R.string.hud_render_scroll), Modifier.align(Alignment.CenterStart), style = style, color = muted)
+                Text(uiString(R.string.hud_render_chat_height), Modifier.align(Alignment.Center), style = title, color = ink)
                 pinHint?.let { Text(it, Modifier.align(Alignment.CenterEnd), style = style, color = muted) }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Tippen zum Verstellen", style = style, color = ink)
-                Text("Weiter: Apps", style = style, color = muted)
+                Text(uiString(R.string.hud_render_tap_adjust), style = style, color = muted)
+                Text(uiString(R.string.hud_render_next_apps), style = style, color = muted)
             }
         }
         ChatHeightMode.EDITING -> Column(modifier.fillMaxWidth().testTag("rokid-gesture-hints")) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Chathöhe · ${size.label}", style = title, color = ink)
-                Text("Tippen zum Speichern", style = style, color = ink)
+                val sizeLabel = uiString(
+                    when (size) {
+                        ChatPanelSize.SMALL -> R.string.hud_render_height_small
+                        ChatPanelSize.STANDARD -> R.string.hud_render_height_standard
+                        ChatPanelSize.LARGE -> R.string.hud_render_height_large
+                    },
+                )
+                Text(uiString(R.string.hud_render_height_selected, sizeLabel), style = title, color = ink)
+                Text(uiString(R.string.hud_render_tap_save), style = style, color = muted)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Vor: größer · Zurück: kleiner", style = style, color = muted)
-                Text("Doppeltipp: Abbrechen", style = style, color = muted)
+                Text(uiString(R.string.hud_render_adjust_height), style = style, color = muted)
+                Text(uiString(R.string.hud_render_double_tap_cancel), style = style, color = muted)
             }
         }
     }

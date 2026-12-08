@@ -1,5 +1,7 @@
 package com.jsos.phone.ui
 
+import com.jsos.design.localization.uiString
+import com.jsos.phone.R
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -60,8 +62,8 @@ internal fun SharedBrowserDialog(
     if (gateway == null || current != sessionKey || gateway != client.currentGatewayFingerprint || connection !is ConnectionState.Connected) {
         Dialog(onDismissRequest = onDismiss) {
             Surface { Column(Modifier.padding(16.dp)) {
-                Text("Für den Chat-Browser muss die gewählte Sitzung verbunden sein.")
-                TextButton(onClick = onDismiss) { Text("Schließen") }
+                Text(uiString(R.string.jsos_core_shell_browser_needs_session))
+                TextButton(onClick = onDismiss) { Text(uiString(R.string.jsos_core_shell_close)) }
             } }
         }
         return
@@ -165,8 +167,8 @@ private fun BrowserPanel(client: OpenClawClient, gateway: String, session: Strin
         Surface(modifier = Modifier.fillMaxWidth(0.98f).fillMaxHeight(0.94f), color = JsosPhoneTheme.colors.card) {
             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Chat-Browser", modifier = Modifier.weight(1f), style = JsosPhoneTheme.typography.cardTitle)
-                    TextButton(onClick = onDismiss) { Text("Schließen") }
+                    Text(uiString(R.string.jsos_core_shell_chat_browser), modifier = Modifier.weight(1f), style = JsosPhoneTheme.typography.cardTitle)
+                    TextButton(onClick = onDismiss) { Text(uiString(R.string.jsos_core_shell_close)) }
                 }
                 Column(
                     Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
@@ -175,38 +177,38 @@ private fun BrowserPanel(client: OpenClawClient, gateway: String, session: Strin
                     if (busy) Text("Gateway-Anfrage läuft …")
                     error?.let { Text(it, color = JsosPhoneTheme.colors.errorInk) }
                     if (w == null || t == null) {
-                        Text("Browser dieser Sitzung", style = JsosPhoneTheme.typography.sectionLabel)
-                        if (!busy && error == null && widgets.isEmpty()) Text("Noch kein gemeinsamer Tab. Gib die Startadresse ein.")
+                        Text(uiString(R.string.jsos_core_shell_tab_in_session), style = JsosPhoneTheme.typography.sectionLabel)
+                        if (!busy && error == null && widgets.isEmpty()) Text(uiString(R.string.jsos_core_shell_no_shared_tab))
                         widgets.forEach { widget ->
                             OutlinedButton(enabled = !busy, onClick = { runAction { activate(widget) } }) { Text(widget.label) }
                         }
                         OutlinedTextField(value = address, onValueChange = { address = it }, singleLine = true,
-                            label = { Text("Startadresse · https://…") }, modifier = Modifier.fillMaxWidth())
+                            label = { Text(uiString(R.string.jsos_core_shell_start_address)) }, modifier = Modifier.fillMaxWidth())
                         Button(enabled = !busy && browserHttpUrl(address) != null, onClick = {
                             runAction {
                                 val created = api.create(address)
                                 widgets = widgets + created
                                 activate(created)
                             }
-                        }) { Text("Tab in dieser Sitzung teilen") }
-                        TextButton(enabled = !busy, onClick = { runAction { widgets = api.discover() } }) { Text("Tabs aktualisieren") }
+                        }) { Text(uiString(R.string.jsos_core_shell_share_tab)) }
+                        TextButton(enabled = !busy, onClick = { runAction { widgets = api.discover() } }) { Text(uiString(R.string.jsos_core_shell_refresh_tabs)) }
                     } else {
                         Text(w.label, style = JsosPhoneTheme.typography.sectionLabel)
                         val currentUrl = browserDisplayUrl(frame?.url.orEmpty()).ifBlank { view?.url.orEmpty() }
                         SelectionContainer { Text(currentUrl, style = JsosPhoneTheme.typography.bodySmall) }
                         Row(Modifier.horizontalScroll(rememberScrollState())) {
-                            TextButton(enabled = !busy, onClick = { act { widget, _ -> api.history(widget, true) } }) { Text("Zurück") }
-                            TextButton(enabled = !busy, onClick = { act { widget, _ -> api.history(widget, false) } }) { Text("Vor") }
-                            TextButton(enabled = !busy, onClick = { act { _, _ -> retry++ } }) { Text("Aktualisieren") }
+                            TextButton(enabled = !busy, onClick = { act { widget, _ -> api.history(widget, true) } }) { Text(uiString(R.string.jsos_core_shell_back)) }
+                            TextButton(enabled = !busy, onClick = { act { widget, _ -> api.history(widget, false) } }) { Text(uiString(R.string.jsos_core_shell_forward)) }
+                            TextButton(enabled = !busy, onClick = { act { _, _ -> retry++ } }) { Text(uiString(R.string.jsos_core_shell_refresh)) }
                             TextButton(enabled = !busy, onClick = {
                                 seq++; selected = null; target = null; picture = null; page = null; address = ""; input = ""
                                 runAction { widgets = api.discover() }
-                            }) { Text("Tabs") }
+                            }) { Text(uiString(R.string.jsos_core_shell_tabs)) }
                         }
                         if (frame != null) {
                             Image(
                                 bitmap = frame.bitmap.asImageBitmap(),
-                                contentDescription = "Livebild des gemeinsamen Tabs",
+                                contentDescription = uiString(R.string.jsos_core_shell_shared_tab_image),
                                 contentScale = ContentScale.FillBounds,
                                 modifier = Modifier.fillMaxWidth().aspectRatio(frame.bitmap.width.toFloat() / frame.bitmap.height)
                                     .pointerInput(w, t, frame.width, frame.height, frame.url) {
@@ -229,29 +231,29 @@ private fun BrowserPanel(client: OpenClawClient, gateway: String, session: Strin
                             Text(streamError ?: "Livebild wird angefordert …", style = JsosPhoneTheme.typography.bodySmall)
                         }
                         Row(Modifier.horizontalScroll(rememberScrollState())) {
-                            TextButton(enabled = !busy, onClick = { act { widget, _ -> api.scroll(widget, false) } }) { Text("Seite hoch") }
-                            TextButton(enabled = !busy, onClick = { act { widget, _ -> api.scroll(widget, true) } }) { Text("Seite runter") }
+                            TextButton(enabled = !busy, onClick = { act { widget, _ -> api.scroll(widget, false) } }) { Text(uiString(R.string.jsos_core_shell_scroll_up)) }
+                            TextButton(enabled = !busy, onClick = { act { widget, _ -> api.scroll(widget, true) } }) { Text(uiString(R.string.jsos_core_shell_scroll_down)) }
                         }
                         OutlinedTextField(value = address, onValueChange = { address = it }, singleLine = true,
-                            label = { Text("Neue Adresse") }, modifier = Modifier.fillMaxWidth())
+                            label = { Text(uiString(R.string.jsos_core_shell_new_address)) }, modifier = Modifier.fillMaxWidth())
                         TextButton(enabled = !busy && browserHttpUrl(address) != null, onClick = {
                             act { widget, _ -> api.navigate(widget, address); address = "" }
-                        }) { Text("Im gemeinsamen Tab öffnen") }
+                        }) { Text(uiString(R.string.jsos_core_shell_open_shared_tab)) }
                         val document = frame?.url?.let(::browserDocumentKey) ?: view?.documentKey
                         OutlinedTextField(value = input, onValueChange = {
                             input = it.take(8000)
                             inputDocument = document
-                        }, label = { Text("Text für das fokussierte Seitenfeld") }, modifier = Modifier.fillMaxWidth())
+                        }, label = { Text(uiString(R.string.jsos_core_shell_focused_input_text)) }, modifier = Modifier.fillMaxWidth())
                         TextButton(enabled = !busy && input.isNotBlank() && document != null && inputDocument == document, onClick = {
                             act { widget, id ->
                                 check(api.page(widget, id).documentKey == inputDocument) { "Die Seite hat sich geändert. Bitte neu auswählen." }
                                 api.insertText(widget, input)
                                 input = ""
                             }
-                        }) { Text("Auf Seite einfügen") }
+                        }) { Text(uiString(R.string.jsos_core_shell_insert_page)) }
                         if (view != null && (frame == null || view.documentKey == browserDocumentKey(frame.url))) {
                             if (view.title.isNotBlank()) Text(view.title, style = JsosPhoneTheme.typography.cardTitle)
-                            Text("Seiteneinträge", style = JsosPhoneTheme.typography.sectionLabel)
+                            Text(uiString(R.string.jsos_core_shell_page_entries), style = JsosPhoneTheme.typography.sectionLabel)
                             view.elements.forEach { item ->
                                 TextButton(enabled = !busy, onClick = { picked = item }) {
                                     Text((if (picked == item) "✓ " else "") + item.label)
@@ -265,7 +267,7 @@ private fun BrowserPanel(client: OpenClawClient, gateway: String, session: Strin
                                         check(fresh.documentKey == view.documentKey && item in fresh.elements) { "Die Seite hat sich geändert. Bitte neu auswählen." }
                                         api.click(widget, item)
                                     }
-                                }) { Text("Gewählten Eintrag öffnen") }
+                                }) { Text(uiString(R.string.jsos_core_shell_open_entry)) }
                             }
                             Button(enabled = !busy && view.url.isNotBlank(), onClick = {
                                 runAction {
@@ -278,7 +280,7 @@ private fun BrowserPanel(client: OpenClawClient, gateway: String, session: Strin
                                         onDismiss()
                                     }
                                 }
-                            }) { Text("Seitenkontext in Entwurf") }
+                            }) { Text(uiString(R.string.jsos_core_shell_page_context_to_draft)) }
                         }
                     }
                 }

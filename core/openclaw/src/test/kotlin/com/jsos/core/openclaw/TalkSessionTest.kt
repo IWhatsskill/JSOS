@@ -255,7 +255,7 @@ class TalkSessionTest {
         }
 
     private suspend fun transcript(
-        text: String = "Assistant, leiser",
+        text: String = "Jarvis, leiser",
         role: String = "user",
         final: Boolean = true,
         item: String? = null,
@@ -295,7 +295,7 @@ class TalkSessionTest {
         connect()
         startListening()
         assertTrue(talk.isCurrentUserCommand(transcript()))
-        assertFalse(talk.isCurrentUserCommand(transcript("  Assistant,   leiser! ")))
+        assertFalse(talk.isCurrentUserCommand(transcript("  Jarvis,   leiser! ")))
         assertFalse(talk.isCurrentUserCommand(transcript(item = "late-id")))
         now += 3_000
         assertTrue(talk.isCurrentUserCommand(transcript()))

@@ -50,6 +50,20 @@ class UtteranceTest {
     }
 
     @Test
+    fun `long dictation keeps a short pause and stages at the safety limit`() {
+        val detector = UtteranceDetector(dictation = true)
+        repeat(420) { detector.feed(loud) }
+        val pause = List(50) { detector.feed(quiet) }
+        assertEquals(1, pause.count { it is UtteranceDetector.Step.Segment })
+        assertTrue(pause.none { it is UtteranceDetector.Step.Done })
+        val continuation = generateSequence { detector.feed(loud) }
+            .take(6_001)
+            .first { it is UtteranceDetector.Step.Done } as UtteranceDetector.Step.Done
+        assertTrue(continuation.atLimit)
+        assertTrue(continuation.utterance.pcm.isNotEmpty())
+    }
+
+    @Test
     fun `the WAV carries 24 kHz mono 16-bit PCM with consistent sizes`() {
         val wav = Utterance(ByteArray(4_800)).wav()
         val header = ByteBuffer.wrap(wav).order(ByteOrder.LITTLE_ENDIAN)

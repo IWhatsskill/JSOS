@@ -1,5 +1,8 @@
 package com.jsos.watch
 
+import com.jsos.design.localization.ProvideUiLanguage
+import com.jsos.design.watch.R
+
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -44,60 +47,65 @@ class WatchActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val app = application as WatchApplication
         setContent {
-            val base by app.state.collectAsStateWithLifecycle()
-            val measuring by app.pulse.measuring.collectAsStateWithLifecycle()
-            val state = if (measuring) base.copy(notice = "Puls wird auf der Uhr gemessen …") else base
-            DisposableEffect(measuring) {
-                val flag = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
-                if (measuring) window.addFlags(flag)
-                onDispose { if (measuring) window.clearFlags(flag) }
-            }
-            val read = rememberWatchReadAloud()
-            val clock = remember { DateFormat.getTimeFormat(this@WatchActivity) }
-            val lifecycleOwner = LocalLifecycleOwner.current
-            var time by remember { mutableStateOf(clock.format(Date())) }
-            LaunchedEffect(lifecycleOwner, clock) {
-                lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                    while (isActive) {
-                        val now = System.currentTimeMillis()
-                        time = clock.format(Date(now))
-                        delay(60_000L - now % 60_000L)
+            val language by app.uiLanguage.collectAsStateWithLifecycle()
+            val displayLanguage by app.displayLanguage.collectAsStateWithLifecycle()
+            ProvideUiLanguage(displayLanguage, mirrorLayout = true) {
+                val base by app.state.collectAsStateWithLifecycle()
+                val measuring by app.pulse.measuring.collectAsStateWithLifecycle()
+                val state = if (measuring) base.copy(notice = app.uiText(R.string.watch_pulse_measuring)) else base
+                DisposableEffect(measuring) {
+                    val flag = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                    if (measuring) window.addFlags(flag)
+                    onDispose { if (measuring) window.clearFlags(flag) }
+                }
+                val read = rememberWatchReadAloud()
+                val clock = remember { DateFormat.getTimeFormat(this@WatchActivity) }
+                val lifecycleOwner = LocalLifecycleOwner.current
+                var time by remember { mutableStateOf(clock.format(Date())) }
+                LaunchedEffect(lifecycleOwner, clock) {
+                    lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                        while (isActive) {
+                            val now = System.currentTimeMillis()
+                            time = clock.format(Date(now))
+                            delay(60_000L - now % 60_000L)
+                        }
                     }
                 }
-            }
-            LaunchedEffect(state.snapshot?.context) { read.stop() }
-            var ticket by rememberSaveable { mutableStateOf<String?>(null) }
-            val recognizer = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-                val token = ticket ?: return@rememberLauncherForActivityResult
-                ticket = null
-                if (result.resultCode == Activity.RESULT_OK) {
-                    val words = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-                    app.finishDictation(token, words)
-                } else app.finishDictation(token, null, "Diktat abgebrochen.")
-            }
-            JsosWatchTheme(colors = WatchCoreColors) {
-                WatchCompanion(
-                    state = state, time = time, readAvailable = read.available, reading = read.speaking,
-                    read = read::speak, stopReading = read::stop, command = app::send, discard = app::discard, reviewed = app::reviewedPreviousSend,
-                    dictate = { context ->
-                        if (ticket == null) app.beginDictation(context)?.let { token ->
-                            ticket = token
-                            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                                .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-                                .putExtra(RecognizerIntent.EXTRA_PROMPT, "Nachricht diktieren")
-                            try {
-                                recognizer.launch(intent)
-                            } catch (_: ActivityNotFoundException) {
-                                ticket = null
-                                app.finishDictation(token, null, "Keine Spracheingabe auf der Uhr verfügbar.")
-                            } catch (_: SecurityException) {
-                                ticket = null
-                                app.finishDictation(token, null, "Die Spracheingabe ist auf der Uhr gesperrt.")
+                LaunchedEffect(state.snapshot?.context) { read.stop() }
+                var ticket by rememberSaveable { mutableStateOf<String?>(null) }
+                val recognizer = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+                    val token = ticket ?: return@rememberLauncherForActivityResult
+                    ticket = null
+                    if (result.resultCode == Activity.RESULT_OK) {
+                        val words = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+                        app.finishDictation(token, words)
+                    } else app.finishDictation(token, null, app.uiText(R.string.watch_cancelled_dictation))
+                }
+                JsosWatchTheme(colors = WatchCoreColors) {
+                    WatchCompanion(
+                        uiLanguage = language, selectUiLanguage = app::chooseLanguage,
+                        state = state, time = time, readAvailable = read.available, reading = read.speaking,
+                        read = read::speak, stopReading = read::stop, command = app::send, discard = app::discard, reviewed = app::reviewedPreviousSend,
+                        dictate = { context ->
+                            if (ticket == null) app.beginDictation(context)?.let { token ->
+                                ticket = token
+                                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                    .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                                    .putExtra(RecognizerIntent.EXTRA_PROMPT, app.uiText(R.string.watch_dictate_message))
+                                try {
+                                    recognizer.launch(intent)
+                                } catch (_: ActivityNotFoundException) {
+                                    ticket = null
+                                    app.finishDictation(token, null, app.uiText(R.string.watch_no_dictation))
+                                } catch (_: SecurityException) {
+                                    ticket = null
+                                    app.finishDictation(token, null, app.uiText(R.string.watch_locked_dictation))
+                                }
                             }
-                        }
-                    },
-                )
+                        },
+                    )
+                }
             }
         }
     }

@@ -36,6 +36,7 @@ class RingAccessibilityService : AccessibilityService() {
     private var rokidAssist: RokidAssistClient? = null
     private var navigator: RingNavigator? = null
     private var taps: RingTaps? = null
+    private val nativeInput = NativeRingInput()
     private var triple = RingTapAction.TRIPLE_DEFAULT
     private var quadruple = RingTapAction.QUADRUPLE_DEFAULT
     private var suppressNativeAiUntil = 0L
@@ -77,15 +78,15 @@ class RingAccessibilityService : AccessibilityService() {
                         log("ring command reconnect")
                     }
                     RingCommands.FORGET -> {
-                        if (deferRingControl()) return
-                        val submitted =
-                            (
-                                controller ?: R08BleController(
-                                    this@RingAccessibilityService,
-                                    log,
-                                )
-                            ).forgetBondedRing()
-                        log("ring command forget submitted=$submitted")
+                        val service = this@RingAccessibilityService
+                        val id = intent.getStringExtra(RingCommands.EXTRA_FORGET_ID).orEmpty()
+                        if (deferRingControl()) {
+                            RingCommands.forgetResult(service, id, false)
+                            return
+                        }
+                        (controller ?: R08BleController(service, log, ::reportRing)).forgetBondedRing { forgotten ->
+                            RingCommands.forgetResult(service, id, forgotten)
+                        }
                     }
                     RingCommands.SUPPRESS_NATIVE_AI_ONCE -> {
                         suppressNativeAiUntil = SystemClock.uptimeMillis() + NATIVE_AI_SUPPRESSION_MS
@@ -102,10 +103,13 @@ class RingAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        taps?.cancel()
+        navigator?.release()
+        nativeInput.reset()
         navigator = RingNavigator(this, log)
         triple = RingActionSettings.triple(this)
         quadruple = RingActionSettings.quadruple(this)
-        taps = RingTaps(scope) { onGesture(it) }
+        taps = RingTaps(scope, onSequenceStart = nativeInput::beginSequence, onGesture = ::onGesture)
         serviceInfo =
             (serviceInfo ?: AccessibilityServiceInfo()).apply {
                 eventTypes = AccessibilityEvent.TYPES_ALL_MASK
@@ -133,9 +137,17 @@ class RingAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val nav = navigator ?: return
-        if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
-        nav.setCurrentWindow(event.packageName?.toString().orEmpty(), event.className?.toString().orEmpty())
-        if (!ownsGlobalInput()) taps?.cancel()
+        event ?: return
+        when (event.eventType) {
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
+                val window = NativeRingWindow.from(event.windowId, event.packageName?.toString())
+                val className = event.className?.toString()
+                if (window != null && !className.isNullOrBlank()) nativeInput.notePage(window, className)
+            }
+            AccessibilityEvent.TYPE_WINDOWS_CHANGED -> Unit
+            else -> return
+        }
+        if (!ownsGlobalInput(syncNativeWindow(nav))) clearNativeInput()
         if (SystemClock.uptimeMillis() <= suppressNativeAiUntil) closeNativeAi()
     }
 
@@ -144,17 +156,18 @@ class RingAccessibilityService : AccessibilityService() {
     override fun onKeyEvent(event: KeyEvent): Boolean {
         val nav = navigator ?: return false
         val reader = taps ?: return false
-        // The regular companion owns global navigation while enabled. All JSOS HUDs read raw keys.
-        if (!ownsGlobalInput()) {
-            reader.cancel()
+        if (!isRing(event.device) || !isRingKey(event.keyCode)) return false
+        // Every JSOS HUD owns its keys. Outside the HUD, act only in a known active window.
+        if (!ownsGlobalInput(syncNativeWindow(nav))) {
+            clearNativeInput()
             return false
         }
-        if (!isRing(event.device) || !isRingKey(event.keyCode)) return false
         val down = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
         if (down && isPlayPause(event.keyCode) && nav.isMusicPageActive()) nav.noteMusicPagePlayPauseKeyDown()
         // On Rokid's music page the skip keys belong to the player.
         if (isSkip(event.keyCode) && nav.isMusicPageActive()) {
             reader.cancel()
+            nativeInput.cancelSequence()
             return false
         }
         if (down) reader.onKeyDown(event.keyCode, event.eventTime)
@@ -173,7 +186,7 @@ class RingAccessibilityService : AccessibilityService() {
     }
 
     private fun stopController() {
-        taps?.cancel()
+        clearNativeInput()
         controller?.stop()
         controller = null
         rokidAssist?.release()
@@ -181,7 +194,7 @@ class RingAccessibilityService : AccessibilityService() {
     }
 
     private fun ownerChanged(owner: RingOwner) {
-        taps?.cancel()
+        clearNativeInput()
         when (owner) {
             RingOwner.V2 -> reportRing(connected = false)
             RingOwner.REGULAR -> RingCommands.status(this, ringInputStatus(this))
@@ -190,9 +203,22 @@ class RingAccessibilityService : AccessibilityService() {
         log("ring owner $owner")
     }
 
-    private fun ownsGlobalInput(): Boolean {
+    private fun syncNativeWindow(nav: RingNavigator): NativeRingWindow? {
+        val window = nav.activeWindow()
+        if (nativeInput.updateWindow(window)) clearNativeInput()
+        nav.setCurrentWindow(window?.packageName.orEmpty(), nativeInput.activePage)
+        return window
+    }
+
+    private fun clearNativeInput() {
+        taps?.cancel()
+        nativeInput.cancelSequence()
+        navigator?.clearPendingInput()
+    }
+
+    private fun ownsGlobalInput(window: NativeRingWindow?): Boolean {
         ownership?.refresh()
-        return RingOwnershipPolicy.handlesGlobalInput(handoff.owner, navigator?.activePackage())
+        return window != null && RingOwnershipPolicy.handlesGlobalInput(handoff.owner, window.packageName)
     }
 
     private fun deferRingControl(): Boolean {
@@ -224,16 +250,15 @@ class RingAccessibilityService : AccessibilityService() {
 
     private fun onGesture(gesture: RingGesture) {
         val nav = navigator ?: return
-        if (!ownsGlobalInput()) return
+        val window = syncNativeWindow(nav)
+        if (!ownsGlobalInput(window) || !nativeInput.mayDispatch(window)) return
         when (gesture) {
             RingGesture.SWIPE_FORWARD -> nav.moveForward()
             RingGesture.SWIPE_BACKWARD -> nav.moveBackward()
             RingGesture.TAP -> nav.activate()
             RingGesture.DOUBLE_TAP, RingGesture.TAP_SWIPE_FORWARD -> nav.back()
             RingGesture.TAP_SWIPE_BACKWARD -> {
-                if (nav.isLauncherActive()) {
-                    rokidAssist?.openAssistant()
-                } else if (!RingActionSettings.execute(this, RingTapAction.ROKID_AI, log)) {
+                if (!RingActionSettings.execute(this, RingTapAction.ROKID_AI, log, nativeAssist = rokidAssist)) {
                     log("ring combo Rokid AI failed")
                 }
             }

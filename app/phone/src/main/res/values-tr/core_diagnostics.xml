@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="jsos_diagnostics_permissions">İzinler</string>
+    <string name="jsos_diagnostics_microphone">Mikrofon</string>
+    <string name="jsos_diagnostics_location">Konum</string>
+    <string name="jsos_diagnostics_nearby_devices">Yakındaki cihazlar</string>
+    <string name="jsos_diagnostics_app_notifications">Uygulama bildirimleri</string>
+    <string name="jsos_diagnostics_manage_app_access">Uygulama izinlerini yönet</string>
+    <string name="jsos_diagnostics_settings_unavailable">Android ayarları açılamadı.</string>
+    <string name="jsos_diagnostics_connecting">Bağlanıyor</string>
+    <string name="jsos_diagnostics_pairing_required">Eşleştirme gerekli</string>
+    <string name="jsos_diagnostics_retrying">Yeniden bağlanıyor</string>
+    <string name="jsos_diagnostics_connection_error">Bağlantı hatası</string>
+    <string name="jsos_diagnostics_granted">İzin verildi</string>
+    <string name="jsos_diagnostics_denied">İzin verilmedi</string>
+    <string name="jsos_diagnostics_precise">Kesin</string>
+    <string name="jsos_diagnostics_approximate">Yaklaşık</string>
+</resources>

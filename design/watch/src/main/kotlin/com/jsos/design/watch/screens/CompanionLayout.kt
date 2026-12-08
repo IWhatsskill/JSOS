@@ -1,5 +1,11 @@
 package com.jsos.design.watch.screens
 
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+
+import com.jsos.design.watch.R
+import com.jsos.design.localization.uiString
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -35,11 +41,11 @@ internal fun WatchPageHeader(title: String, back: () -> Unit, more: (() -> Unit)
     val c = JsosWatchTheme.colors
     Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.Center) {
         Row(
-            Modifier.clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Zurück", onClick = back)
+            Modifier.clip(CircleShape).clickable(role = Role.Button, onClickLabel = uiString(R.string.watch_back), onClick = back)
                 .heightIn(min = 34.dp).padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("‹", fontSize = 20.sp, lineHeight = 21.sp, color = c.accent)
+            Text(if (LocalLayoutDirection.current == LayoutDirection.Rtl) "›" else "‹", fontSize = 20.sp, lineHeight = 21.sp, color = c.accent)
             Spacer(Modifier.width(5.dp))
             Text(title, style = JsosWatchTheme.typography.action, fontSize = 13.sp, color = c.text,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -47,7 +53,7 @@ internal fun WatchPageHeader(title: String, back: () -> Unit, more: (() -> Unit)
         if (more != null) {
             Box(Modifier.size(34.dp).clip(CircleShape).clickable(role = Role.Button, onClick = more),
                 contentAlignment = Alignment.Center) {
-                Icon(JsosIcons.More, "Weitere Werkzeuge", Modifier.size(16.dp), tint = c.accent)
+                Icon(JsosIcons.More, uiString(R.string.watch_more_tools), Modifier.size(16.dp), tint = c.accent)
             }
         }
     }
@@ -101,7 +107,7 @@ internal fun WatchRow(
             Text(title, fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold, color = if (enabled) c.text else c.disabled)
             if (detail.isNotBlank()) Text(detail, fontSize = 10.sp, lineHeight = 13.sp, color = c.muted)
         }
-        if (selected) Icon(JsosIcons.Check, "Gewählt", Modifier.size(15.dp), tint = c.accent)
+        if (selected) Icon(JsosIcons.Check, uiString(R.string.watch_selected), Modifier.size(15.dp), tint = c.accent)
     }
 }
 

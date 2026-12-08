@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.jsos.core.hud.document.HudDocument
 import com.jsos.core.hud.document.HudLayouts
+import com.jsos.core.hud.document.HudMeasurement
 import com.jsos.core.hud.document.HudMenuStyles
 import com.jsos.core.hud.document.HudNavigation
 import com.jsos.core.hud.document.HudView
@@ -62,17 +63,40 @@ class RokidHudStatusTest {
             compose.runOnIdle { doc.value = document(onHome, defaultView) }
             for (level in listOf(0, 50, 100)) {
                 compose.runOnIdle { percent.value = level }
-                compose.onNodeWithText("$level%").assertIsDisplayed()
+                compose.onNodeWithText("$level").assertIsDisplayed()
                 val bitmap = compose.onNodeWithTag("hud-battery-icon").captureToImage().asAndroidBitmap()
-                val left = Color.green(bitmap.getPixel(bitmap.width / 4, bitmap.height / 2))
-                val right = Color.green(bitmap.getPixel(bitmap.width * 2 / 3, bitmap.height / 2))
-                assertEquals("Left fill at $level%, home=$onHome", level >= 50, left > 110)
-                assertEquals("Right fill at $level%, home=$onHome", level == 100, right > 110)
+                val x = bitmap.width / 2
+                val upper = Color.green(bitmap.getPixel(x, bitmap.height / 3))
+                val lower = Color.green(bitmap.getPixel(x, bitmap.height * 3 / 4))
+                assertEquals("Lower fill at $level%, home=$onHome", level >= 50, lower > 110)
+                assertEquals("Upper fill at $level%, home=$onHome", level == 100, upper > 110)
             }
             compose.runOnIdle { percent.value = null }
             compose.onNodeWithTag("hud-battery-icon").assertDoesNotExist()
-            compose.onNodeWithText("0%").assertDoesNotExist()
+            compose.onNodeWithText("0").assertDoesNotExist()
         }
+    }
+
+    @Test
+    fun uprightBatteryAndMeasurementStayFixedWhenThePercentageGainsADigit() {
+        val percent = mutableStateOf(99)
+        val view = defaultView.copy(measurement = HudMeasurement("Puls · R08", "82 bpm", "Einzelmessung", 1_800_000_000_000L))
+        compose.setContent { HudDocumentScreen(document(true, view), battery = percent.value) }
+
+        val battery = bounds("hud-battery-icon")
+        val digits = bounds("hud-battery-level")
+        val reading = bounds("hud-measurement")
+        assertTrue("The battery is upright", battery.height > battery.width)
+        assertTrue("The icon sits between the measurement and the number", reading.right < battery.left && battery.right < digits.left)
+        assertEquals(2f, digits.left - battery.right, 1f)
+        compose.onNodeWithText("82 bpm").assertIsDisplayed()
+        compose.onNodeWithText("99").assertIsDisplayed()
+
+        compose.runOnIdle { percent.value = 100 }
+        compose.onNodeWithText("100").assertIsDisplayed()
+        assertEquals(battery, bounds("hud-battery-icon"))
+        assertEquals(digits, bounds("hud-battery-level"))
+        assertEquals(reading, bounds("hud-measurement"))
     }
 
     @Test
@@ -86,8 +110,8 @@ class RokidHudStatusTest {
         val before = pixels()
         val frame = bounds("hud-battery-icon")
         compose.runOnIdle { mark.value = HudBatteryMark.CHARGING }
-        compose.onNodeWithContentDescription("Brillenakku lädt").assertIsDisplayed()
-        compose.onNodeWithText("95%").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Glasses charging").assertIsDisplayed()
+        compose.onNodeWithText("95").assertIsDisplayed()
         assertEquals(frame, bounds("hud-battery-icon"))
         val lit = pixels()
         var darkBoltPixels = 0
@@ -105,24 +129,25 @@ class RokidHudStatusTest {
         compose.runOnIdle { mark.value = HudBatteryMark.CHARGING }
         val boltAt100 = pixels()
         compose.runOnIdle { mark.value = HudBatteryMark.FULL_PLUGGED }
-        compose.onNodeWithContentDescription("Brillenakku voll · angeschlossen").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Glasses fully charged").assertIsDisplayed()
         val plugAt100 = pixels()
         assertTrue("Full + plugged must differ from active charging", !plugAt100.sameAs(boltAt100))
         assertTrue("Full + plugged must differ from full + unplugged", !plugAt100.sameAs(unpluggedFull))
-        val pinRow = (plugAt100.height * .28f).toInt()
-        val middle = plugAt100.width * 9 / 21
-        assertTrue("Two separate plug contacts", Color.green(plugAt100.getPixel(middle, pinRow)) >
-            Color.green(plugAt100.getPixel(middle - 2, pinRow)) + 70)
+        val pinRow = plugAt100.height * 7 / 18
+        val middle = plugAt100.width / 2
+        val gap = Color.green(plugAt100.getPixel(middle, pinRow))
+        val contacts = listOf(middle - 2, middle + 2).map { x -> Color.green(plugAt100.getPixel(x, pinRow)) }
+        assertTrue("Two separate plug contacts", contacts.all { gap > it + 70 })
         compose.runOnIdle { mark.value = HudBatteryMark.NONE }
         assertTrue("Full + unplugged restores the original icon", unpluggedFull.sameAs(pixels()))
 
         compose.runOnIdle { mark.value = HudBatteryMark.CHARGING; percent.value = null }
-        compose.onNodeWithContentDescription("Brillenakku lädt").assertIsDisplayed()
-        compose.onNodeWithText("0%").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Glasses charging").assertIsDisplayed()
+        compose.onNodeWithText("0").assertDoesNotExist()
         compose.runOnIdle { doc.value = document(false, defaultView.copy(layout = HudLayouts.CLASSIC)) }
-        compose.onNodeWithContentDescription("Brillenakku lädt").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Glasses charging").assertIsDisplayed()
         compose.runOnIdle { doc.value = document(false, defaultView.copy(layout = HudLayouts.CLASSIC, weatherEnabled = true)) }
-        compose.onNodeWithContentDescription("Brillenakku lädt").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Glasses charging").assertIsDisplayed()
     }
 
     @Test
@@ -130,7 +155,7 @@ class RokidHudStatusTest {
         val doc = mutableStateOf(document(false, defaultView))
         compose.setContent { HudDocumentScreen(doc.value, battery = 91) }
         val clock = bounds("hud-clock")
-        val battery = compose.onNodeWithText("91%").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val battery = compose.onNodeWithText("91").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val frame = bounds("rokid-chat-frame")
         val companion = bounds("rokid-chat-badge")
         val withData = defaultView.copy(weather = weather, navigation = navigation)
@@ -151,7 +176,7 @@ class RokidHudStatusTest {
             assertEquals(clock, bounds("hud-clock"))
             assertEquals(frame, bounds("rokid-chat-frame"))
             assertEquals(companion, bounds("rokid-chat-badge"))
-            assertEquals(battery, compose.onNodeWithText("91%").assertIsDisplayed().fetchSemanticsNode().boundsInRoot)
+            assertEquals(battery, compose.onNodeWithText("91").assertIsDisplayed().fetchSemanticsNode().boundsInRoot)
             val outsideClock = bounds("hud-weather")
             assertTrue(outsideClock.left >= clock.right && outsideClock.right < battery.left)
             assertEquals("Navigation must stay put during $pulse", direction, bounds("hud-navigation"))
@@ -191,7 +216,9 @@ class RokidHudStatusTest {
         val left = bounds("hud-weather").left
         val top = bounds("hud-clock").top
         compose.runOnIdle { state.value = state.value.copy(weather = weather.copy(cachedObservedAt = fixed.instant().epochSecond - 1200)) }
-        compose.onNodeWithText("vor 20 Min.", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("-3°", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("20 min ago", substring = true).assertDoesNotExist()
+        compose.onNodeWithContentDescription("20 min ago", substring = true).assertIsDisplayed()
         assertEquals(left, bounds("hud-weather").left, .5f)
         assertEquals(top, bounds("hud-clock").top, .5f)
         compose.runOnIdle { state.value = state.value.copy(weather = weather.copy(cachedObservedAt = fixed.instant().epochSecond - 3660)) }

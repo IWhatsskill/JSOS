@@ -1,5 +1,7 @@
 package com.jsos.phone.ui
 
+import com.jsos.design.localization.uiString
+import com.jsos.phone.R
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.activity.compose.BackHandler
@@ -133,20 +135,20 @@ fun SessionDiffPanel(
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Git-Diff", modifier = Modifier.weight(1f), color = c.text, style = t.brand)
-                TextButton(onClick = { revision++ }) { Text("Neu laden") }
-                TextButton(onClick = onDismiss) { Text("Schließen") }
+                TextButton(onClick = { revision++ }) { Text(uiString(R.string.jsos_core_shell_reload)) }
+                TextButton(onClick = onDismiss) { Text(uiString(R.string.jsos_core_shell_close)) }
             }
             if (problem != null || data == null) {
-                Text(problem ?: "Änderungen werden geladen …", modifier = Modifier.padding(vertical = 14.dp), style = t.body, color = c.muted)
+                Text(problem ?: uiString(R.string.jsos_core_shell_loading_changes), modifier = Modifier.padding(vertical = 14.dp), style = t.body, color = c.muted)
             } else if (file == null) {
-                val scope = listOfNotNull(data.branch?.let { "Branch $it" }, "Uncommitted", diffCounts(data.additions, data.deletions)).joinToString(" · ")
+                val scope = listOfNotNull(data.branch?.let { "Branch $it" }, uiString(R.string.jsos_core_shell_uncommitted), diffCounts(data.additions, data.deletions)).joinToString(" · ")
                 Text(scope, style = t.bodySmall, color = c.muted)
                 if (data.unavailableReason != null) {
-                    Text("Diff nicht verfügbar: ${data.unavailableReason}", color = c.warnInk, style = t.bodySmall)
+                    Text(uiString(R.string.jsos_core_shell_diff_unavailable, data.unavailableReason.orEmpty()), color = c.warnInk, style = t.bodySmall)
                 } else if (data.files.isEmpty()) {
-                    Text("Keine Änderungen in diesem Snapshot.", color = c.muted, style = t.body)
+                    Text(uiString(R.string.jsos_core_shell_empty_diff), color = c.muted, style = t.body)
                 }
-                if (data.truncated) Text("Das Gateway hat den Snapshot gekürzt.", color = c.warnInk, style = t.bodySmall)
+                if (data.truncated) Text(uiString(R.string.jsos_core_shell_snapshot_truncated), color = c.warnInk, style = t.bodySmall)
                 LazyColumn(Modifier.fillMaxWidth().heightIn(max = 480.dp)) {
                     itemsIndexed(data.files) { index, f ->
                         Column(Modifier.fillMaxWidth().clickable { selectedFile = index; selectedLine = -1; before = false }.padding(vertical = 9.dp)) {
@@ -156,10 +158,10 @@ fun SessionDiffPanel(
                     }
                 }
             } else {
-                TextButton(onClick = { fileList() }) { Text("‹ Dateien") }
+                TextButton(onClick = { fileList() }) { Text(uiString(R.string.jsos_core_shell_files)) }
                 Text(file.path, style = t.monoBody, color = c.text)
-                if (file.truncated) Text("Dieser Patch wurde gekürzt.", color = c.warnInk, style = t.bodySmall)
-                if (lines.isEmpty()) Text(if (file.binary) "Binärdatei" else "Keine Patch-Zeilen übermittelt.", color = c.muted)
+                if (file.truncated) Text(uiString(R.string.jsos_core_shell_patch_truncated), color = c.warnInk, style = t.bodySmall)
+                if (lines.isEmpty()) Text(if (file.binary) uiString(R.string.jsos_core_shell_binary_file) else uiString(R.string.jsos_core_shell_no_patch_lines), color = c.muted)
                 LazyColumn(Modifier.fillMaxWidth().heightIn(max = if (excerpt == null) 380.dp else 255.dp)) {
                     itemsIndexed(lines) { index, row ->
                         val selectable = row.oldLine != null || row.newLine != null
@@ -190,20 +192,20 @@ fun SessionDiffPanel(
                     }
                 }
                 if (line != null && excerpt != null) {
-                    Text(rangeHint ?: (if (chooseEnd) "Jetzt Endzeile antippen" else "Auswahl: " + excerpt.first + "–" + excerpt.last), style = t.bodySmall, color = c.muted)
+                    Text(rangeHint ?: (if (chooseEnd) uiString(R.string.jsos_core_shell_select_end_line) else "Auswahl: " + excerpt.first + "–" + excerpt.last), style = t.bodySmall, color = c.muted)
                     Row {
-                        TextButton(onClick = { chooseEnd = !chooseEnd; rangeHint = null }) { Text(if (chooseEnd) "Abbrechen" else "Bis Zeile …") }
+                        TextButton(onClick = { chooseEnd = !chooseEnd; rangeHint = null }) { Text(if (chooseEnd) uiString(R.string.jsos_core_shell_cancel) else uiString(R.string.jsos_core_shell_to_line)) }
                         if (diffExcerpt(file, lines, selectedLine, endLine, !before) != null) TextButton(onClick = { before = !before; chooseEnd = false }) {
-                            Text(if (before) "Seite: Vorher" else "Seite: Nachher")
+                            Text(if (before) uiString(R.string.jsos_core_shell_before_side) else uiString(R.string.jsos_core_shell_after_side))
                         }
                     }
                     Row {
                         TextButton(onClick = {
                             if (sameSession()) context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("JSOS Diff", excerpt.text))
-                        }) { Text("Kopieren") }
+                        }) { Text(uiString(R.string.jsos_core_shell_copy)) }
                         TextButton(onClick = {
                             if (sameSession()) { onInsert(excerpt.reference); onDismiss() }
-                        }) { Text("In Chat einfügen") }
+                        }) { Text(uiString(R.string.jsos_core_shell_insert_chat)) }
                     }
                 }
             }

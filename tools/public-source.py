@@ -11,17 +11,14 @@ ROOT = Path(__file__).resolve().parents[1]
 MODULES = {
     "app/phone", "app/hud", "app/watch", "core/protocol", "core/hud-document", "core/openclaw",
     "transport/rokid", "transport/rokid-hud", "transport/wear", "extension/phone", "extension/hud",
-    "design/phone", "design/hud", "design/watch", "design/fonts", "design/icons",
+    "design/phone", "design/hud", "design/watch", "design/fonts", "design/icons", "design/localization",
 }
 FILES = {
     ".editorconfig", ".gitattributes", ".gitignore", "README.md", "LICENSE", "COPYRIGHT",
     "gradlew", "gradlew.bat", "gradle.properties", "build.gradle.kts", "settings.gradle.kts", "lint.xml",
     "gradle/libs.versions.toml", "gradle/wrapper/gradle-wrapper.jar", "gradle/wrapper/gradle-wrapper.properties",
     "build-logic/build.gradle.kts", "build-logic/settings.gradle.kts",
-    "docs/GETTING_STARTED.md", "docs/ROKID.md", "tools/env.sh", "tools/public-source.py",
-    "docs/images/v2-core.webp", "docs/images/v2-hud.webp", "docs/images/v2-watch.webp",
-    "docs/images/v2-hud-chat-size.webp", "docs/images/v2-hud-launcher.webp", "docs/images/v2-hud-voice.webp",
-    "docs/videos/jsos-v2-trailer.mp4", "docs/videos/hud-journey.mp4",
+    "docs/ERSTSTART.md", "docs/ROKID.md", "tools/env.sh", "tools/public-source.py",
     "design/fonts/OFL-IBM-Plex.txt", "design/fonts/OFL-JetBrains-Mono.txt", "design/phone/licenses/Manrope.txt",
 }
 SENSITIVE = re.compile(rb"-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----|\bgh[pousr]_[A-Za-z0-9]{28,}\b|\bsk-(?:proj-)?[A-Za-z0-9_-]{30,}\b")
@@ -90,3 +87,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

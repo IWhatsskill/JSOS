@@ -4,23 +4,32 @@ import com.jsos.core.hud.document.HudDocumentLimits
 import com.jsos.core.hud.document.HudLayouts
 import com.jsos.core.hud.document.HudMenuStyles
 import com.jsos.core.hud.document.HudMeasurement
+import com.jsos.core.hud.document.ViewCompactTextSize
 import com.jsos.core.hud.document.ViewPosition
 import com.jsos.core.hud.document.ViewSize
 import com.jsos.core.openclaw.ModelOptions
 import com.jsos.core.protocol.RingStatus
 import com.jsos.core.protocol.RingTapAction
+import com.jsos.design.localization.UiLanguages
+import com.jsos.design.localization.UiResources
 import com.jsos.extension.phone.ExtensionHudApp
 import com.jsos.extension.phone.ExtensionHudBox
+import com.jsos.phone.R
 
 /**
  * What a menu box or a list row does. The boxes and rows are JSOS 2.x's (`MenuBarItem`,
  * `MoreMenuItem`, the AR / DISPLAY / RING sub-menus, the slash commands); CODEX belongs to the
- * optional module; 2.x's WATCH step of TTS OUT waits for the watch.
+ * private overlay; 2.x's WATCH step of TTS OUT waits for the watch.
  */
 enum class HudAction {
     CHAT,
     CAMERA,
+    PHOTO_ANALYSIS,
+    CHAT_HANDOFF,
+    OPEN_APPS,
     MIC,
+    CONTINUOUS_LISTEN,
+    VOICE_VIEW,
     AR_TOOLS,
     SIZE,
     MORE,
@@ -28,6 +37,10 @@ enum class HudAction {
     SESSIONS,
     EXIT,
     DISPLAY,
+    CHAT_SETTINGS,
+    AUDIO_SETTINGS,
+    LANGUAGE,
+    SELECT_LANGUAGE,
     RING_TOOLS,
     TTS,
     TTS_SOURCE,
@@ -48,6 +61,8 @@ enum class HudAction {
     AR_PICTURE,
     AR_RECORD_START,
     AR_RECORD_STOP,
+    TEXT_EXTRA_SMALL,
+    TEXT_SMALL,
     TEXT_COMPACT,
     TEXT_NORMAL,
     TEXT_COMFORTABLE,
@@ -80,21 +95,30 @@ enum class HudList(
 ) {
     SESSIONS("SESSIONS"),
     OPTIONS("OPTIONS"),
+    CHAT_SETTINGS("Chat & notifications"),
+    AUDIO_SETTINGS("Voice & audio"),
     TALK_VISUAL("AVATAR"),
     APP_NOTICES("APP-MELDUNGEN"),
     MEASUREMENTS("Messwerte"),
     AR("AR TOOLS"),
     DISPLAY("DISPLAY"),
+    LANGUAGE("LANGUAGE"),
     RING("RING TOOLS"),
     COMMANDS("COMMANDS"),
     MODELS("MODELS"),
     THINK("THINK"),
     FAST("FAST"),
+    HANDOFF("An JARVIS"),
     HIDDEN_SESSIONS("HIDDEN SESSIONS"),
     HIDDEN_MODELS("HIDDEN MODELS"),
 
     /** A list of an extension's glasses view; its title comes from the extension. */
-    APP(""),
+    APP("");
+
+    val isSettings: Boolean get() = when (this) {
+        OPTIONS, CHAT_SETTINGS, AUDIO_SETTINGS, DISPLAY, LANGUAGE, RING, AR, TALK_VISUAL, APP_NOTICES -> true
+        else -> false
+    }
 }
 
 /** One box of the glasses menu; [icon] names a glyph of the shared icon set; [value] an extension's view or action. */
@@ -115,7 +139,11 @@ data class HudRow(
     /** An extension row: its action, and whether its list stays open after the tap. */
     val app: String = "",
     val stays: Boolean = false,
+    val valueLabel: String = "",
+    val appSublist: String? = null,
 )
+
+data class HudChatToolsSelection(val appId: String?, val context: Any)
 
 /**
  * Where the wearer's gestures go, as 2.x's focus areas: the conversation, the input row (photos
@@ -136,6 +164,7 @@ sealed interface HudFocus {
 
     data class Menu(
         val index: Int,
+        val chatToolsSelection: HudChatToolsSelection? = null,
     ) : HudFocus
 
     data class List(
@@ -143,6 +172,7 @@ sealed interface HudFocus {
         val index: Int,
         val parent: HudList? = null,
         val parentOrigin: HudList? = null,
+        val launcherOrigin: Apps? = null,
     ) : HudFocus
 
     /** 2.x's exit question after a double tap in the menu; [menuIndex] is where a cancel returns. */
@@ -161,8 +191,12 @@ data class HudDisplay(
     val showOwn: Boolean = true,
     val layout: String = HudLayouts.CLASSIC,
     val menuStyle: String = HudMenuStyles.CLASSIC,
+    val compactTextSize: ViewCompactTextSize? = null,
 ) {
-    fun nextSize(): HudDisplay = copy(size = ViewSize.entries[(size.ordinal + 1) % ViewSize.entries.size])
+    fun withTextSize(size: ViewSize, compactTextSize: ViewCompactTextSize? = null): HudDisplay =
+        copy(size = size, compactTextSize = compactTextSize.takeIf { size == ViewSize.COMPACT })
+
+    fun nextSize(): HudDisplay = withTextSize(ViewSize.entries[(size.ordinal + 1) % ViewSize.entries.size])
 
     /** The 2.x order: full, bottom half, mid, full again. */
     fun nextPosition(): HudDisplay =
@@ -184,7 +218,8 @@ data class HudDisplay(
     val textFactor: Float
         get() =
             when (size) {
-                ViewSize.COMPACT -> 1.44f
+                // The smaller compact options increase line capacity while keeping line heights.
+                ViewSize.COMPACT -> 1.44f / (compactTextSize?.scale ?: 1f)
                 ViewSize.NORMAL -> 1f
                 ViewSize.COMFORTABLE -> 0.73f
                 ViewSize.LARGE -> 0.56f
@@ -221,9 +256,16 @@ data class HudMenuState(
     val talkVisualEnabled: Boolean = false,
     val appNoticesEnabled: Boolean? = null,
     val measurementsAvailable: Boolean = false,
+    val photoAnalysisAvailable: Boolean = false,
+    val continuousListening: Boolean = false,
     val selectedMeasurement: String? = null,
     val measurement: HudMeasurement? = null,
-)
+    val uiLanguage: String = "",
+    val uiResources: UiResources? = null,
+) {
+    internal fun text(id: Int, fallback: String, vararg args: Any): String =
+        uiResources?.text(id, *args) ?: if (args.isEmpty()) fallback else String.format(java.util.Locale.ROOT, fallback, *args)
+}
 
 /** Text dictated from the glasses for the next message (2.x staging), or what is heard so far while [listening]. */
 data class HudDictation(
@@ -258,13 +300,38 @@ object HudMenus {
     fun pages(state: HudMenuState, apps: List<HudMenuEntry>): List<List<HudMenuEntry>> =
         arrangePages(state, apps) { box(it, state) }
 
+    fun chatTools(
+        state: HudMenuState,
+        handoff: Boolean = false,
+        regularChat: Boolean = false,
+        voiceOnly: Boolean = false,
+    ): List<HudMenuEntry> =
+        buildList {
+            if (voiceOnly) {
+                add(HudAction.VOICE_VIEW)
+                if (regularChat) add(HudAction.CONTINUOUS_LISTEN)
+                add(HudAction.MIC)
+            } else {
+                addAll(listOf(HudAction.CHAT_PIN, HudAction.OPEN_APPS, HudAction.PHOTO_ANALYSIS))
+                if (handoff) add(HudAction.CHAT_HANDOFF)
+                addAll(listOf(HudAction.CAMERA, HudAction.MIC))
+                if (regularChat) add(HudAction.CONTINUOUS_LISTEN)
+                add(HudAction.VOICE_VIEW)
+            }
+        }.map { action ->
+            if (action == HudAction.VOICE_VIEW && voiceOnly) {
+                HudMenuEntry(action, state.text(R.string.hud_menu_show_chat_panel, "Show chat panel"), "chat")
+            } else describeBox(action, state, launcher = true)
+        }
+
     /** Chat is the anchor; preserve the compact menu's relative order between the reserved neighbours. */
     internal fun launcherEntries(state: HudMenuState, extensions: List<ExtensionHudApp>): List<HudMenuEntry> {
         val assigned = listOf(2, 3, -4).mapNotNull { slot ->
             val index = extensions.indexOfFirst { it.launcherPosition == slot }
             if (index < 0) null else index to slot
         }.toMap()
-        val builtIns = BOXES.size + 1 + if (state.measurementsAvailable) 1 else 0
+        val extra = listOf(state.measurementsAvailable, state.photoAnalysisAvailable).count { it }
+        val builtIns = BOXES.size + 1 + extra
         var regularLeft = HudDocumentLimits.MAX_LAUNCHER_ITEMS - builtIns - assigned.size
         val pinned = mutableMapOf<Int, HudMenuEntry>()
         val apps = extensions.mapIndexedNotNull { index, app ->
@@ -285,7 +352,11 @@ object HudMenus {
             pinned[2]?.let(::add)
             pinned[3]?.let(::add)
             for (page in arrangePages(state, apps, ::box)) for (entry in page) {
-                if (entry.action != HudAction.SESSIONS && entry.action !in ends && pinned.values.none { it === entry }) add(entry)
+                if (entry.action == HudAction.PHOTO_ANALYSIS) continue
+                if (entry.action != HudAction.SESSIONS && entry.action !in ends && pinned.values.none { it === entry }) {
+                    add(entry)
+                    if (entry.action == HudAction.CAMERA && state.photoAnalysisAvailable) add(box(HudAction.PHOTO_ANALYSIS))
+                }
             }
             pinned[-4]?.let(::add)
             ends.forEach { add(box(it)) }
@@ -297,15 +368,19 @@ object HudMenus {
         apps: List<HudMenuEntry>,
         entry: (HudAction) -> HudMenuEntry,
     ): List<List<HudMenuEntry>> {
-        val tools = if (state.measurementsAvailable) PAGES[1] + HudAction.MEASUREMENTS else PAGES[1]
-        if (apps.isEmpty()) return listOf(PAGES[0].map(entry), tools.map(entry), PAGES[2].map(entry))
+        val tools = buildList {
+            addAll(PAGES[1])
+            if (state.measurementsAvailable) add(HudAction.MEASUREMENTS)
+            if (state.photoAnalysisAvailable) add(HudAction.PHOTO_ANALYSIS)
+        }
+        if (apps.isEmpty()) return listOf(PAGES[0].map(entry)) + tools.map(entry).chunked(APP_PAGE) + listOf(PAGES[2].map(entry))
         val firstPageApps = APP_PAGE - 2
         val first = listOf(entry(HudAction.CAMERA)) + apps.take(firstPageApps) + entry(HudAction.MIC)
         val remaining = apps.drop(firstPageApps) + (listOf(HudAction.AR_TOOLS) + tools).map(entry)
         return listOf(first) + remaining.chunked(APP_PAGE) + listOf(PAGES[2].map(entry))
     }
 
-    internal fun extensionPages(state: HudMenuState, menu: List<ExtensionHudBox>): List<List<HudMenuEntry>> {
+    internal fun extensionPages(state: HudMenuState, menu: List<ExtensionHudBox>, handoff: Boolean = false): List<List<HudMenuEntry>> {
         val own = menu.map { item ->
             when (item.action) {
                 ExtensionHudBox.MIC -> box(HudAction.MIC, state)
@@ -314,7 +389,8 @@ object HudMenus {
                 else -> HudMenuEntry(HudAction.APP_ACTION, item.label, item.icon, item.action)
             }
         }
-        val boxes = (listOf(APP_BACK) + own).take(HudDocumentLimits.MAX_MENU_ITEMS - 1)
+        val handoffBox = if (handoff) listOf(box(HudAction.CHAT_HANDOFF, state)) else emptyList()
+        val boxes = (listOf(APP_BACK) + handoffBox + own).take(HudDocumentLimits.MAX_MENU_ITEMS - 1)
         return (boxes + box(HudAction.EXIT, state)).chunked(APP_PAGE)
     }
 
@@ -331,15 +407,25 @@ object HudMenus {
             HudMenuEntry(action, if (launcher) full else short, if (launcher) launcherIcon else icon)
 
         return when (action) {
-            HudAction.CAMERA -> entry("CAM", "Kamera", "camera")
-            HudAction.MIC -> if (state.talking) entry("END", "Gespräch beenden", "stop") else entry("MIC", "Mikrofon", "mic")
-            HudAction.AR_TOOLS -> entry("AR", "AR-Werkzeuge", "hud", "ar-tools")
-            HudAction.SIZE -> entry("SIZE", "Panelhöhe", "size", "text-size")
-            HudAction.MORE -> entry("MORE", "Einstellungen", "more", "settings")
-            HudAction.COMMANDS -> entry("CMD", "Befehle", "code", "commands")
-            HudAction.SESSIONS -> entry("SESS", "Sitzungen", "list", "sessions")
-            HudAction.MEASUREMENTS -> HudMenuEntry(action, "Messwerte", "metrics")
-            HudAction.EXIT -> entry("EXIT", "JSOS beenden", "stop", "exit")
+            HudAction.CAMERA -> entry("CAM", state.text(R.string.hud_menu_camera, "Kamera"), "camera")
+            HudAction.PHOTO_ANALYSIS -> HudMenuEntry(action, state.text(R.string.hud_menu_photo_analysis, "Foto analysieren"), "photo-analysis")
+            HudAction.OPEN_APPS -> HudMenuEntry(action, state.text(R.string.hud_menu_open_apps, "Apps"), "apps")
+            HudAction.CHAT_PIN -> HudMenuEntry(action, state.text(R.string.hud_menu_pin, "Anpinnen"), "pin")
+            HudAction.CHAT_HANDOFF -> HudMenuEntry(action, "Share chat", "chat")
+            HudAction.MIC -> if (state.talking) entry("END", state.text(R.string.hud_menu_end_conversation, "Gespräch beenden"), "stop") else entry("MIC", state.text(R.string.hud_menu_microphone, "Mikrofon"), "mic")
+            HudAction.CONTINUOUS_LISTEN -> if (state.continuousListening) {
+                HudMenuEntry(action, "STOP", "stop")
+            } else {
+                HudMenuEntry(action, state.text(R.string.hud_menu_continuous_listen, "Keep listening"), "mic")
+            }
+            HudAction.VOICE_VIEW -> HudMenuEntry(action, state.text(R.string.hud_menu_voice_only, "Voice only"), "mic")
+            HudAction.AR_TOOLS -> entry("AR", state.text(R.string.hud_menu_ar_tools, "AR-Werkzeuge"), "hud", "ar-tools")
+            HudAction.SIZE -> entry("SIZE", state.text(R.string.hud_menu_panel_position, "HUD-Position"), "size", "text-size")
+            HudAction.MORE -> entry("MORE", state.text(R.string.hud_menu_settings, "Einstellungen"), "more", "settings")
+            HudAction.COMMANDS -> entry("CMD", state.text(R.string.hud_menu_commands, "Befehle"), "code", "commands")
+            HudAction.SESSIONS -> entry("SESS", state.text(R.string.hud_menu_sessions, "Sitzungen"), "list", "sessions")
+            HudAction.MEASUREMENTS -> HudMenuEntry(action, state.text(R.string.hud_menu_measurements, "Messwerte"), "metrics")
+            HudAction.EXIT -> entry("EXIT", state.text(R.string.hud_menu_quit, "JSOS beenden"), "stop", "exit")
             else -> HudMenuEntry(action, action.name, "")
         }
     }
@@ -354,6 +440,26 @@ object HudMenus {
         return PAGES.last() to PAGES.last().lastIndex
     }
 
+    fun title(list: HudList, state: HudMenuState): String =
+        when (list) {
+            HudList.SESSIONS -> state.text(R.string.hud_menu_sessions, list.title)
+            HudList.OPTIONS -> state.text(R.string.hud_menu_settings, list.title)
+            HudList.CHAT_SETTINGS -> state.text(R.string.hud_settings_chat, list.title)
+            HudList.AUDIO_SETTINGS -> state.text(R.string.hud_settings_audio, list.title)
+            HudList.TALK_VISUAL -> state.text(R.string.hud_menu_avatar, list.title)
+            HudList.APP_NOTICES -> state.text(R.string.hud_menu_notifications, list.title)
+            HudList.MEASUREMENTS -> state.text(R.string.hud_menu_measurements, list.title)
+            HudList.AR -> state.text(R.string.hud_menu_ar_tools, list.title)
+            HudList.DISPLAY -> state.text(R.string.hud_menu_display, list.title)
+            HudList.LANGUAGE -> state.text(R.string.hud_menu_language, list.title)
+            HudList.RING -> state.text(R.string.hud_menu_ring, list.title)
+            HudList.COMMANDS -> state.text(R.string.hud_menu_commands, list.title)
+            HudList.MODELS -> state.text(R.string.hud_menu_models, list.title)
+            HudList.HIDDEN_SESSIONS -> state.text(R.string.hud_menu_hidden_sessions, list.title)
+            HudList.HIDDEN_MODELS -> state.text(R.string.hud_menu_hidden_models, list.title)
+            HudList.THINK, HudList.FAST, HudList.HANDOFF, HudList.APP -> list.title
+        }
+
     /** Static HUD rows and choices offered for the current model, where available. */
     fun rows(
         list: HudList,
@@ -361,57 +467,83 @@ object HudMenus {
         models: ModelOptions? = null,
     ): kotlin.collections.List<HudRow> =
         when (list) {
-            HudList.OPTIONS ->
-                listOfNotNull(
-                    HudRow(HudAction.AR_TOOLS, "AR TOOLS"),
-                    HudRow(HudAction.DISPLAY, "DISPLAY"),
-                    HudRow(HudAction.RING_TOOLS, "RING TOOLS"),
-                    HudRow(
-                        HudAction.TTS,
-                        if (state.speaking) "TTS ON" else "TTS OFF",
-                        mark = if (state.speaking) "*" else "",
-                    ),
-                    HudRow(HudAction.TTS_SOURCE, "SRC ${state.voice.uppercase()}"),
-                    HudRow(HudAction.TTS_OUT, "OUT ${state.ttsOut}"),
-                    HudRow(
-                        HudAction.SEND_MODE,
-                        if (state.sendAuto) "SEND AUTO" else "SEND ASK",
-                        mark = if (state.sendAuto) "*" else "",
-                    ),
-                    HudRow(
-                        HudAction.DARK_HUD_VOICE,
-                        if (state.darkHudVoice) "DARK VOICE ON" else "DARK VOICE OFF",
-                        mark = if (state.darkHudVoice) "*" else "",
-                    ),
-                    state.talkVisualLabel?.let { label ->
-                        val status = if (state.talkVisualEnabled) "ON" else "OFF"
-                        val name = label.uppercase().take(HudProjection.MAX_ROW_CHARS - 4)
-                        HudRow(HudAction.TALK_VISUAL, "$name $status", "Live Talk")
-                    },
-                    state.appNoticesEnabled?.let { enabled ->
-                        HudRow(HudAction.APP_NOTICES, if (enabled) "APP-MELDUNGEN AN" else "APP-MELDUNGEN AUS")
-                    },
+            HudList.OPTIONS -> listOf(
+                HudRow(HudAction.DISPLAY, title(HudList.DISPLAY, state)),
+                HudRow(HudAction.CHAT_SETTINGS, title(HudList.CHAT_SETTINGS, state)),
+                HudRow(HudAction.AUDIO_SETTINGS, title(HudList.AUDIO_SETTINGS, state)),
+                HudRow(HudAction.RING_TOOLS, title(HudList.RING, state)),
+                HudRow(HudAction.AR_TOOLS, title(HudList.AR, state)),
+            )
+            HudList.CHAT_SETTINGS -> listOfNotNull(
+                HudRow(HudAction.OWN_MESSAGES, state.text(R.string.hud_settings_own, "Own messages"),
+                    valueLabel = onOff(state, state.display.showOwn)),
+                HudRow(HudAction.SEND_MODE, state.text(R.string.hud_settings_send, "Send mode"),
+                    valueLabel = if (state.sendAuto) "AUTO" else "ASK"),
+                state.appNoticesEnabled?.let { enabled ->
+                    HudRow(HudAction.APP_NOTICES, title(HudList.APP_NOTICES, state), valueLabel = onOff(state, enabled))
+                },
+            )
+            HudList.AUDIO_SETTINGS -> listOfNotNull(
+                HudRow(HudAction.TTS, state.text(R.string.hud_settings_read, "Read aloud"),
+                    valueLabel = onOff(state, state.speaking)),
+                HudRow(HudAction.TTS_SOURCE, state.text(R.string.hud_settings_voice, "Voice"),
+                    valueLabel = state.voice.uppercase()),
+                HudRow(HudAction.TTS_OUT, state.text(R.string.hud_settings_output, "Audio output"),
+                    valueLabel = outputName(state)),
+                HudRow(HudAction.DARK_HUD_VOICE, state.text(R.string.hud_settings_dark, "Dark Voice"),
+                    valueLabel = onOff(state, state.darkHudVoice)),
+                state.talkVisualLabel?.let { label ->
+                    HudRow(HudAction.TALK_VISUAL, label.take(HudProjection.MAX_ROW_CHARS),
+                        detail = "Live Talk", valueLabel = onOff(state, state.talkVisualEnabled))
+                },
+            )
+            HudList.LANGUAGE -> listOf(
+                HudRow(
+                    HudAction.SELECT_LANGUAGE,
+                    state.text(R.string.hud_menu_system, "System"),
+                    mark = mark(state.uiLanguage.isBlank()),
+                ),
+            ) + UiLanguages.options.filter { it.tag.isNotBlank() }.map { language ->
+                HudRow(
+                    HudAction.SELECT_LANGUAGE,
+                    language.nativeName,
+                    mark = mark(state.uiLanguage == language.tag),
+                    value = language.tag,
                 )
+            }
             HudList.MEASUREMENTS -> if (!state.measurementsAvailable) emptyList() else buildList {
-                add(HudRow(HudAction.SELECT_MEASUREMENT, "Anzeige aus", mark = mark(state.selectedMeasurement == null)))
+                add(HudRow(HudAction.SELECT_MEASUREMENT, state.text(R.string.hud_menu_measurement_off, "Anzeige aus"), mark = mark(state.selectedMeasurement == null)))
                 for ((id, choice) in measurementChoices) {
                     val current = state.measurement.takeIf { state.selectedMeasurement == id }
-                    val label = current?.let { "${choice.first}  ${it.value}" } ?: choice.first
+                    val labelId = when (id) {
+                        "speed" -> R.string.hud_menu_speed
+                        "pulse" -> R.string.hud_menu_pulse_watch
+                        "ring_pulse" -> R.string.hud_menu_pulse_ring
+                        "pressure" -> R.string.hud_menu_blood_pressure
+                        else -> null
+                    }
+                    val name = labelId?.let { state.text(it, choice.first) } ?: choice.first
+                    val label = current?.let { "$name  ${it.value}" } ?: name
                     val detail = current?.let { reading ->
                         val time = reading.observedAtMs?.let {
                             java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
                                 .format(java.util.Date(it))
                         }
                         listOfNotNull(reading.detail, time).joinToString(" · ")
-                    } ?: choice.second
+                    } ?: when (id) {
+                        "pulse", "ring_pulse" -> state.text(R.string.hud_menu_measure_now, choice.second)
+                        "spo2" -> state.text(R.string.hud_menu_measure_ring, choice.second)
+                        "pressure" -> state.text(R.string.hud_menu_health_last, choice.second)
+                        else -> choice.second
+                    }
                     add(HudRow(HudAction.SELECT_MEASUREMENT, label, detail,
                         mark(state.selectedMeasurement == id), value = id))
                 }
             }
             HudList.APP_NOTICES -> state.appNoticesEnabled?.let { enabled ->
                 listOf(
-                    HudRow(HudAction.APP_NOTICES_ON, "AN", mark = mark(enabled)),
-                    HudRow(HudAction.APP_NOTICES_OFF, "AUS", mark = mark(!enabled)),
+                    HudRow(HudAction.APP_NOTICES_ON, state.text(R.string.hud_menu_on, "AN"), mark = mark(enabled)),
+                    HudRow(HudAction.APP_NOTICES_OFF, state.text(R.string.hud_menu_off, "AUS"), mark = mark(!enabled)),
                 )
             }.orEmpty()
             HudList.TALK_VISUAL ->
@@ -419,59 +551,98 @@ object HudMenus {
                     emptyList()
                 } else {
                     listOf(
-                        HudRow(HudAction.TALK_VISUAL_ON, "ON", mark = mark(state.talkVisualEnabled)),
-                        HudRow(HudAction.TALK_VISUAL_OFF, "OFF", mark = mark(!state.talkVisualEnabled)),
+                        HudRow(HudAction.TALK_VISUAL_ON, state.text(R.string.hud_menu_on, "ON"), mark = mark(state.talkVisualEnabled)),
+                        HudRow(HudAction.TALK_VISUAL_OFF, state.text(R.string.hud_menu_off, "OFF"), mark = mark(!state.talkVisualEnabled)),
                     )
                 }
             HudList.AR ->
                 listOf(
-                    HudRow(HudAction.CHAT_PIN, "Anpinnen"),
-                    HudRow(HudAction.AR_PICTURE, "AR PIC", "Take AR picture"),
+                    HudRow(HudAction.CHAT_PIN, state.text(R.string.hud_menu_pin, "Anpinnen")),
+                    HudRow(HudAction.AR_PICTURE, "AR PIC", state.text(R.string.hud_menu_ar_photo, "Take AR picture")),
                     HudRow(
                         HudAction.AR_RECORD_START,
                         "AR REC",
-                        "Start AR recording",
+                        state.text(R.string.hud_menu_ar_start, "Start AR recording"),
                         mark = if (state.arRecording) "*" else "",
                     ),
-                    HudRow(HudAction.AR_RECORD_STOP, "AR STOP", "Stop AR recording"),
+                    HudRow(HudAction.AR_RECORD_STOP, "AR STOP", state.text(R.string.hud_menu_ar_stop, "Stop AR recording")),
                 )
             HudList.DISPLAY -> {
                 val size = state.display.size
+                val position = when (state.display.position) {
+                    ViewPosition.FULL -> state.text(R.string.hud_settings_position_top, "Top")
+                    ViewPosition.MID -> state.text(R.string.hud_settings_position_middle, "Middle")
+                    ViewPosition.BOTTOM -> state.text(R.string.hud_settings_position_bottom, "Bottom")
+                }
+                val language = UiLanguages.options.firstOrNull { it.tag == state.uiLanguage && it.tag.isNotBlank() }
+                    ?.nativeName ?: state.text(R.string.hud_menu_system, "System")
                 listOf(
-                    HudRow(HudAction.TEXT_COMPACT, "COMPACT", "Smallest text", mark(size == ViewSize.COMPACT)),
-                    HudRow(HudAction.TEXT_NORMAL, "NORMAL", "Balanced text", mark(size == ViewSize.NORMAL)),
-                    HudRow(HudAction.TEXT_COMFORTABLE, "COMFORT", "Larger text", mark(size == ViewSize.COMFORTABLE)),
-                    HudRow(HudAction.TEXT_LARGE, "LARGE", "Largest text", mark(size == ViewSize.LARGE)),
+                    HudRow(HudAction.SIZE, state.text(R.string.hud_menu_panel_position, "HUD position"), valueLabel = position),
                     HudRow(
-                        HudAction.OWN_MESSAGES,
-                        if (state.display.showOwn) "YOU ON" else "YOU OFF",
-                        if (state.display.showOwn) "Hide your messages" else "Show your messages",
-                        mark(state.display.showOwn),
+                        HudAction.TEXT_EXTRA_SMALL,
+                        state.text(R.string.hud_menu_text_extra_small, "Very small"),
+                        state.text(R.string.hud_menu_size_small_detail, "Smallest text"),
+                        mark(size == ViewSize.COMPACT && state.display.compactTextSize == ViewCompactTextSize.EXTRA_SMALL),
                     ),
+                    HudRow(
+                        HudAction.TEXT_SMALL,
+                        state.text(R.string.hud_menu_text_small, "Small"),
+                        mark = mark(size == ViewSize.COMPACT && state.display.compactTextSize == ViewCompactTextSize.SMALL),
+                    ),
+                    HudRow(
+                        HudAction.TEXT_COMPACT,
+                        state.text(R.string.hud_menu_compact, "COMPACT"),
+                        mark = mark(size == ViewSize.COMPACT && state.display.compactTextSize == null),
+                    ),
+                    HudRow(HudAction.TEXT_NORMAL, state.text(R.string.hud_menu_normal, "NORMAL"), state.text(R.string.hud_menu_size_balanced_detail, "Balanced text"), mark(size == ViewSize.NORMAL)),
+                    HudRow(HudAction.TEXT_COMFORTABLE, state.text(R.string.hud_menu_comfort, "COMFORT"), state.text(R.string.hud_menu_size_large_detail, "Larger text"), mark(size == ViewSize.COMFORTABLE)),
+                    HudRow(HudAction.TEXT_LARGE, state.text(R.string.hud_menu_large, "LARGE"), state.text(R.string.hud_menu_size_largest_detail, "Largest text"), mark(size == ViewSize.LARGE)),
+                    HudRow(HudAction.LANGUAGE, title(HudList.LANGUAGE, state), valueLabel = language),
                 )
             }
             HudList.RING ->
-                ringStatusRow(state.ringStatus) +
+                ringStatusRow(state) +
                     listOf(
-                        HudRow(HudAction.RING_PAIR, "PAIR", "Scan or reconnect R08"),
-                        HudRow(HudAction.RING_TRIPLE, "TAP 3 ${state.ring.tripleLabel}", "Cycle triple tap action"),
+                        HudRow(HudAction.RING_PAIR, state.text(R.string.hud_menu_pair, "PAIR"), state.text(R.string.hud_menu_ring_pair_detail, "Scan or reconnect R08")),
+                        HudRow(HudAction.RING_TRIPLE, state.text(R.string.hud_menu_triple, "TAP 3 %1\$s", state.ring.tripleLabel), state.text(R.string.hud_menu_ring_triple_detail, "Cycle triple tap action")),
                         HudRow(
                             HudAction.RING_QUADRUPLE,
-                            "TAP 4 ${state.ring.quadruple.label}",
-                            "Cycle quadruple tap action",
+                            state.text(R.string.hud_menu_quad, "TAP 4 %1\$s", state.ring.quadruple.label),
+                            state.text(R.string.hud_menu_ring_quad_detail, "Cycle quadruple tap action"),
                         ),
-                        HudRow(HudAction.RING_FORGET, "FORGET", "Remove saved R08 bond"),
-                        HudRow(HudAction.RING_SETUP, "ACCESS", "Open service setup"),
+                        HudRow(HudAction.RING_FORGET, state.text(R.string.hud_menu_forget, "FORGET"), state.text(R.string.hud_menu_ring_forget_detail, "Remove saved R08 bond")),
+                        HudRow(HudAction.RING_SETUP, state.text(R.string.hud_menu_access, "ACCESS"), state.text(R.string.hud_menu_ring_setup_detail, "Open service setup")),
                     )
             HudList.COMMANDS ->
-                COMMANDS.map { (command, description) ->
-                    HudRow(HudAction.COMMAND, command, description, value = command)
+                commands.map { (command, description, id) ->
+                    HudRow(HudAction.COMMAND, command, state.text(id, description), value = command)
                 }
             HudList.THINK ->
                 modeRows(HudAction.THINK, thinkChoices(models?.thinkingLevels.orEmpty()), models?.thinkingLevel)
             HudList.FAST ->
                 modeRows(HudAction.COMMAND, FAST, models?.fastMode)
-            HudList.SESSIONS, HudList.MODELS, HudList.HIDDEN_SESSIONS, HudList.HIDDEN_MODELS, HudList.APP -> emptyList()
+            HudList.SESSIONS, HudList.MODELS, HudList.HIDDEN_SESSIONS, HudList.HIDDEN_MODELS, HudList.HANDOFF, HudList.APP -> emptyList()
+        }
+
+    private fun onOff(state: HudMenuState, enabled: Boolean): String =
+        if (enabled) state.text(R.string.hud_menu_on, "ON") else state.text(R.string.hud_menu_off, "OFF")
+
+    internal fun settingsIcon(action: HudAction): String =
+        when (action) {
+            HudAction.DISPLAY -> "hud"
+            HudAction.CHAT_SETTINGS -> "chat"
+            HudAction.AUDIO_SETTINGS -> "tts"
+            HudAction.RING_TOOLS -> "ring"
+            HudAction.AR_TOOLS -> "camera"
+            else -> ""
+        }
+
+    private fun outputName(state: HudMenuState): String =
+        when (state.ttsOut) {
+            "GLASSES" -> state.text(R.string.hud_menu_glasses, state.ttsOut)
+            "PHONE" -> state.text(R.string.hud_menu_phone, state.ttsOut)
+            "OFF" -> state.text(R.string.hud_menu_off, state.ttsOut)
+            else -> state.ttsOut
         }
 
     private fun modeRows(
@@ -510,34 +681,47 @@ object HudMenus {
     private fun mark(on: Boolean): String = if (on) "*" else ""
 
     /** 2.x's RING TOOLS status line on top: bridge and ring; a tap on it does nothing. */
-    private fun ringStatusRow(status: String): kotlin.collections.List<HudRow> =
-        when (status) {
-            RingStatus.CONNECTED -> listOf(HudRow(HudAction.RING_STATUS, "R08 CONNECTED", "Bridge on", mark = "*"))
-            RingStatus.SEARCHING -> listOf(HudRow(HudAction.RING_STATUS, "R08 SEARCHING", "Bridge on"))
-            RingStatus.OFF -> listOf(HudRow(HudAction.RING_STATUS, "BRIDGE OFF", "Use ACCESS"))
+    private fun ringStatusRow(state: HudMenuState): kotlin.collections.List<HudRow> =
+        when (state.ringStatus) {
+            RingStatus.CONNECTED -> listOf(HudRow(
+                HudAction.RING_STATUS,
+                state.text(R.string.hud_menu_ring_connected, "R08 CONNECTED"),
+                state.text(R.string.hud_menu_bridge_on, "Bridge on"),
+                mark = "*",
+            ))
+            RingStatus.SEARCHING -> listOf(HudRow(
+                HudAction.RING_STATUS,
+                state.text(R.string.hud_menu_ring_searching, "R08 SEARCHING"),
+                state.text(R.string.hud_menu_bridge_on, "Bridge on"),
+            ))
+            RingStatus.OFF -> listOf(HudRow(
+                HudAction.RING_STATUS,
+                state.text(R.string.hud_menu_bridge_off, "BRIDGE OFF"),
+                state.text(R.string.hud_menu_bridge_setup, "Use ACCESS"),
+            ))
             else -> emptyList()
         }
 
-    /** Slash commands for CMD; the model and mode entries open their own lists. */
-    val COMMANDS: kotlin.collections.List<Pair<String, String>> =
+    /** Slash command IDs stay in gateway syntax; only their descriptions are translated. */
+    private val commands =
         listOf(
-            "/status" to "Show status",
-            "/model" to "Switch model",
-            "/think" to "Thinking level",
-            "/fast" to "Fast mode",
-            "/reset" to "New session",
-            "/stop" to "Stop generation",
-            "/help" to "Show help",
-            "/commands" to "List commands",
-            "/compact" to "Compact context",
-            "/context" to "Show context",
-            "/usage" to "Usage info",
-            "/whoami" to "Show identity",
-            "/reasoning" to "Toggle reasoning",
-            "/elevated" to "Elevated mode",
-            "/verbose" to "Verbose output",
-            "/exec" to "Exec settings",
-            "/subagents" to "Sub-agents",
+            Triple("/status", "Show status", R.string.hud_menu_cmd_status),
+            Triple("/model", "Switch model", R.string.hud_menu_cmd_model),
+            Triple("/think", "Thinking level", R.string.hud_menu_cmd_think),
+            Triple("/fast", "Fast mode", R.string.hud_menu_cmd_fast),
+            Triple("/reset", "New session", R.string.hud_menu_cmd_new),
+            Triple("/stop", "Stop generation", R.string.hud_menu_cmd_stop),
+            Triple("/help", "Show help", R.string.hud_menu_cmd_help),
+            Triple("/commands", "List commands", R.string.hud_menu_cmd_commands),
+            Triple("/compact", "Compact context", R.string.hud_menu_cmd_compact),
+            Triple("/context", "Show context", R.string.hud_menu_cmd_context),
+            Triple("/usage", "Usage info", R.string.hud_menu_cmd_usage),
+            Triple("/whoami", "Show identity", R.string.hud_menu_cmd_identity),
+            Triple("/reasoning", "Toggle reasoning", R.string.hud_menu_cmd_reason),
+            Triple("/elevated", "Elevated mode", R.string.hud_menu_cmd_elevated),
+            Triple("/verbose", "Verbose output", R.string.hud_menu_cmd_verbose),
+            Triple("/exec", "Exec settings", R.string.hud_menu_cmd_exec),
+            Triple("/subagents", "Sub-agents", R.string.hud_menu_cmd_subagents),
         )
 
     private val MODE_TOKEN = Regex("[a-z0-9_-]+")

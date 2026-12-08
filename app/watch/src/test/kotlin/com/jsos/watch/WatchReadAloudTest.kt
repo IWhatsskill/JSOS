@@ -15,3 +15,4 @@ class WatchReadAloudTest {
         assertTrue(watchSpeechParts("", 6).isEmpty())
     }
 }
+

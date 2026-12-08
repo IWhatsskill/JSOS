@@ -56,18 +56,18 @@ class HudChatPinTest {
         fun bounds(tag: String) = compose.onNodeWithTag(tag).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val frame = bounds("rokid-chat-frame")
         val companion = bounds("rokid-chat-badge")
-        compose.onNodeWithText("Anpinnen").assertDoesNotExist()
+        compose.onNodeWithText("Pin").assertDoesNotExist()
         compose.runOnIdle { mode.value = ChatHeightMode.FOCUSED }
-        compose.onNodeWithText("Anpinnen").assertIsDisplayed()
+        compose.onNodeWithText("Pin").assertIsDisplayed()
         assertEquals(frame, bounds("rokid-chat-frame"))
         assertEquals(companion, bounds("rokid-chat-badge"))
         compose.runOnIdle { pinned.value = null }
-        compose.onNodeWithText("Anpinnen").assertDoesNotExist()
-        compose.onNodeWithText("Lösen").assertDoesNotExist()
+        compose.onNodeWithText("Pin").assertDoesNotExist()
+        compose.onNodeWithText("Unpin").assertDoesNotExist()
         compose.runOnIdle { pinned.value = false }
-        compose.onNodeWithText("Anpinnen").assertIsDisplayed()
+        compose.onNodeWithText("Pin").assertIsDisplayed()
         compose.runOnIdle { pinned.value = true; reply.value = "Latest answer" }
-        compose.onNodeWithText("Lösen").assertIsDisplayed()
+        compose.onNodeWithText("Unpin").assertIsDisplayed()
         compose.onNodeWithText("Latest answer").assertIsDisplayed()
         assertEquals(frame, bounds("rokid-chat-frame"))
         assertEquals(companion, bounds("rokid-chat-badge"))
@@ -77,12 +77,12 @@ class HudChatPinTest {
         compose.runOnIdle { mode.value = ChatHeightMode.CHAT; scope.launch { scroll.older() } }
         compose.runOnIdle { assertFalse(scroll.atEnd) }
         compose.onNodeWithText("Tippen zum Ende").assertDoesNotExist()
-        compose.onNodeWithText("Lösen").assertDoesNotExist()
+        compose.onNodeWithText("Unpin").assertDoesNotExist()
         compose.runOnIdle { scope.launch { scroll.toEnd() } }
         compose.runOnIdle { assertTrue(scroll.atEnd); mode.value = ChatHeightMode.FOCUSED }
-        compose.onNodeWithText("Lösen").assertIsDisplayed()
+        compose.onNodeWithText("Unpin").assertIsDisplayed()
         compose.runOnIdle { pinned.value = false }
-        compose.onNodeWithText("Anpinnen").assertIsDisplayed()
+        compose.onNodeWithText("Pin").assertIsDisplayed()
         assertEquals(frame, bounds("rokid-chat-frame"))
         assertEquals(companion, bounds("rokid-chat-badge"))
     }

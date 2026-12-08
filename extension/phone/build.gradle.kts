@@ -3,7 +3,7 @@ plugins {
     id("jsos.android.compose")
 }
 
-// The one place a optional module attaches to JSOS Core (extension interfaces).
+// The one place a private overlay attaches to JSOS Core (docs/decisions/0004-private-overlay.md).
 android {
     namespace = "com.jsos.extension.phone"
 }
@@ -15,5 +15,6 @@ dependencies {
     // Extension screens use the JSOS Core frame and components.
     api(project(":design:phone"))
     api(libs.kotlinx.coroutines.android)
+    implementation(libs.androidx.compose.material3)
     testImplementation(libs.junit4)
 }

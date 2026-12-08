@@ -29,7 +29,7 @@ private val WAV = "audio/wav".toMediaType()
 
 /**
  * OpenAI's recommended recogniser for recorded speech, `gpt-transcribe`, with the user's own key:
- * the words to hear as `keywords`, German and English as `languages` (for bilingual speech). Failures
+ * the words to hear as `keywords`, German and English as `languages` (the user mixes both). Failures
  * carry the HTTP status only - never the key, never what was said.
  */
 class OpenAiTranscriber(

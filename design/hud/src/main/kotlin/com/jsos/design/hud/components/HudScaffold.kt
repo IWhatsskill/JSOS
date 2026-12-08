@@ -31,7 +31,9 @@ import com.jsos.design.hud.HudLine
 import com.jsos.design.hud.HudSafeZone
 import com.jsos.design.hud.JsosHudTheme
 import com.jsos.design.hud.LocalHudGhostBand
+import com.jsos.design.hud.R
 import com.jsos.design.hud.screens.PulseState
+import com.jsos.design.localization.uiString
 
 /**
  * The part of the display the HUD uses (JSOS 2.x `HudPosition`, device-proven): FULL everything
@@ -136,7 +138,21 @@ fun HudTopStrip(
                         ),
             )
         }
-        Text(pulse.label, style = t.strip.copy(fontWeight = FontWeight.Bold), color = c.ink, maxLines = 1)
+        val pulseLabel = uiString(
+            when (pulse) {
+                PulseState.READY -> R.string.hud_render_pulse_ready
+                PulseState.THINK -> R.string.hud_render_pulse_think
+                PulseState.LIVE -> R.string.hud_render_pulse_live
+                PulseState.LISTEN -> R.string.hud_render_pulse_listen
+                PulseState.DONE -> R.string.hud_render_pulse_done
+                PulseState.ERROR -> R.string.hud_render_pulse_error
+                PulseState.LOAD -> R.string.hud_render_pulse_load
+                PulseState.WAKE -> R.string.hud_render_pulse_wake
+                PulseState.HEAR -> R.string.hud_render_pulse_hear
+            },
+        )
+        Text(pulseLabel, style = t.strip.copy(fontWeight = FontWeight.Bold), color = c.ink,
+            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         Text(
             meta,
             style = t.meta,

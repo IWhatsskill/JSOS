@@ -48,14 +48,17 @@ class Utterance(
  * after 0.9 s of quiet; nothing in 10 s is no speech, more than 45 s is too long. Of the quiet at
  * the end only 0.3 s stays, so no word ending is lost and no silence travels.
  */
-class UtteranceDetector {
+class UtteranceDetector(private val dictation: Boolean = false) {
     sealed interface Step {
         data object Waiting : Step
 
         data object Speaking : Step
 
+        class Segment(val utterance: Utterance) : Step
+
         class Done(
             val utterance: Utterance,
+            val atLimit: Boolean = false,
         ) : Step
 
         data object NoSpeech : Step
@@ -71,6 +74,8 @@ class UtteranceDetector {
     private var noiseFloor = INITIAL_NOISE_FLOOR
     private var elapsedMs = 0L
     private var speechMs = 0L
+    private var segmentMs = 0L
+    private var hasSegment = false
 
     /** True once speech began (the strip says HEAR). */
     val heard: Boolean get() = started
@@ -98,15 +103,35 @@ class UtteranceDetector {
         }
         pcm.write(frame)
         speechMs += frameMs
+        segmentMs += frameMs
         silent = if (level < max(END_MIN_LEVEL, noiseFloor * END_FACTOR)) silent + 1 else 0
-        if (speechMs >= MAX_SPEECH_MS) return Step.TooLong
-        if (silent >= END_SILENCE_FRAMES) {
-            val all = pcm.toByteArray()
-            val trimmed = all.copyOf(all.size - (END_SILENCE_FRAMES - KEPT_SILENCE_FRAMES) * frame.size)
-            val utterance = Utterance(trimmed)
-            return if (utterance.durationMs < MIN_SPEECH_MS) Step.NoSpeech else Step.Done(utterance)
+        if (!dictation && speechMs >= MAX_SPEECH_MS) return Step.TooLong
+        if (dictation && speechMs >= MAX_DICTATION_MS) {
+            return Step.Done(takeUtterance(), atLimit = true)
+        }
+        val endSilence = if (dictation) DICTATION_END_SILENCE_FRAMES else END_SILENCE_FRAMES
+        if (silent >= endSilence) {
+            val tail = (endSilence - KEPT_SILENCE_FRAMES) * frame.size
+            val utterance = takeUtterance(tail)
+            return when {
+                utterance.durationMs >= MIN_SPEECH_MS -> Step.Done(utterance)
+                hasSegment -> Step.Done(Utterance(ByteArray(0)))
+                else -> Step.NoSpeech
+            }
+        }
+        if (dictation && (segmentMs >= MAX_SEGMENT_MS ||
+                segmentMs >= MIN_SEGMENT_MS && silent >= SEGMENT_SILENCE_FRAMES)) {
+            hasSegment = true
+            return Step.Segment(takeUtterance())
         }
         return Step.Speaking
+    }
+
+    private fun takeUtterance(trimBytes: Int = 0): Utterance {
+        val audio = pcm.toByteArray()
+        pcm.reset()
+        segmentMs = 0
+        return Utterance(if (trimBytes == 0) audio else audio.copyOf((audio.size - trimBytes).coerceAtLeast(0)))
     }
 
     private fun rms(frame: ByteArray): Double {
@@ -128,6 +153,11 @@ class UtteranceDetector {
         const val PRE_ROLL_FRAMES = 25
         const val START_FRAMES = 3
         const val END_SILENCE_FRAMES = 45
+        const val DICTATION_END_SILENCE_FRAMES = 120
+        const val SEGMENT_SILENCE_FRAMES = 18
+        const val MIN_SEGMENT_MS = 8_000L
+        const val MAX_SEGMENT_MS = 30_000L
+        const val MAX_DICTATION_MS = 120_000L
         const val KEPT_SILENCE_FRAMES = 15
         const val NO_SPEECH_MS = 10_000L
         const val MAX_SPEECH_MS = 45_000L

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hud_local_unpin">固定を解除</string>
+    <string name="hud_local_brightness">明るさ %1$d/%2$d</string>
+    <string name="hud_local_brightness_unavailable">明るさを調整できません</string>
+    <string name="hud_local_link_idle">接続未開始</string>
+    <string name="hud_local_link_start">CXR ブリッジを起動中</string>
+    <string name="hud_local_link_search">スマートフォンの JSOS Core を待機中</string>
+    <string name="hud_local_link_lost">スマートフォンとの接続が切れました</string>
+    <string name="hud_local_link_ready">Core %1$s に接続済み</string>
+    <string name="hud_local_exit">終了</string>
+    <string name="hud_local_update_core">ここで回答するには JSOS Core を更新してください。</string>
+    <string name="hud_local_chat_pinned">チャットを固定しました。</string>
+    <string name="hud_local_chat_unpinned">チャットの固定を解除しました。</string>
+    <string name="hud_local_app_missing">その名前のアプリはグラスにありません。</string>
+    <string name="hud_local_app_ambiguous">その名前に一致するグラスのアプリが複数あります。</string>
+    <string name="hud_local_app_open_failed">グラスのアプリを開けませんでした。</string>
+    <string name="hud_local_ring_regular">リングは通常の JSOS アプリで管理されています。</string>
+    <string name="hud_local_ring_unknown">どのアプリがリングを管理しているか確認できませんでした。</string>
+    <string name="hud_local_state_off">オフ</string>
+    <string name="hud_local_state_start">起動中</string>
+    <string name="hud_local_state_search">検索</string>
+    <string name="hud_local_state_ready">準備完了</string>
+    <string name="hud_local_state_lost">切断</string>
+    <string name="hud_local_state_failed">失敗</string>
+</resources>

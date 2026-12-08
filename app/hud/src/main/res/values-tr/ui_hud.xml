@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hud_local_unpin">Sabitlemeyi kaldır</string>
+    <string name="hud_local_brightness">Parlaklık %1$d/%2$d</string>
+    <string name="hud_local_brightness_unavailable">Parlaklık kullanılamıyor</string>
+    <string name="hud_local_link_idle">Bağlantı başlatılmadı</string>
+    <string name="hud_local_link_start">CXR köprüsü başlatılıyor</string>
+    <string name="hud_local_link_search">Telefondaki JSOS Core bekleniyor</string>
+    <string name="hud_local_link_lost">Telefon bağlantısı koptu</string>
+    <string name="hud_local_link_ready">Core %1$s bağlı</string>
+    <string name="hud_local_exit">Çık</string>
+    <string name="hud_local_update_core">Buradan yanıtlamak için JSOS Core’u güncelle.</string>
+    <string name="hud_local_chat_pinned">Sohbet sabitlendi.</string>
+    <string name="hud_local_chat_unpinned">Sohbetin sabitlemesi kaldırıldı.</string>
+    <string name="hud_local_app_missing">Gözlükte bu adda uygulama yok.</string>
+    <string name="hud_local_app_ambiguous">Gözlükte bu adla eşleşen birden fazla uygulama var.</string>
+    <string name="hud_local_app_open_failed">Gözlük uygulaması açılamadı.</string>
+    <string name="hud_local_ring_regular">Yüzük normal JSOS uygulamasından yönetiliyor.</string>
+    <string name="hud_local_ring_unknown">Yüzüğü hangi uygulamanın yönettiği denetlenemedi.</string>
+    <string name="hud_local_state_off">KAPALI</string>
+    <string name="hud_local_state_start">BAŞLATILIYOR</string>
+    <string name="hud_local_state_search">ARANIYOR</string>
+    <string name="hud_local_state_ready">HAZIR</string>
+    <string name="hud_local_state_lost">KESİLDİ</string>
+    <string name="hud_local_state_failed">HATA</string>
+</resources>

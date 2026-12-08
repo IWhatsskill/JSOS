@@ -83,6 +83,7 @@ class TestRuntime(
 
     private val _settings = MutableStateFlow(initial)
     override val settings: StateFlow<GatewaySettings> = _settings.asStateFlow()
+    override val uiLanguage: StateFlow<String> = MutableStateFlow("en")
     override val deviceId: String = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
     override val clientVersion: String = "3.0.0-test"
     var connects = 0

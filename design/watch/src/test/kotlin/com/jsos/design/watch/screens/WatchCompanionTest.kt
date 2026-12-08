@@ -1,5 +1,7 @@
 package com.jsos.design.watch.screens
 
+import com.jsos.design.localization.ProvideUiLanguage
+
 import android.graphics.Bitmap
 import android.graphics.Color
 import java.io.File
@@ -29,13 +31,32 @@ import kotlin.math.abs
 
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(qualifiers = "w192dp-h192dp-round-xhdpi")
+@Config(qualifiers = "de-w192dp-h192dp-round-xhdpi")
 class WatchCompanionTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun displayLanguageCanBeChangedWhileCoreIsOffline() {
+        val choice = mutableStateOf("de")
+        compose.setContent {
+            ProvideUiLanguage(choice.value) {
+                JsosWatchTheme(colors = WatchCoreColors) {
+                    WatchCompanion(CompanionState("", current = false), "14:00", false, false,
+                        read = {}, stopReading = {}, command = { _, _, _ -> }, dictate = {}, discard = {}, reviewed = {},
+                        uiLanguage = choice.value, selectUiLanguage = { choice.value = it })
+                }
+            }
+        }
+        compose.onNodeWithText("Regie").performClick()
+        compose.onNodeWithContentDescription("Weitere Werkzeuge").performClick()
+        compose.onNodeWithText("Oberflächensprache").performScrollTo().performClick()
+        compose.onNodeWithText("English").performScrollTo().performClick()
+        compose.onNodeWithText("Display language").assertExists()
+        compose.onNodeWithText("System").performScrollTo().assertExists()
+    }
+
     @Test fun opticalCentersOn192Dp() = centeredGlyphs()
 
-    @Test @Config(qualifiers = "w216dp-h216dp-round-xhdpi")
+    @Test @Config(qualifiers = "de-w216dp-h216dp-round-xhdpi")
     fun opticalCentersOn216Dp() = centeredGlyphs()
 
     private fun centeredGlyphs() {

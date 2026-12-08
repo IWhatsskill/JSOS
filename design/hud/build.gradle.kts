@@ -9,6 +9,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":design:localization"))
     implementation(project(":core:hud-document"))
     implementation(project(":design:fonts"))
     implementation(project(":design:icons"))

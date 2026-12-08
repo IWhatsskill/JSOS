@@ -1,5 +1,7 @@
 package com.jsos.design.phone.screens
 
+import com.jsos.design.localization.uiString
+import com.jsos.design.phone.R
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -19,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.jsos.design.icons.JsosIcons
+import com.jsos.design.localization.UiLanguagePicker
 import com.jsos.design.phone.JsosPhoneTheme
 import com.jsos.design.phone.LocalSelectPhoneWorld
 import com.jsos.design.phone.PhoneColorWorld
@@ -35,30 +38,38 @@ import com.jsos.design.phone.components.SectionLabel
 import com.jsos.design.phone.components.SettingsRow
 import com.jsos.design.phone.components.VoiceCard
 
-enum class PhoneSettingsPage(val title: String) {
-    Overview("Einstellungen"),
-    Gateway("Gateway"),
-    Hud("HUD Link"),
-    HudNotifications("Benachrichtigungen"),
-    Reply("Antwortmodus"),
-    Tts("Vorlesen"),
-    Recognition("Spracherkennung"),
-    Appearance("Darstellung"),
-    Status("Gerätestatus"),
+enum class PhoneSettingsPage(val titleRes: Int) {
+    Overview(R.string.jsos_phone_settings),
+    Gateway(R.string.jsos_phone_gateway),
+    Hud(R.string.jsos_phone_hud_link),
+    HudNotifications(R.string.jsos_phone_notifications),
+    Reply(R.string.jsos_phone_reply_mode),
+    Tts(R.string.jsos_phone_read_aloud),
+    Recognition(R.string.jsos_phone_recognition),
+    Appearance(R.string.jsos_phone_appearance),
+    Status(R.string.jsos_phone_device_status),
 }
 
-private val hudMenuOptions = listOf(
-    VoiceOption("classic", "Klassisch", "Menüleiste unter dem Chat"),
-    VoiceOption("rokid", "Rokid", "Freies Home. Nach rechts zum App-Karussell wischen."),
-    VoiceOption("jarvis", "Bogen", "Freie App-Symbole mit einem Bogen unter der Auswahl."),
+data class PhoneSettingsLink(
+    val title: String,
+    val detail: String? = null,
+    val onOpen: () -> Unit,
 )
 
-private val hudLayoutOptions = listOf(
-    VoiceOption("classic", "Ist-Stand", "Die gewohnte Ansicht auf der Brille"),
-    VoiceOption("focus", "Fokus", "Die aktuelle Antwort in großer Schrift"),
-    VoiceOption("dialog", "Dialog", "Fragen und Antworten im Zusammenhang"),
-    VoiceOption("glance", "Freisicht", "Rahmenloser Gesprächsverlauf mit Frage und Antwort"),
-    VoiceOption("rokid_chat", "Rokid Chat", "Frage und Antwort in einer gemeinsamen grünen Karte"),
+@Composable
+private fun hudMenuOptions() = listOf(
+    VoiceOption("classic", uiString(R.string.jsos_phone_classic), uiString(R.string.jsos_phone_classic_description)),
+    VoiceOption("rokid", "Rokid", uiString(R.string.jsos_phone_rokid_description)),
+    VoiceOption("jarvis", uiString(R.string.jsos_phone_arc), uiString(R.string.jsos_phone_arc_description)),
+)
+
+@Composable
+private fun hudLayoutOptions() = listOf(
+    VoiceOption("classic", uiString(R.string.jsos_phone_current_layout), uiString(R.string.jsos_phone_current_layout_description)),
+    VoiceOption("focus", uiString(R.string.jsos_phone_focus), uiString(R.string.jsos_phone_focus_description)),
+    VoiceOption("dialog", uiString(R.string.jsos_phone_dialog), uiString(R.string.jsos_phone_dialog_description)),
+    VoiceOption("glance", uiString(R.string.jsos_phone_glance), uiString(R.string.jsos_phone_glance_description)),
+    VoiceOption("rokid_chat", "Rokid Chat", uiString(R.string.jsos_phone_rokid_chat_description)),
 )
 
 @Composable
@@ -81,6 +92,10 @@ fun SettingsScreen(
     mapsAccess: (@Composable () -> Unit)? = null,
     hudNotifications: (@Composable () -> Unit)? = null,
     measurementAccess: (@Composable () -> Unit)? = null,
+    uiLanguageTag: String = "",
+    onUiLanguageChange: (String) -> Unit = {},
+    diagnostics: (@Composable () -> Unit)? = null,
+    toolSettings: List<PhoneSettingsLink> = emptyList(),
 ) {
     var localPage by rememberSaveable(page) { mutableStateOf(page) }
     val active = if (onPage == null) localPage else page
@@ -88,13 +103,13 @@ fun SettingsScreen(
     JsosScaffold(
         activeTab = JsosTab.Settings,
         onTab = onTab,
-        subtitle = active.title,
+        subtitle = uiString(active.titleRes),
         scroll = active != PhoneSettingsPage.HudNotifications,
         headerTrailing = {
             if (active == PhoneSettingsPage.Overview) {
                 Text(state.version, style = JsosPhoneTheme.typography.monoMeta, color = JsosPhoneTheme.colors.muted)
             } else {
-                PillButton("Zurück", onClick = { open(if (active == PhoneSettingsPage.HudNotifications) PhoneSettingsPage.Hud else PhoneSettingsPage.Overview) })
+                PillButton(uiString(R.string.jsos_phone_back), onClick = { open(if (active == PhoneSettingsPage.HudNotifications) PhoneSettingsPage.Hud else PhoneSettingsPage.Overview) })
             }
         },
     ) {
@@ -102,32 +117,44 @@ fun SettingsScreen(
             PhoneSettingsPage.Overview -> {
                 val links =
                     listOfNotNull(
-                        state.gateway?.let { PhoneSettingsPage.Gateway to it.status },
-                        state.hud?.let { PhoneSettingsPage.Hud to it.status },
+                        state.gateway?.let { settingsLink(PhoneSettingsPage.Gateway, it.status, open) },
+                        state.hud?.let {
+                            val detail = uiString(
+                                R.string.jsos_phone_setting_with_state,
+                                it.status,
+                                uiString(R.string.jsos_phone_hud_settings_summary),
+                            )
+                            settingsLink(PhoneSettingsPage.Hud, detail, open)
+                        },
                     )
-                SettingsGroup("Verbindungen", links, open)
-                val audio =
-                    listOfNotNull(
-                        PhoneSettingsPage.Reply to if (state.replyMode == ReplyMode.Speak) "Text und Sprache" else "Nur Text",
-                        voice?.let { PhoneSettingsPage.Tts to it.provider.title },
-                        recognition?.let { form ->
-                            PhoneSettingsPage.Recognition to (form.options.firstOrNull { it.id == form.choice }?.name ?: form.choice)
-                        } ?: state.rows.firstOrNull { it.section == LANGUAGE_SECTION }?.let { PhoneSettingsPage.Recognition to it.title },
-                    )
-                SettingsGroup("Sprache", audio, open)
+                SettingsGroup(uiString(R.string.jsos_phone_connections), links)
+                val reply = if (state.replyMode == ReplyMode.Speak) {
+                    uiString(R.string.jsos_phone_text_voice)
+                } else {
+                    uiString(R.string.jsos_phone_text_only)
+                }
+                val recognitionLabel = recognition?.let { form ->
+                    form.options.firstOrNull { it.id == form.choice }?.name ?: form.choice
+                } ?: state.rows.firstOrNull { it.section == LANGUAGE_SECTION }?.title
+                val audio = listOfNotNull(
+                    settingsLink(PhoneSettingsPage.Reply, reply, open),
+                    voice?.let { settingsLink(PhoneSettingsPage.Tts, it.provider.title, open) },
+                    recognitionLabel?.let { settingsLink(PhoneSettingsPage.Recognition, it, open) },
+                )
+                SettingsGroup(uiString(R.string.jsos_phone_speech), audio)
+                SettingsGroup(uiString(R.string.jsos_phone_tools), toolSettings, columns = 1)
                 SettingsGroup(
-                    "System",
+                    uiString(R.string.jsos_phone_system),
                     listOf(
-                        PhoneSettingsPage.Appearance to JsosPhoneTheme.world.label,
-                        PhoneSettingsPage.Status to "Watch und Diagnose",
+                        settingsLink(PhoneSettingsPage.Appearance, uiString(R.string.jsos_phone_appearance_settings_summary), open),
+                        settingsLink(PhoneSettingsPage.Status, uiString(R.string.jsos_phone_permissions_and_diagnostics), open),
                     ),
-                    open,
                 )
             }
             PhoneSettingsPage.Gateway -> state.gateway?.let { GatewayLinkCard(form = it, actions = actions) }
             PhoneSettingsPage.Hud -> {
                 if (hudNotifications != null) {
-                    SettingsRow(SettingsRowState(section = "HUD", title = "Benachrichtigungen", detail = "Apps für die Brille auswählen")) {
+                    SettingsRow(SettingsRowState(section = "HUD", title = uiString(R.string.jsos_phone_notifications), detail = uiString(R.string.jsos_phone_choose_glasses_apps))) {
                         open(PhoneSettingsPage.HudNotifications)
                     }
                 }
@@ -140,7 +167,7 @@ fun SettingsScreen(
             PhoneSettingsPage.Recognition -> {
                 recognition?.let { RecognitionCard(form = it, actions = recognitionActions) }
                 if (state.languages.isNotEmpty()) {
-                    JsosCard { ChoiceField("Sprache", state.language, state.languages, actions.onLanguage) }
+                    JsosCard { ChoiceField(uiString(R.string.jsos_phone_speech_language), state.language, state.languages, actions.onLanguage) }
                 } else {
                     state.rows.filter { it.section == LANGUAGE_SECTION }.forEach { row ->
                         SettingsRow(row) { actions.onRow(row.section) }
@@ -148,11 +175,12 @@ fun SettingsScreen(
                 }
             }
             PhoneSettingsPage.Appearance -> {
+                JsosCard { UiLanguagePicker(selectedTag = uiLanguageTag, onSelected = onUiLanguageChange) }
                 val select = LocalSelectPhoneWorld.current
                 if (select != null) {
                     JsosCard {
                         ChoiceField(
-                            label = "Farbstimmung",
+                            label = uiString(R.string.jsos_phone_theme),
                             value = JsosPhoneTheme.world.id,
                             options = PhoneColorWorld.entries.map { VoiceOption(it.id, it.label) },
                             onSelect = { select(PhoneColorWorld.fromId(it)) },
@@ -162,9 +190,9 @@ fun SettingsScreen(
                 if (hudLayout != null) {
                     JsosCard {
                         ChoiceField(
-                            label = "HUD-Ansicht",
+                            label = uiString(R.string.jsos_phone_hud_layout),
                             value = hudLayout,
-                            options = hudLayoutOptions,
+                            options = hudLayoutOptions(),
                             onSelect = onHudLayoutChange,
                         )
                     }
@@ -172,11 +200,11 @@ fun SettingsScreen(
                 if (weatherEnabled != null) {
                     JsosCard {
                         ChoiceField(
-                            label = "Standortwetter",
+                            label = uiString(R.string.jsos_phone_local_weather),
                             value = if (weatherEnabled) "on" else "off",
                             options = listOf(
-                                VoiceOption("off", "Aus"),
-                                VoiceOption("on", "Ein", "Bei verbundener Brille auch mit gesperrtem Pixel: gerundeter Standort für Wetterdaten von Open-Meteo."),
+                                VoiceOption("off", uiString(R.string.jsos_phone_off)),
+                                VoiceOption("on", uiString(R.string.jsos_phone_on), uiString(R.string.jsos_phone_weather_description)),
                             ),
                             onSelect = { onWeatherChange(it == "on") },
                         )
@@ -185,53 +213,65 @@ fun SettingsScreen(
                 if (hudMenuStyle != null) {
                     JsosCard {
                         ChoiceField(
-                            label = "Menüstil",
+                            label = uiString(R.string.jsos_phone_menu_style),
                             value = hudMenuStyle,
-                            options = hudMenuOptions,
+                            options = hudMenuOptions(),
                             onSelect = onHudMenuStyleChange,
                         )
                     }
                 }
                 mapsAccess?.invoke()
             }
-            PhoneSettingsPage.Status -> state.rows.filterNot { it.section == LANGUAGE_SECTION }.forEach { row ->
-                SettingsRow(row, onClick = if (row.section in STATUS_SECTIONS) null else ({ actions.onRow(row.section) }))
+            PhoneSettingsPage.Status -> {
+                if (diagnostics != null) {
+                    diagnostics()
+                } else {
+                    state.rows.filterNot { it.section == LANGUAGE_SECTION }.forEach { row ->
+                        SettingsRow(row, onClick = if (row.section in STATUS_SECTIONS) null else ({ actions.onRow(row.section) }))
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
+private fun settingsLink(page: PhoneSettingsPage, detail: String, onOpen: (PhoneSettingsPage) -> Unit) =
+    PhoneSettingsLink(uiString(page.titleRes), detail) { onOpen(page) }
+
+@Composable
 private fun SettingsGroup(
     title: String,
-    entries: List<Pair<PhoneSettingsPage, String>>,
-    open: (PhoneSettingsPage) -> Unit,
+    entries: List<PhoneSettingsLink>,
+    columns: Int = 2,
 ) {
     if (entries.isEmpty()) return
     SectionLabel(title)
-    entries.chunked(2).forEach { pair ->
+    entries.chunked(columns).forEach { row ->
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            pair.forEach { (page, detail) ->
+            row.forEach { entry ->
                 JsosCard(
-                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 76.dp).clickable { open(page) },
+                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 76.dp).clickable(onClick = entry.onOpen),
                     emphasized = false,
                     padding = androidx.compose.foundation.layout.PaddingValues(12.dp),
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
-                                page.title,
+                                entry.title,
                                 modifier = Modifier.weight(1f),
                                 style = JsosPhoneTheme.typography.button,
                                 color = JsosPhoneTheme.colors.text,
                             )
                             Icon(JsosIcons.ChevronRight, null, tint = JsosPhoneTheme.colors.accent, modifier = Modifier.padding(2.dp))
                         }
-                        Text(detail, style = JsosPhoneTheme.typography.bodySmall, color = JsosPhoneTheme.colors.muted)
+                        entry.detail?.let { detail ->
+                            Text(detail, style = JsosPhoneTheme.typography.bodySmall, color = JsosPhoneTheme.colors.muted)
+                        }
                     }
                 }
             }
-            if (pair.size == 1) Spacer(Modifier.weight(1f))
+            if (row.size < columns) Spacer(Modifier.weight(1f))
         }
     }
 }

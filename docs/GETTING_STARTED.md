@@ -1,11 +1,19 @@
-# Set up JSOS on your devices
+# Set up JSOS V2 on your devices
+
+Download the Core, HUD, and optional Watch APKs for the same version from [GitHub Releases](https://github.com/IWhatsskill/JSOS/releases). Verify their published SHA-256 checksums before installing. The release page lists its tested package versions.
 
 ## Set up a new installation
 
 1. Install Core on your Android phone, the HUD app on your Rokid glasses, and the optional Watch app on your Wear OS watch. You can use Hi Rokid on your phone to install the HUD app. Pair your watch with your phone. The Core and Watch apps must use the same build variant and signing certificate.
-2. Open Core and choose **Gateway einrichten** (Set up gateway). Enter the address and credentials for an OpenClaw gateway your phone can reach. If you enter a complete TLS address such as `wss://gateway.example.org`, Core keeps the supplied scheme. Choose **SAVE & CONNECT**. If your gateway asks you to approve the device, approve JSOS in your gateway's administration interface and reconnect.
+2. Open Core and choose **Set up gateway**. Enter the address and credentials for an OpenClaw gateway your phone can reach. If you enter a complete TLS address such as `wss://gateway.example.org`, Core keeps the supplied scheme. Choose **SAVE & CONNECT**. If your gateway asks you to approve the device, approve JSOS in your gateway's administration interface and reconnect.
 3. Open Chat, select a session of your own for testing, and send a short message. Wait for the first reply. Chat works without speech provider keys. Enter your own provider keys if you want to use cloud speech features.
 4. On the Deck, open **HUD Link** and authorize the connection to the glasses you already paired in Hi Rokid. Direct Rokid mode requires the appropriate developer credentials. If you use a watch, open its companion app and check that Core is online and the watch shows the same session as the phone.
+
+## Check a HUD question or approval
+
+Ask your gateway agent a question from Core and open the same session in the HUD. If a supported **Ask User** card appears, choose one of the answers with the ring. Review the action shown on an **Approval** card before confirming. The available choices depend on your gateway.
+
+To keep the normal HUD chat listening between turns, open the chat tools and choose **Keep listening**. Select **Stop** in that menu when finished. Enable read-aloud in the HUD audio settings to hear replies.
 
 ## Update from public JSOS 2.x
 

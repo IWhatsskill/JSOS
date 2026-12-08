@@ -1,5 +1,6 @@
 package com.jsos.design.phone.screens
 
+import com.jsos.design.localization.uiString
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -58,11 +59,11 @@ internal fun copyChatText(context: Context, text: String) {
     clipboard.setPrimaryClip(ClipData.newPlainText("JSOS", text))
 }
 
-internal fun pasteChatText(context: Context, insert: (String) -> Unit) {
+internal fun pasteChatText(context: Context, emptyMessage: String, insert: (String) -> Unit) {
     val clipboard = context.getSystemService(ClipboardManager::class.java)
     val clip = clipboard?.primaryClip
     val text = if (clip != null && clip.itemCount > 0) clip.getItemAt(0).text?.toString() else null
-    if (!text.isNullOrEmpty()) insert(text) else Toast.makeText(context, "Kein Text in der Zwischenablage", Toast.LENGTH_SHORT).show()
+    if (!text.isNullOrEmpty()) insert(text) else Toast.makeText(context, emptyMessage, Toast.LENGTH_SHORT).show()
 }
 
 @Composable
@@ -114,12 +115,12 @@ internal fun ConversationMessage(
                 }
                 Box {
                     IconButton(onClick = { actionsOpen = true }, modifier = Modifier.size(36.dp)) {
-                        Icon(JsosIcons.More, "Nachrichtenaktionen", Modifier.size(16.dp), tint = c.muted)
+                        Icon(JsosIcons.More, uiString(R.string.jsos_phone_message_actions), Modifier.size(16.dp), tint = c.muted)
                     }
                     DropdownMenu(expanded = actionsOpen, onDismissRequest = { actionsOpen = false }) {
-                        DropdownMenuItem(text = { Text("Kopieren") }, onClick = { actionsOpen = false; copyChatText(context, message.text) })
-                        DropdownMenuItem(text = { Text("In Eingabe übernehmen") }, onClick = { actionsOpen = false; onInsert(message.text) })
-                        DropdownMenuItem(text = { Text("Zitieren") }, onClick = {
+                        DropdownMenuItem(text = { Text(uiString(R.string.jsos_phone_copy)) }, onClick = { actionsOpen = false; copyChatText(context, message.text) })
+                        DropdownMenuItem(text = { Text(uiString(R.string.jsos_phone_insert_input)) }, onClick = { actionsOpen = false; onInsert(message.text) })
+                        DropdownMenuItem(text = { Text(uiString(R.string.jsos_phone_quote)) }, onClick = {
                             actionsOpen = false
                             onInsert(message.text.lineSequence().joinToString("\n") { "> " + it } + "\n\n")
                         })

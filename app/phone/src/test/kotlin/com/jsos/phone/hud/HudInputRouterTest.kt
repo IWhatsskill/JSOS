@@ -2,6 +2,7 @@ package com.jsos.phone.hud
 
 import com.jsos.core.hud.document.HudDocument
 import com.jsos.core.hud.document.HudDocumentLimits
+import com.jsos.core.hud.document.HudCompanionPhase
 import com.jsos.core.hud.document.HudLayouts
 import com.jsos.core.hud.document.HudMenuStyles
 import com.jsos.core.hud.document.HudPatch
@@ -32,6 +33,10 @@ import com.jsos.core.protocol.HudInputKinds
 import com.jsos.core.protocol.HudInputSources
 import com.jsos.core.protocol.ProtocolJson
 import com.jsos.core.protocol.SurfaceTypes
+import com.jsos.extension.phone.ChatHandoff
+import com.jsos.extension.phone.HandoffChat
+import com.jsos.extension.phone.HandoffMessage
+import com.jsos.extension.phone.HandoffTranscript
 import com.jsos.extension.phone.ExtensionHudApp
 import com.jsos.extension.phone.ExtensionHudBox
 import com.jsos.extension.phone.ExtensionHudEntry
@@ -59,6 +64,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.buildJsonObject
@@ -96,16 +102,30 @@ class HudInputRouterTest {
     private var voiceCalls = 0
     private var photoCalls = 0
     private var darkVoiceCalls = 0
+    private var hudHiddenCalls = 0
+    private var ringExtensionCalls = 0
     private val darkStates = mutableListOf<Boolean>()
+    private val noticeActions = mutableListOf<Pair<String, Boolean>>()
     private val router =
         HudInputRouter(
             client,
             projection,
             onVoice = { voiceCalls++ },
             onPhoto = { photoCalls++ },
+            onRingExtension = { ringExtensionCalls++ },
+            onAppNoticeAction = { id, open -> noticeActions += id to open },
+            onHudHidden = { hudHiddenCalls++ },
             onManualDarkChanged = { darkStates += it },
             onDarkVoice = { darkVoiceCalls++ },
         )
+
+    @Test
+    fun `a locally hidden HUD can close continuous capture without routing a ring action`() {
+        input(HudInputKinds.HUD_HIDDEN, HudInputSources.RING)
+        input(HudInputKinds.HUD_HIDDEN, HudInputSources.HUD)
+        assertEquals(1, hudHiddenCalls)
+        assertEquals(0, voiceCalls)
+    }
 
     @After
     fun tearDown() {
@@ -122,13 +142,53 @@ class HudInputRouterTest {
     private fun input(
         kind: String,
         source: String = HudInputSources.TOUCHPAD,
+        noticeId: String? = null,
     ) = router.handle(
         Envelope(
             type = SurfaceTypes.HUD_INPUT,
             seq = 1,
-            body = ProtocolJson.codec.encodeToJsonElement(HudInputBody.serializer(), HudInputBody(kind, source)),
+            body = ProtocolJson.codec.encodeToJsonElement(HudInputBody.serializer(), HudInputBody(kind, source, noticeId = noticeId)),
         ),
     )
+
+    @Test
+    fun `the ring opens and dismisses only a tagged notice`() {
+        input(HudInputKinds.APP_NOTICE_OPEN, HudInputSources.RING, "notice-1")
+        input(HudInputKinds.APP_NOTICE_DISMISS, HudInputSources.RING, "notice-2")
+
+        assertEquals(listOf("notice-1" to true, "notice-2" to false), noticeActions)
+    }
+
+    @Test
+    fun `notice actions ignore other sources and missing or invalid IDs`() {
+        for (kind in listOf(HudInputKinds.APP_NOTICE_OPEN, HudInputKinds.APP_NOTICE_DISMISS)) {
+            for (source in listOf(HudInputSources.TOUCHPAD, HudInputSources.KEY, HudInputSources.HUD)) {
+                input(kind, source, "notice-1")
+            }
+            for (id in listOf(null, "", "with space", "with.dot", "a".repeat(65))) {
+                input(kind, HudInputSources.RING, id)
+            }
+        }
+
+        assertTrue(noticeActions.isEmpty())
+    }
+
+    @Test
+    fun `a notice ID cannot fall through to an unrelated input route`() {
+        input(HudInputKinds.PHOTO, HudInputSources.RING, "notice-1")
+        input(HudInputKinds.VOICE, HudInputSources.RING, "notice-1")
+        input(HudInputKinds.RING_EXTENSION, HudInputSources.RING, "notice-1")
+        input(HudInputKinds.DARK_VOICE, HudInputSources.RING, "notice-1")
+        input(HudInputKinds.MANUAL_DARK_ON, HudInputSources.HUD, "notice-1")
+        input(HudInputKinds.MANUAL_DARK_OFF, HudInputSources.HUD, "notice-1")
+
+        assertEquals(0, photoCalls)
+        assertEquals(0, voiceCalls)
+        assertEquals(0, ringExtensionCalls)
+        assertEquals(0, darkVoiceCalls)
+        assertTrue(darkStates.isEmpty())
+        assertTrue(noticeActions.isEmpty())
+    }
 
     @Test
     fun `manual display state comes from the HUD and not a ring gesture`() {
@@ -291,15 +351,23 @@ class HudInputRouterTest {
             debounceMs = 30,
             menuIdleMs = 600,
         )
+    private var onNewHudChat: () -> Unit = { calls += "new session" }
     private val menuRouter =
         HudInputRouter(
             client,
             glasses,
             prompts = cards,
             onVoice = { calls += "voice" },
+            onContinuousListen = {
+                calls += "continuous"
+                menuState.value = menuState.value.copy(continuousListening = !menuState.value.continuousListening)
+            },
             onPhoto = { calls += "photo" },
+            onPhotoAnalysis = { calls += "analyze photo" },
             onTts = { calls += "tts" },
             onTtsSource = { calls += "source" },
+            onTtsOut = { calls += "tts out" },
+            onUiLanguage = { calls += "language $it" },
             onCommand = { calls += "command $it" },
             onDisplay = { calls += "display $it" },
             onAr = { calls += "ar $it" },
@@ -309,7 +377,7 @@ class HudInputRouterTest {
             onClearText = { calls += "clear" },
             onExit = { calls += "exit" },
             onHudClosed = { calls += "closed" },
-            onNewSession = { calls += "new session" },
+            onNewSession = { onNewHudChat() },
             onSendMode = { calls += "send mode" },
             onMeasurement = { id ->
                 calls += "measurement $id"
@@ -337,6 +405,8 @@ class HudInputRouterTest {
                 calls += "show model $ref"
                 hiddenModels.value = hiddenModels.value - ref
             },
+            readyHudPeer = { (runtime.hudLink.value as? HudLinkState.Ready)?.peerSession },
+            localHudSession = { "test-core" },
         )
 
     private fun menuInput(
@@ -421,6 +491,148 @@ class HudInputRouterTest {
         runtime.hudLink.value = HudLinkState.Ready(CarrierKind.HI_ROKID, "3.0.0-dev")
         // The first picture means the projection has the sessions and the models.
         awaitDocument { true }
+    }
+
+    @Test
+    fun `launch opens the active gateway chat at the newest entry instead of an extension`() = runBlocking<Unit> {
+        display.value = HudDisplay(menuStyle = HudMenuStyles.ROKID)
+        gateway.history = (0..5).map {
+            FakeGateway.historyMessage(if (it % 2 == 0) "user" else "assistant", "Eintrag $it", 1_000L + it)
+        }
+        val app = FakeHudApp()
+        appsFlow.value = listOf(app)
+        linkedGlasses(sessions = 2)
+        val session = "agent:review:main"
+        client.switchSession(session, loadHistory = false)
+        val history = client.loadHistory(session)
+        assertEquals(6, history.size)
+        awaitDocument { menuOf(it)?.items?.any { item -> item.label == app.launcherLabel } == true }
+        glasses.showChat()
+        val newest = awaitDocument { texts(it).lastOrNull() == "Eintrag 5" }
+        glasses.openApp(app.id)
+        assertEquals(app, glasses.openApp)
+        val extension = awaitDocument { it.revision > newest.revision && texts(it).lastOrNull() == "Hallo aus dem Raum" }
+
+        countedInput(HudInputKinds.OPEN_CHAT, 1, source = HudInputSources.HUD)
+
+        val opened = awaitDocument { it.revision > extension.revision && it.input == 1L }
+        assertEquals("Eintrag 5", texts(opened).last())
+        assertNull(glasses.openApp)
+        assertNull(menuOf(opened))
+        assertEquals(HudFocus.Content, glasses.focus)
+        assertEquals(session, client.currentSessionKey.value)
+    }
+
+    @Test
+    fun `an opted-in conversation delivers explicit wait and chat height controls`() = runBlocking<Unit> {
+        display.value = HudDisplay(layout = HudLayouts.ROKID_CHAT, menuStyle = HudMenuStyles.ROKID)
+        val app = FakeHudApp()
+        app.view.value = app.view.value.copy(
+            busy = true,
+            awaitingReply = true,
+            conversationControls = true,
+        )
+        appsFlow.value = listOf(app)
+        linkedGlasses()
+        awaitDocument { menuOf(it)?.items?.any { item -> item.label == app.launcherLabel } == true }
+
+        glasses.openApp(app.id)
+        val waiting = awaitDocument { it.view.awaitingReply == true }
+        assertEquals(HudCompanionPhase.THINKING, waiting.view.companion)
+        assertTrue(waiting.view.chatHeightControl)
+
+        // Other participants may still be busy once the first real answer has arrived.
+        app.view.value = app.view.value.copy(awaitingReply = false)
+        val finished = awaitDocument { it.view.awaitingReply == false }
+        assertEquals(HudCompanionPhase.IDLE, finished.view.companion)
+    }
+
+    @Test
+    fun `a launch before the first projection applies after the initial menu style`() = runBlocking<Unit> {
+        display.value = HudDisplay(menuStyle = HudMenuStyles.ROKID)
+        runtime.hudLink.value = HudLinkState.Ready(CarrierKind.HI_ROKID, "3.0.0-dev")
+        countedInput(HudInputKinds.OPEN_CHAT, 1, source = HudInputSources.HUD)
+        glasses.start()
+
+        val opened = awaitDocument { it.input == 1L }
+        assertEquals(HudMenuStyles.ROKID, opened.view.menuStyle)
+        assertNull(menuOf(opened))
+        assertEquals(HudFocus.Content, glasses.focus)
+    }
+
+    @Test
+    fun `a repeated launch and ordinary sync keep the wearers new focus`() = runBlocking<Unit> {
+        display.value = HudDisplay(menuStyle = HudMenuStyles.ROKID)
+        linkedGlasses()
+        countedInput(HudInputKinds.OPEN_CHAT, 1, source = HudInputSources.HUD)
+        awaitDocument { it.input == 1L }
+        glasses.showApps()
+        val apps = awaitDocument { menuOf(it)?.let { bar -> bar.launcher && bar.selected >= 0 } == true }
+
+        countedInput(HudInputKinds.OPEN_CHAT, 1, source = HudInputSources.HUD)
+        val retry = awaitDocument { it.revision > apps.revision }
+        assertEquals("apps", retry.windowKey)
+        assertEquals(1L, retry.input)
+
+        countedInput(HudInputKinds.OPEN_CHAT, 2, source = HudInputSources.RING)
+        menuInput(HudInputKinds.SYNC, source = HudInputSources.HUD)
+        val synced = awaitDocument { it.revision > retry.revision }
+        assertEquals("apps", synced.windowKey)
+        assertEquals(1L, synced.input)
+    }
+
+    @Test
+    fun `launch while a prompt is pending keeps the prompt on screen`() = runBlocking<Unit> {
+        display.value = HudDisplay(menuStyle = HudMenuStyles.ROKID)
+        linkedGlasses()
+        waitingApprovals.value = listOf(PendingApproval(id = "a", kind = ApprovalKind.EXEC, command = "ls"))
+        val approval = awaitDocument { listPanelOf(it)?.alert == true }
+
+        countedInput(HudInputKinds.OPEN_CHAT, 1, target = null, source = HudInputSources.HUD)
+
+        val response = awaitDocument { it.input == 1L }
+        assertEquals(approval.view.windowId, response.view.windowId)
+        assertEquals(listPanelOf(approval), listPanelOf(response))
+        assertTrue(calls.none { it.startsWith("decide ") })
+        waitingApprovals.value = emptyList()
+        awaitDocument { it.revision > response.revision && listPanelOf(it) == null }
+        assertEquals(HudFocus.Content, glasses.focus)
+    }
+
+    @Test
+    fun `a notice opens only its delivered chat window and closing returns to that chat`() = runBlocking<Unit> {
+        display.value = HudDisplay(layout = HudLayouts.ROKID_CHAT)
+        val app = FakeHudApp()
+        appsFlow.value = listOf(app)
+        linkedGlasses(sessions = 2)
+        val chat = checkNotNull(client.currentSessionKey.value)
+        val peer = (runtime.hudLink.value as HudLinkState.Ready).peerSession
+        val window = withTimeout(5_000) {
+            var current = glasses.noticeWindow(peer)
+            while (current == null) {
+                delay(10)
+                current = glasses.noticeWindow(peer)
+            }
+            checkNotNull(current)
+        }
+        var preparations = 0
+        fun prepare(): Boolean {
+            preparations++
+            return true
+        }
+
+        assertFalse(glasses.openNoticeApp(app.id, "notice-stale", peer, window + 1, ::prepare))
+        assertEquals(0, preparations)
+        assertTrue(glasses.openNoticeApp(app.id, "notice-live", peer, window, ::prepare))
+        val opened = awaitDocument { it.view.noticeApp == "notice-live" }
+        assertEquals(app, glasses.openApp)
+        assertEquals(1, preparations)
+
+        glasses.closeApp()
+        awaitDocument { it.revision > opened.revision && it.view.noticeApp == null }
+        assertNull(glasses.openApp)
+        assertEquals(HudFocus.Content, glasses.focus)
+        assertEquals(chat, client.currentSessionKey.value)
     }
 
     @Test
@@ -522,7 +734,10 @@ class HudInputRouterTest {
         runBlocking<Unit> {
             val first = FakeHudApp("first-room")
             val second = FakeHudApp("second-room")
-            first.view.value = first.view.value.copy(lists = first.view.value.lists + ("another" to first.view.value.lists.getValue("agents")))
+            val longName = "Forschungsrunde für Kameratests und Spracherkennung"
+            val original = first.view.value.lists.getValue("agents")
+            val agents = original.copy(rows = listOf(original.rows.first().copy(label = longName)) + original.rows.drop(1))
+            first.view.value = first.view.value.copy(lists = mapOf("agents" to agents, "another" to agents))
             appsFlow.value = listOf(first, second)
             linkedGlasses()
             glasses.openMenu()
@@ -534,14 +749,20 @@ class HudInputRouterTest {
             assertEquals(one.windowKey, change.windowKey)
             assertTrue(glasses.openAppList("agents"))
             val list = sent.last()
+            assertEquals(longName, listPanelOf(list)?.rows?.firstOrNull()?.primary)
             menuInput(HudInputKinds.NEWER)
             assertEquals(list.windowKey, sent.last().windowKey)
             assertTrue(glasses.openAppList("another"))
             val nested = sent.last()
             assertEquals(listPanelOf(list)?.title, listPanelOf(nested)?.title)
             assertTrue(list.windowKey != nested.windowKey)
+            menuInput(HudInputKinds.BACK)
+            assertEquals(HudFocus.List(HudList.APP, 1), glasses.focus)
+            val parent = sent.last()
+            assertEquals(listPanelOf(list)?.title, listPanelOf(parent)?.title)
+            assertTrue(parent.windowKey != nested.windowKey)
             glasses.openApp(second.id)
-            val two = awaitDocument { it.revision > nested.revision && it.windowKey.startsWith("content:") }
+            val two = awaitDocument { it.revision > parent.revision && it.windowKey.startsWith("content:") }
             assertTrue(one.windowKey != two.windowKey)
         }
 
@@ -591,7 +812,7 @@ class HudInputRouterTest {
             var number = 0L
             val catalog = menuOf(shown)!!.items.map { it.label }
             assertEquals(listOf("Chat", "Sitzungen", "Workspace", "Notes"), catalog.take(4))
-            assertEquals(listOf("Viewer", "Panelhöhe", "Einstellungen", "JSOS beenden"), catalog.takeLast(4))
+            assertEquals(listOf("Viewer", "HUD-Position", "Einstellungen", "JSOS beenden"), catalog.takeLast(4))
             assertEquals(listOf("Reports", "Files"), catalog.filter { it in setOf("Reports", "Files") })
             assertEquals(catalog.size, catalog.toSet().size)
 
@@ -610,8 +831,8 @@ class HudInputRouterTest {
                 swipe(-1, null) // A left swipe on Home must not wrap straight into Exit.
                 listOf("Chat", "Sitzungen", "Workspace", "Notes").forEach { swipe(1, it) }
                 listOf("Workspace", "Sitzungen", "Chat").forEach { swipe(-1, it) }
-                listOf("JSOS beenden", "Einstellungen", "Panelhöhe", "Viewer").forEach { swipe(-1, it) }
-                listOf("Panelhöhe", "Einstellungen", "JSOS beenden", "Chat").forEach { swipe(1, it) }
+                listOf("JSOS beenden", "Einstellungen", "HUD-Position", "Viewer").forEach { swipe(-1, it) }
+                listOf("HUD-Position", "Einstellungen", "JSOS beenden", "Chat").forEach { swipe(1, it) }
                 countedInput(HudInputKinds.BACK, ++number, source = source)
                 shown = sent.last { it.input == number }
                 assertNull(selected(shown))
@@ -626,7 +847,7 @@ class HudInputRouterTest {
         val viewer = FakeHudApp("camera-app", "Viewer", launcherPosition = -4)
         val missing = HudMenus.launcherEntries(state, listOf(files, viewer, reports))
         assertEquals(listOf("Chat", "Sitzungen"), missing.take(2).map { it.label })
-        assertEquals(listOf("Viewer", "Panelhöhe", "Einstellungen", "JSOS beenden"), missing.takeLast(4).map { it.label })
+        assertEquals(listOf("Viewer", "HUD-Position", "Einstellungen", "JSOS beenden"), missing.takeLast(4).map { it.label })
         assertEquals(listOf("Files", "Reports", "Viewer"), missing.filter { it.action == HudAction.APP }.map { it.label })
         assertEquals(missing.size, missing.distinctBy { it.action to it.value }.size)
 
@@ -642,7 +863,7 @@ class HudInputRouterTest {
         assertEquals(HudDocumentLimits.MAX_LAUNCHER_ITEMS, bounded.size)
         assertEquals(bounded.size, bounded.distinctBy { it.action to it.value }.size)
         assertEquals(listOf("Chat", "Sitzungen", "Workspace", "Notes"), bounded.take(4).map { it.label })
-        assertEquals(listOf("Viewer", "Panelhöhe", "Einstellungen", "JSOS beenden"), bounded.takeLast(4).map { it.label })
+        assertEquals(listOf("Viewer", "HUD-Position", "Einstellungen", "JSOS beenden"), bounded.takeLast(4).map { it.label })
     }
 
     @Test
@@ -650,7 +871,7 @@ class HudInputRouterTest {
         runBlocking<Unit> {
             display.value = HudDisplay(menuStyle = HudMenuStyles.ROKID)
             val reports = FakeHudApp("reports", "Reports")
-            val room = FakeHudApp("room", "Workbench")
+            val room = FakeHudApp("room", "BrainBox")
             val notes = FakeHudApp("notes", "Notes")
             val files = FakeHudApp("files", "Files")
             val extensions = listOf(reports, room, notes, files)
@@ -740,7 +961,7 @@ class HudInputRouterTest {
             fun current() = menuOf(sent.last())!!
             val home = awaitDocument { menuOf(it)?.items?.any { entry -> entry.label == app.launcherLabel } == true }
             assertEquals(HudFocus.Home, glasses.focus)
-            assertTrue(current().items.any { it.label == "Panelhöhe" })
+            assertTrue(current().items.any { it.label == "HUD-Position" })
             assertEquals(-1, current().selected)
             assertTrue(!(home.root as Panel).outlined && (home.root as Panel).children.size == 1)
             assertEquals(HudValidation.Valid, home.validate())
@@ -975,6 +1196,225 @@ class HudInputRouterTest {
         }
 
     @Test
+    fun `direct photo accepts only one ring input for the visible chat and rejects a stale window`() =
+        runBlocking<Unit> {
+            display.value = HudDisplay(layout = HudLayouts.ROKID_CHAT, menuStyle = HudMenuStyles.JARVIS)
+            menuState.value = HudMenuState(photoAnalysisAvailable = true)
+            linkedGlasses()
+            awaitDocument { it.view.segmentedLauncher && menuOf(it)?.selected == -1 }
+            menuInput(HudInputKinds.NEWER)
+            menuInput(HudInputKinds.NEWEST)
+            val shown = awaitDocument { it.view.chatTools != null && menuOf(it) == null }
+            val target = com.jsos.core.protocol.HudPhotoTarget("test-core", shown.view.windowId)
+            fun photo(n: Long, source: String, promptTarget: com.jsos.core.protocol.HudPhotoTarget = target) =
+                menuRouter.handle(Envelope(type = SurfaceTypes.HUD_INPUT, seq = 1,
+                    body = ProtocolJson.codec.encodeToJsonElement(HudInputBody.serializer(),
+                        HudInputBody(HudInputKinds.PHOTO_ANALYSIS, source, n, photoTarget = promptTarget))))
+
+            photo(7, HudInputSources.TOUCHPAD)
+            photo(7, HudInputSources.RING, target.copy(coreSession = "old-core"))
+            assertTrue(calls.isEmpty())
+            photo(7, HudInputSources.RING)
+            photo(7, HudInputSources.RING)
+            assertEquals(listOf("analyze photo"), calls)
+            assertEquals(HudFocus.Content, glasses.focus)
+            client.switchSession("agent:review:another-chat", loadHistory = false)
+            photo(8, HudInputSources.RING)
+            assertEquals(listOf("analyze photo"), calls)
+        }
+
+    @Test
+    fun `the open chat focuses its photo action without entering the launcher or targeting a changed session`() =
+        runBlocking<Unit> {
+            display.value = HudDisplay(layout = HudLayouts.ROKID_CHAT, menuStyle = HudMenuStyles.JARVIS)
+            menuState.value = HudMenuState(photoAnalysisAvailable = true)
+            linkedGlasses()
+            awaitDocument { it.view.segmentedLauncher && menuOf(it)?.selected == -1 }
+            menuInput(HudInputKinds.NEWER)
+            menuInput(HudInputKinds.NEWEST)
+            val collapsed = awaitDocument { it.view.chatTools != null && menuOf(it) == null }
+            assertEquals(ListRow.ACTION_CHAT_PIN, collapsed.view.chatTools!!.items.first().actionId)
+            assertEquals(MenuItem.ACTION_PHOTO_ANALYSIS, collapsed.view.chatTools!!.items[2].actionId)
+            menuInput(HudInputKinds.NEWEST)
+            assertTrue(calls.isEmpty())
+
+            menuInput(HudInputKinds.NEWER)
+            val focused = menuOf(awaitDocument { menuOf(it)?.items == collapsed.view.chatTools!!.items })!!
+            assertFalse(focused.launcher)
+            assertEquals(0, focused.selected)
+            repeat(2) { menuInput(HudInputKinds.NEWER) }
+            assertEquals(HudAction.PHOTO_ANALYSIS, glasses.menuAction()?.action)
+            menuInput(HudInputKinds.NEWEST)
+            assertEquals(listOf("analyze photo"), calls)
+            assertEquals(HudFocus.Content, glasses.focus)
+
+            repeat(3) { menuInput(HudInputKinds.NEWER) }
+            assertEquals(HudAction.PHOTO_ANALYSIS, glasses.menuAction()?.action)
+            client.switchSession("agent:review:another-chat", loadHistory = false)
+            menuInput(HudInputKinds.NEWEST)
+            assertEquals(listOf("analyze photo"), calls)
+        }
+
+    @Test
+    fun `continuous conversation uses normal ring menu selection and focuses STOP during capture`() =
+        runBlocking<Unit> {
+            display.value = HudDisplay(layout = HudLayouts.ROKID_CHAT, menuStyle = HudMenuStyles.JARVIS)
+            menuState.value = HudMenuState(photoAnalysisAvailable = true)
+            linkedGlasses()
+            awaitDocument { it.view.segmentedLauncher && menuOf(it)?.selected == -1 }
+            menuInput(HudInputKinds.NEWER, HudInputSources.RING)
+            menuInput(HudInputKinds.NEWEST, HudInputSources.RING)
+            val tools = awaitDocument { it.view.chatTools != null && menuOf(it) == null }.view.chatTools!!
+            menuInput(HudInputKinds.BACK, HudInputSources.RING)
+            assertEquals(listOf("voice"), calls)
+            menuInput(HudInputKinds.NEWER, HudInputSources.RING)
+            repeat(tools.items.indexOfFirst { it.label == "Keep listening" }) {
+                menuInput(HudInputKinds.NEWER, HudInputSources.RING)
+            }
+            assertEquals(HudAction.CONTINUOUS_LISTEN, glasses.menuAction()?.action)
+            menuInput(HudInputKinds.NEWEST, HudInputSources.RING)
+            dictated.value = HudDictation("Frage", listening = true)
+            val listening = awaitDocument { it.view.continuousListening && stagedOf(it)?.listening == true }
+            val predicted = HudPrediction.swipe(listening, 1, null)!!
+            val predictedMenu = menuOf(predicted)!!
+            assertEquals("STOP", predictedMenu.items[predictedMenu.selected].label)
+            menuInput(HudInputKinds.NEWER, HudInputSources.RING)
+            val actual = menuOf(awaitDocument { menuOf(it)?.items == predictedMenu.items })!!
+            assertEquals(predictedMenu.selected, actual.selected)
+            menuInput(HudInputKinds.NEWEST, HudInputSources.RING)
+            assertEquals(listOf("voice", "continuous", "continuous"), calls)
+            awaitDocument { !it.view.continuousListening }
+        }
+
+    @Test
+    fun `voice only can open and return through the ring while the running conversation keeps STOP`() =
+        runBlocking<Unit> {
+            display.value = HudDisplay(layout = HudLayouts.GLANCE, menuStyle = HudMenuStyles.JARVIS)
+            menuState.value = HudMenuState(photoAnalysisAvailable = true, continuousListening = true)
+            linkedGlasses()
+            awaitDocument { it.view.segmentedLauncher && menuOf(it)?.selected == -1 }
+            menuInput(HudInputKinds.NEWER, HudInputSources.RING)
+            menuInput(HudInputKinds.NEWEST, HudInputSources.RING)
+            val panel = awaitDocument { it.view.chatTools != null && menuOf(it) == null }
+            val key = client.currentSessionKey.value
+
+            menuInput(HudInputKinds.NEWER, HudInputSources.RING)
+            assertEquals(HudAction.CONTINUOUS_LISTEN, glasses.menuAction()?.action)
+            menuInput(HudInputKinds.NEWER, HudInputSources.RING)
+            assertEquals(HudAction.VOICE_VIEW, glasses.menuAction()?.action)
+            menuInput(HudInputKinds.NEWEST, HudInputSources.RING)
+            val head = awaitDocument { it.revision > panel.revision && it.view.voiceOnly }
+            assertEquals(panel.view.windowId, head.view.windowId)
+            assertTrue(head.view.continuousListening)
+            assertFalse(head.view.chatHeightControl)
+            assertFalse(head.view.directPhotoOnTap)
+
+            menuInput(HudInputKinds.NEWER, HudInputSources.RING)
+            assertEquals(HudAction.CONTINUOUS_LISTEN, glasses.menuAction()?.action)
+            menuInput(HudInputKinds.OLDER, HudInputSources.RING)
+            assertEquals("Show chat panel", glasses.menuAction()?.label)
+            menuInput(HudInputKinds.NEWEST, HudInputSources.RING)
+            val returned = awaitDocument { it.revision > head.revision && !it.view.voiceOnly && menuOf(it) == null }
+            assertTrue(returned.view.continuousListening)
+            assertEquals(HudLayouts.GLANCE, returned.view.layout)
+            assertEquals(panel.view.windowId, returned.view.windowId)
+            assertEquals(key, client.currentSessionKey.value)
+            assertTrue(calls.isEmpty())
+        }
+
+    @Test
+    fun `the ring opens all apps both from the chat tools shortcut and by swiping past the last tool`() =
+        runBlocking<Unit> {
+            display.value = HudDisplay(layout = HudLayouts.ROKID_CHAT, menuStyle = HudMenuStyles.JARVIS)
+            menuState.value = HudMenuState(photoAnalysisAvailable = true)
+            linkedGlasses()
+            awaitDocument { it.view.segmentedLauncher && menuOf(it)?.selected == -1 }
+            menuInput(HudInputKinds.NEWER, HudInputSources.RING)
+            menuInput(HudInputKinds.NEWEST, HudInputSources.RING)
+            awaitDocument { it.view.chatTools != null && menuOf(it) == null }
+
+            menuInput(HudInputKinds.NEWER, HudInputSources.RING)
+            val shortcut = menuOf(awaitDocument { menuOf(it)?.launcher == false })!!
+            assertEquals(listOf("Anpinnen", "Apps", "Foto analysieren", "Kamera", "Mikrofon", "Keep listening", "Voice only"), shortcut.items.map { it.label })
+            assertEquals(ListRow.ACTION_CHAT_PIN, shortcut.items.first().actionId)
+
+            menuInput(HudInputKinds.NEWER, HudInputSources.RING)
+            menuInput(HudInputKinds.NEWEST, HudInputSources.RING)
+            assertTrue(glasses.focus is HudFocus.Apps)
+            assertTrue(calls.isEmpty())
+            awaitDocument { menuOf(it)?.launcher == true }
+            menuInput(HudInputKinds.NEWEST, HudInputSources.RING)
+            assertEquals(HudFocus.Content, glasses.focus)
+
+            menuInput(HudInputKinds.NEWER, HudInputSources.RING)
+            repeat(shortcut.items.size) { menuInput(HudInputKinds.NEWER, HudInputSources.RING) }
+            assertTrue(glasses.focus is HudFocus.Apps)
+            assertTrue(calls.isEmpty())
+            val full = menuOf(awaitDocument { menuOf(it)?.launcher == true })!!
+            assertTrue(full.items.size > shortcut.items.size)
+        }
+
+    @Test
+    fun `extension chat tools preserve the app and reject a tap for an old room`() =
+        runBlocking<Unit> {
+            display.value = HudDisplay(layout = HudLayouts.ROKID_CHAT, menuStyle = HudMenuStyles.JARVIS)
+            menuState.value = HudMenuState(photoAnalysisAvailable = true)
+            val app = object : ExtensionHudApp by FakeHudApp("photo-room") {
+                override var photoAnalysisContext: Any = "first room" to 0
+            }
+            appsFlow.value = listOf(app)
+            linkedGlasses()
+            glasses.openApp(app.id)
+            val room = awaitDocument { it.view.chatTools != null && texts(it).contains("Hallo aus dem Raum") }
+            assertEquals(
+                listOf("Anpinnen", "Apps", "Foto analysieren"),
+                room.view.chatTools!!.items.take(3).map { it.label },
+            )
+            assertFalse(room.view.directPhotoOnTap)
+
+            repeat(3) { menuInput(HudInputKinds.NEWER, HudInputSources.RING) }
+            assertEquals(HudAction.PHOTO_ANALYSIS, glasses.menuAction()?.action)
+            app.photoAnalysisContext = "first room" to 2
+            menuInput(HudInputKinds.NEWEST, HudInputSources.RING)
+            assertTrue(calls.isEmpty())
+            assertEquals(app, glasses.openApp)
+
+            glasses.toContent()
+            repeat(3) { menuInput(HudInputKinds.NEWER, HudInputSources.RING) }
+            menuInput(HudInputKinds.NEWEST, HudInputSources.RING)
+            assertEquals(listOf("analyze photo"), calls)
+            assertEquals(app, glasses.openApp)
+
+            repeat(room.view.chatTools!!.items.size) { menuInput(HudInputKinds.NEWER, HudInputSources.RING) }
+            assertEquals(HudAction.VOICE_VIEW, glasses.menuAction()?.action)
+            menuInput(HudInputKinds.NEWER, HudInputSources.RING)
+            assertEquals(HudAction.APP_BACK, glasses.menuAction()?.action)
+            glasses.toContent()
+            repeat(2) { menuInput(HudInputKinds.NEWER, HudInputSources.RING) }
+            menuInput(HudInputKinds.NEWEST, HudInputSources.RING)
+            assertTrue(glasses.focus is HudFocus.Apps)
+            assertNull(glasses.openApp)
+        }
+
+    @Test
+    fun `one tap on photo analysis returns to the chat and invokes only the direct action`() =
+        runBlocking<Unit> {
+            display.value = HudDisplay(menuStyle = HudMenuStyles.JARVIS)
+            menuState.value = HudMenuState(photoAnalysisAvailable = true)
+            linkedGlasses()
+            awaitDocument { it.view.segmentedLauncher && menuOf(it)?.selected == -1 }
+            menuInput(HudInputKinds.NEWER)
+            val root = menuOf(awaitDocument { menuOf(it)?.selected == 0 })!!
+            val entry = root.items.indexOfFirst { it.actionId == MenuItem.ACTION_PHOTO_ANALYSIS }
+            assertTrue(entry > 0)
+            assertEquals("camera", root.items[entry - 1].icon)
+            repeat(entry) { menuInput(HudInputKinds.NEWER, HudInputSources.RING) }
+            menuInput(HudInputKinds.NEWEST, HudInputSources.RING)
+            assertEquals(listOf("analyze photo"), calls)
+            assertEquals(HudFocus.Content, glasses.focus)
+        }
+
+    @Test
     fun `Jarvis launcher routes an explicit metric tap and clears its status from the same list`() =
         runBlocking<Unit> {
             display.value = HudDisplay(menuStyle = HudMenuStyles.JARVIS)
@@ -1006,8 +1446,10 @@ class HudInputRouterTest {
             menuState.value = HudMenuState(appNoticesEnabled = true)
             linkedGlasses()
             glasses.openList(HudList.OPTIONS)
-            val options = awaitDocument { listPanelOf(it)?.rows?.any { r -> r.primary == "APP-MELDUNGEN AN" } == true }
-            val index = listPanelOf(options)!!.rows.indexOfFirst { it.primary == "APP-MELDUNGEN AN" }
+            menuInput(HudInputKinds.NEWER)
+            menuInput(HudInputKinds.NEWEST)
+            val options = awaitDocument { listPanelOf(it)?.rows?.any { r -> r.primary == "APP-MELDUNGEN" && r.valueLabel == "ON" } == true }
+            val index = listPanelOf(options)!!.rows.indexOfFirst { it.primary == "APP-MELDUNGEN" }
             repeat(index) { menuInput(HudInputKinds.NEWER) }
             menuInput(HudInputKinds.NEWEST)
             val picker = awaitDocument { listPanelOf(it)?.title == "APP-MELDUNGEN" }
@@ -1021,7 +1463,7 @@ class HudInputRouterTest {
             menuState.value = menuState.value.copy(appNoticesEnabled = null)
             withTimeout(5_000) { while (glasses.focus !is HudFocus.Menu) delay(5) }
             assertTrue(glasses.rows(HudList.APP_NOTICES).isEmpty())
-            assertTrue(glasses.rows(HudList.OPTIONS).none { it.action == HudAction.APP_NOTICES })
+            assertTrue(glasses.rows(HudList.CHAT_SETTINGS).none { it.action == HudAction.APP_NOTICES })
         }
 
     @Test
@@ -1032,8 +1474,11 @@ class HudInputRouterTest {
             menuInput(HudInputKinds.MENU)
             repeat(4) { menuInput(HudInputKinds.NEWER) }
             menuInput(HudInputKinds.NEWEST)
-            val options = awaitDocument { listPanelOf(it)?.title == "OPTIONS" }
-            val visualIndex = listPanelOf(options)!!.rows.indexOfFirst { it.primary == "PORTRAIT ON" }
+            awaitDocument { listPanelOf(it)?.title == "OPTIONS" }
+            repeat(2) { menuInput(HudInputKinds.NEWER) }
+            menuInput(HudInputKinds.NEWEST)
+            val options = awaitDocument { listPanelOf(it)?.title == "Voice & audio" }
+            val visualIndex = listPanelOf(options)!!.rows.indexOfFirst { it.primary == "Portrait" && it.valueLabel == "ON" }
             assertTrue(visualIndex >= 0)
             repeat(visualIndex) { menuInput(HudInputKinds.NEWER) }
             menuInput(HudInputKinds.NEWEST)
@@ -1054,7 +1499,7 @@ class HudInputRouterTest {
             assertEquals("visual true", calls.last())
             menuInput(HudInputKinds.BACK, HudInputSources.RING)
             awaitDocument { doc ->
-                doc.revision > off.revision && listPanelOf(doc)?.rows?.any { it.primary == "PORTRAIT ON" && it.selected } == true
+                doc.revision > off.revision && listPanelOf(doc)?.rows?.any { it.primary == "Portrait" && it.valueLabel == "ON" && it.selected } == true
             }
         }
 
@@ -1063,7 +1508,7 @@ class HudInputRouterTest {
         runBlocking<Unit> {
             menuState.value = HudMenuState(talkVisualLabel = "Portrait")
             linkedGlasses()
-            glasses.openList(HudList.TALK_VISUAL, parent = HudList.OPTIONS)
+            glasses.openList(HudList.TALK_VISUAL, parent = HudList.AUDIO_SETTINGS)
             val before = awaitDocument { listPanelOf(it)?.title == "PORTRAIT" }
             runtime.hudLink.value = HudLinkState.Off
             menuState.value = HudMenuState(talkVisualEnabled = true)
@@ -1077,63 +1522,172 @@ class HudInputRouterTest {
             val plain = awaitDocument { it.revision > before.revision && listPanelOf(it)?.title == "OPTIONS" }
             assertTrue(listPanelOf(plain)!!.rows.none { it.primary.contains("PORTRAIT") })
             assertTrue(glasses.rows(HudList.TALK_VISUAL).isEmpty())
+            repeat(2) { menuInput(HudInputKinds.NEWER) }
+            menuInput(HudInputKinds.NEWEST)
+            val audio = awaitDocument { doc -> doc.revision > plain.revision && listPanelOf(doc)?.title == "Voice & audio" }
+            assertTrue(listPanelOf(audio)!!.rows.none { it.primary == "Portrait" })
 
             menuState.value = menuState.value.copy(talkVisualLabel = "Portrait")
             awaitDocument { doc ->
-                doc.revision > plain.revision && listPanelOf(doc)?.rows?.any { it.primary == "PORTRAIT ON" } == true
+                doc.revision > audio.revision && listPanelOf(doc)?.rows?.any { it.primary == "Portrait" && it.valueLabel == "ON" } == true
             }
             assertTrue(calls.isEmpty())
         }
 
     @Test
-    fun `MORE opens OPTIONS, its rows open their lists, back walks the way home`() =
+    fun `handoff selects one source and rejects an old confirmation before sending to the visible target`() =
+        runBlocking<Unit> {
+            gateway.mainAgentName = "JARVIS"
+            gateway.sessions = listOf(FakeGateway.sessionRow("agent:main:main"), FakeGateway.sessionRow("agent:review:main"))
+            val app = object : ExtensionHudApp {
+                override val id = "share-test"
+                override val label = "Share"
+                override val icon = "chat"
+                override val view = MutableStateFlow(ExtensionHudView("Test source"))
+                override val supportsChatHandoff = true
+                override fun createChatHandoff() = ChatHandoff(
+                    client, scope, "Test source", listOf(HandoffChat("a", "Alpha"), HandoffChat("b", "Beta")),
+                ) { chat -> HandoffTranscript(listOf(HandoffMessage("Du", "Selected conversation ${chat.id}"))) }
+                override fun onAction(action: String, value: String) = Unit
+                override fun onSend(text: String, photos: List<ByteArray>) = false
+            }
+            appsFlow.value = listOf(app)
+            linkedGlasses()
+            client.switchSession("agent:review:main")
+            glasses.openApp(app.id)
+            glasses.openChatHandoff()
+
+            fun scopeOf(doc: HudDocument) = com.jsos.core.protocol.HudPromptTarget(
+                "test-core", doc.view.windowId, listPanelOf(doc)!!.rows.indexOfFirst { it.selected },
+            )
+
+            val sources = awaitDocument { listPanelOf(it)?.handoff == true }
+            assertEquals(listOf("Alpha", "Beta"), listPanelOf(sources)!!.rows.map { it.primary })
+            countedInput(HudInputKinds.NEWER, 1, scopeOf(sources))
+            val beta = awaitDocument { listPanelOf(it)?.rows?.singleOrNull { row -> row.selected }?.primary == "Beta" }
+            countedInput(HudInputKinds.NEWEST, 2, scopeOf(beta))
+            val destination = awaitDocument { listPanelOf(it)?.title == "JARVIS-Zielchat wählen" }
+            assertEquals(1, listPanelOf(destination)!!.rows.size)
+            countedInput(HudInputKinds.NEWEST, 3, scopeOf(destination))
+            val review = awaitDocument { listPanelOf(it)?.title == "Vorschau" }
+            assertTrue(listPanelOf(review)!!.lines.single().contains("Selected conversation b"))
+            assertTrue(listPanelOf(review)!!.lines.single().contains("Ziel:"))
+            assertEquals("Ziel ändern", listPanelOf(review)!!.rows.single { it.selected }.primary)
+            countedInput(HudInputKinds.NEWEST, 4, scopeOf(destination))
+            countedInput(HudInputKinds.NEWER, 5, scopeOf(review))
+            val confirm = awaitDocument { listPanelOf(it)?.rows?.any { row -> row.primary == "Senden" && row.selected } == true }
+            countedInput(HudInputKinds.NEWEST, 6, scopeOf(review))
+            assertEquals(confirm.view.windowId, sent.last().view.windowId)
+            val queued = generateSequence { gateway.requests.tryReceive().getOrNull() }.toList()
+            assertTrue(queued.none { it["method"].toString() == "\"chat.send\"" })
+
+            countedInput(HudInputKinds.NEWEST, 7, scopeOf(confirm))
+            val request = gateway.awaitRequest("chat.send")
+            assertTrue(request.toString().contains("agent:main:main"))
+            assertTrue(request.toString().contains("Selected conversation b"))
+            assertTrue(!request.toString().contains("Selected conversation a"))
+            countedInput(HudInputKinds.NEWEST, 8, scopeOf(confirm))
+            val done = awaitDocument { listPanelOf(it)?.lines?.any { line -> line.contains("gesendet") } == true }
+            assertTrue(done.revision > confirm.revision)
+            assertEquals("agent:review:main", client.currentSessionKey.value)
+            assertEquals(app, glasses.openApp)
+            assertTrue(generateSequence { gateway.requests.tryReceive().getOrNull() }
+                .none { it["method"].toString() == "\"chat.send\"" })
+        }
+
+    @Test
+    fun `MORE opens the five settings groups and back restores focus`() =
         runBlocking<Unit> {
             linkedGlasses()
             menuInput(HudInputKinds.MENU)
             repeat(4) { menuInput(HudInputKinds.NEWER) }
             menuInput(HudInputKinds.NEWEST)
             val options = awaitDocument { listPanelOf(it)?.title == "OPTIONS" }
+            val groups = checkNotNull(listPanelOf(options))
+            assertTrue(groups.settings)
             assertEquals(
-                listOf("AR TOOLS", "DISPLAY", "RING TOOLS", "TTS OFF", "SRC ANDROID", "OUT GLASSES", "SEND ASK", "DARK VOICE OFF"),
-                listPanelOf(options)!!.rows.map { it.primary },
+                listOf("DISPLAY", "Chat & notifications", "Voice & audio", "RING TOOLS", "AR TOOLS"),
+                groups.rows.map { it.primary },
             )
+            assertTrue(groups.rows.all { it.opensSubmenu && it.icon.isNotBlank() })
 
-            // DISPLAY: the size in use is marked; a size stays in the list.
-            menuInput(HudInputKinds.NEWER)
             menuInput(HudInputKinds.NEWEST)
             val display = awaitDocument { listPanelOf(it)?.title == "DISPLAY" }
             assertEquals("*", listPanelOf(display)!!.rows.first { it.primary == "NORMAL" }.mark)
             menuInput(HudInputKinds.NEWEST)
             assertEquals("display TEXT_NORMAL", calls.last())
-            assertEquals(HudList.DISPLAY, (glasses.focus as HudFocus.List).list)
-
-            // Back: OPTIONS on the DISPLAY row, then the menu on MORE.
             menuInput(HudInputKinds.BACK, HudInputSources.RING)
             awaitDocument { listPanelOf(it)?.title == "OPTIONS" && it.revision > display.revision }
-            assertEquals(1, (glasses.focus as HudFocus.List).index)
+            assertEquals(0, (glasses.focus as HudFocus.List).index)
             menuInput(HudInputKinds.MENU)
             awaitDocument { pageOf(it).firstOrNull() == "SIZE" && menuOf(it)?.page()?.second == 1 }
 
-            // TTS stays in OPTIONS and says so once the state follows.
             menuInput(HudInputKinds.NEWEST)
-            repeat(3) { menuInput(HudInputKinds.NEWER) }
+            repeat(2) { menuInput(HudInputKinds.NEWER) }
+            menuInput(HudInputKinds.NEWEST)
+            awaitDocument { listPanelOf(it)?.title == "Voice & audio" }
             menuInput(HudInputKinds.NEWEST)
             assertEquals("tts", calls.last())
             menuState.value = menuState.value.copy(speaking = true)
-            awaitDocument { doc -> listPanelOf(doc)?.rows?.any { it.primary == "TTS ON" && it.mark == "*" } == true }
+            awaitDocument { doc -> listPanelOf(doc)?.rows?.any { it.primary == "Read aloud" && it.valueLabel == "ON" } == true }
 
-            repeat(4) { menuInput(HudInputKinds.NEWER) }
+            repeat(3) { menuInput(HudInputKinds.NEWER) }
             menuInput(HudInputKinds.NEWEST)
             assertEquals("dark voice", calls.last())
-            val darkOn =
-                awaitDocument { doc ->
-                    listPanelOf(doc)?.rows?.any { it.primary == "DARK VOICE ON" && it.mark == "*" } == true
-                }
+            val darkOn = awaitDocument { doc ->
+                listPanelOf(doc)?.rows?.any { it.primary == "Dark Voice" && it.valueLabel == "ON" } == true
+            }
             menuInput(HudInputKinds.NEWEST)
             awaitDocument { doc ->
                 doc.revision > darkOn.revision &&
-                    listPanelOf(doc)?.rows?.any { it.primary == "DARK VOICE OFF" } == true
+                    listPanelOf(doc)?.rows?.any { it.primary == "Dark Voice" && it.valueLabel == "OFF" } == true
             }
+        }
+
+    @Test
+    fun `every moved setting still invokes its original callback from its group`() =
+        runBlocking<Unit> {
+            linkedGlasses()
+            fun choose(action: HudAction, value: String? = null) {
+                val focus = glasses.focus as HudFocus.List
+                val index = glasses.rows(focus.list).indexOfFirst { it.action == action && (value == null || value == it.value) }
+                assertTrue("${focus.list} must contain $action", index >= 0)
+                val step = if (index >= focus.index) HudInputKinds.NEWER else HudInputKinds.OLDER
+                repeat(kotlin.math.abs(index - focus.index)) { menuInput(step, HudInputSources.RING) }
+                menuInput(HudInputKinds.NEWEST, HudInputSources.RING)
+            }
+            val actions = listOf(
+                Triple(HudList.DISPLAY, HudAction.SIZE, "display SIZE"),
+                Triple(HudList.DISPLAY, HudAction.TEXT_COMPACT, "display TEXT_COMPACT"),
+                Triple(HudList.DISPLAY, HudAction.TEXT_NORMAL, "display TEXT_NORMAL"),
+                Triple(HudList.DISPLAY, HudAction.TEXT_COMFORTABLE, "display TEXT_COMFORTABLE"),
+                Triple(HudList.DISPLAY, HudAction.TEXT_LARGE, "display TEXT_LARGE"),
+                Triple(HudList.CHAT_SETTINGS, HudAction.OWN_MESSAGES, "display OWN_MESSAGES"),
+                Triple(HudList.CHAT_SETTINGS, HudAction.SEND_MODE, "send mode"),
+                Triple(HudList.AUDIO_SETTINGS, HudAction.TTS_SOURCE, "source"),
+                Triple(HudList.AUDIO_SETTINGS, HudAction.TTS_OUT, "tts out"),
+                Triple(HudList.RING, HudAction.RING_PAIR, "ring RING_PAIR"),
+                Triple(HudList.RING, HudAction.RING_TRIPLE, "ring RING_TRIPLE"),
+                Triple(HudList.RING, HudAction.RING_QUADRUPLE, "ring RING_QUADRUPLE"),
+                Triple(HudList.RING, HudAction.RING_FORGET, "ring RING_FORGET"),
+                Triple(HudList.RING, HudAction.RING_SETUP, "ring RING_SETUP"),
+                Triple(HudList.AR, HudAction.AR_PICTURE, "ar AR_PICTURE"),
+                Triple(HudList.AR, HudAction.AR_RECORD_START, "ar AR_RECORD_START"),
+                Triple(HudList.AR, HudAction.AR_RECORD_STOP, "ar AR_RECORD_STOP"),
+            )
+            for ((list, action, callback) in actions) {
+                glasses.openList(list)
+                choose(action)
+                assertEquals(callback, calls.last())
+            }
+            assertEquals(actions.map { it.third }, calls)
+            glasses.openList(HudList.DISPLAY)
+            choose(HudAction.LANGUAGE)
+            assertEquals(HudList.LANGUAGE, (glasses.focus as HudFocus.List).list)
+            choose(HudAction.SELECT_LANGUAGE, "ar")
+            assertEquals("language ar", calls.last())
+            menuInput(HudInputKinds.MENU, HudInputSources.RING)
+            assertEquals(HudAction.LANGUAGE, glasses.selectedRow()?.action)
         }
 
     @Test
@@ -1238,6 +1792,43 @@ class HudInputRouterTest {
             // "Next session" skips the hidden one too.
             menuInput(HudInputKinds.SESSION_NEXT, HudInputSources.RING)
             withTimeout(5_000) { client.currentSessionKey.first { it == "agent:main:main" } }
+        }
+
+    @Test
+    fun `selecting new from HUD sessions opens a new chat and the old row reopens its history`() =
+        runBlocking<Unit> {
+            val previous = gateway.mainSessionKey
+            val created = "agent:main:new-chat"
+            gateway.historyBySession = mapOf(previous to listOf(FakeGateway.historyMessage("assistant", "Original HUD reply", 1)))
+            gateway.pluginMethods = mapOf(
+                Methods.SESSIONS_CREATE to {
+                    gateway.sessions += FakeGateway.sessionRow(created)
+                    FakeGateway.PluginAnswer.Ok(buildJsonObject { put("key", created) })
+                },
+            )
+            onNewHudChat = { scope.launch { client.createSession() } }
+            linkedGlasses(sessions = 1)
+            withTimeout(5_000) { client.messages.first { it.singleOrNull()?.content == "Original HUD reply" } }
+
+            glasses.openList(HudList.SESSIONS)
+            repeat((glasses.focus as HudFocus.List).index) { menuInput(HudInputKinds.OLDER) }
+            menuInput(HudInputKinds.NEWEST, HudInputSources.RING)
+
+            gateway.awaitRequest(Methods.SESSIONS_CREATE)
+            withTimeout(5_000) { client.currentSessionKey.first { it == created } }
+            withTimeout(5_000) { client.messages.first { it.isEmpty() } }
+            assertEquals(HudFocus.Content, glasses.focus)
+
+            glasses.openList(HudList.SESSIONS)
+            val index = glasses.rows(HudList.SESSIONS).indexOfFirst { it.value == previous }
+            assertTrue(index >= 0)
+            val focused = (glasses.focus as HudFocus.List).index
+            repeat(kotlin.math.abs(index - focused)) {
+                menuInput(if (index > focused) HudInputKinds.NEWER else HudInputKinds.OLDER)
+            }
+            menuInput(HudInputKinds.NEWEST, HudInputSources.RING)
+            withTimeout(5_000) { client.messages.first { it.singleOrNull()?.content == "Original HUD reply" } }
+            assertEquals(previous, client.currentSessionKey.value)
         }
 
     @Test

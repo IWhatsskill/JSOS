@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_service_channel">Core の接続</string>
+    <string name="maps_navigation_service">JSOS · HUD のナビと通知</string>
+    <string name="pressure_permission_title">JSOS の血圧</string>
+    <string name="pressure_permission_info">グラスのメニューで血圧を選択すると、JSOS は過去 30 日間で許可された最新の測定値を読み取ります。値と元の測定時刻は直接接続でグラスに送信されます。追加のバックグラウンドアクセスにより、Pixel のロック中も読み取りが可能です。アクセスは Health Connect で取り消せます。</string>
+</resources>

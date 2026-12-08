@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="jsos_phone_hud_deployment_actions">Start or install the HUD</string>
+    <string name="jsos_phone_hud_deploy_use_hi_rokid">Select Hi Rokid and connect the glasses.</string>
+    <string name="jsos_phone_hud_deploy_install_hi_rokid">Install Hi Rokid to authorize the connection.</string>
+    <string name="jsos_phone_hud_deploy_connect_hi_rokid">Connect the glasses via Hi Rokid.</string>
+    <string name="jsos_phone_hud_brightness_use_direct">Adjusting brightness in Core requires a direct connection.</string>
+    <string name="jsos_phone_hud_brightness_no_value">The current brightness value is unavailable.</string>
+    <string name="jsos_phone_hud_forget_use_direct">Core can forget a direct pairing.</string>
+    <string name="jsos_phone_hud_no_direct_pairing">No direct pairing is saved.</string>
+</resources>

@@ -1,5 +1,8 @@
 package com.jsos.design.watch.components
 
+import com.jsos.design.watch.R
+import com.jsos.design.localization.uiString
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -169,7 +172,7 @@ fun WatchCaption(text: String) {
 /** Destructive wrist action: red outline, red label, stop glyph, 36 dp tall. */
 @Composable
 fun StopPill(
-    label: String = "Stop",
+    label: String = uiString(R.string.watch_stop),
     onClick: () -> Unit = {},
 ) {
     val c = JsosWatchTheme.colors

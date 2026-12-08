@@ -40,7 +40,7 @@ class SettingsScreenScreenshotTest {
     fun settingsSessionListRefused() {
         compose.setContent { JsosPhoneTheme { SettingsScreen(Samples.settingsSessionListRefused, page = PhoneSettingsPage.Gateway) } }
 
-        compose.onNodeWithText("SESSION LIST: INVALID_REQUEST: missing scope: operator.read").assertIsDisplayed()
+        compose.onNodeWithText("Session list: INVALID_REQUEST: missing scope: operator.read").assertIsDisplayed()
         compose.onRoot().captureRoboImage()
     }
 

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hud_local_unpin">Sblocca</string>
+    <string name="hud_local_brightness">Luminosità %1$d/%2$d</string>
+    <string name="hud_local_brightness_unavailable">Luminosità non disponibile</string>
+    <string name="hud_local_link_idle">Connessione non avviata</string>
+    <string name="hud_local_link_start">Avvio del bridge CXR</string>
+    <string name="hud_local_link_search">In attesa di JSOS Core sul telefono</string>
+    <string name="hud_local_link_lost">Connessione al telefono persa</string>
+    <string name="hud_local_link_ready">Core %1$s connesso</string>
+    <string name="hud_local_exit">Esci</string>
+    <string name="hud_local_update_core">Aggiorna JSOS Core per rispondere qui.</string>
+    <string name="hud_local_chat_pinned">Chat fissata.</string>
+    <string name="hud_local_chat_unpinned">Chat sbloccata.</string>
+    <string name="hud_local_app_missing">Nessuna app sugli occhiali con questo nome.</string>
+    <string name="hud_local_app_ambiguous">Più app sugli occhiali hanno questo nome.</string>
+    <string name="hud_local_app_open_failed">Impossibile aprire l’app sugli occhiali.</string>
+    <string name="hud_local_ring_regular">L’anello è gestito dall’app JSOS normale.</string>
+    <string name="hud_local_ring_unknown">Impossibile verificare quale app gestisce l’anello.</string>
+    <string name="hud_local_state_off">SPENTO</string>
+    <string name="hud_local_state_start">AVVIO</string>
+    <string name="hud_local_state_search">RICERCA</string>
+    <string name="hud_local_state_ready">PRONTO</string>
+    <string name="hud_local_state_lost">PERSA</string>
+    <string name="hud_local_state_failed">ERRORE</string>
+</resources>

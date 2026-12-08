@@ -20,33 +20,39 @@ internal class HudDictationCapture(private val speech: SpeechRecognition, privat
         onChatPartial: (String) -> Unit,
         onFinished: () -> Unit,
         onChatResult: (SpeechResult) -> Unit,
+        onQuestionLevel: ((Float) -> Unit)? = null,
     ) {
         val turn = generation.incrementAndGet()
         val token = if (meterChat && questionReply == null) meter.begin(meterOwner, "hud") else null
         meter.end(meterTurn.getAndSet(token))
-        speech.listenWithLevel(
-            language,
-            onLevel = token?.let { sourceTurn -> { sample -> meter.accept(sourceTurn, sample) } },
-            onPartial = { words ->
-                if (questionReply == null && generation.get() == turn) onChatPartial(words)
-            },
-            onResult = { result ->
-                if (generation.compareAndSet(turn, turn + 1)) {
-                    meterTurn.compareAndSet(token, null)
-                    meter.end(token)
-                    onFinished()
-                    if (questionReply == null) {
-                        onChatResult(result)
-                    } else {
-                        when (result) {
-                            is SpeechResult.Text -> questionReply(result.text, null)
-                            SpeechResult.Empty -> questionReply(null, null)
-                            is SpeechResult.Error -> questionReply(null, "Diktat fehlgeschlagen: ${result.message}")
-                        }
+        val receiveLevel: ((Float?) -> Unit)? = when {
+            token != null -> { sample -> meter.accept(token, sample) }
+            questionReply != null && onQuestionLevel != null -> { sample ->
+                if (sample != null && sample.isFinite() && generation.get() == turn) onQuestionLevel(sample)
+            }
+            else -> null
+        }
+        val partial: (String) -> Unit = { words ->
+            if (questionReply == null && generation.get() == turn) onChatPartial(words)
+        }
+        val finished: (SpeechResult) -> Unit = { result ->
+            if (generation.compareAndSet(turn, turn + 1)) {
+                meterTurn.compareAndSet(token, null)
+                meter.end(token)
+                onFinished()
+                if (questionReply == null) {
+                    onChatResult(result)
+                } else {
+                    when (result) {
+                        is SpeechResult.Text -> questionReply(result.text, null)
+                        SpeechResult.Empty -> questionReply(null, null)
+                        is SpeechResult.Error -> questionReply(null, "Diktat fehlgeschlagen: ${result.message}")
                     }
                 }
-            },
-        )
+            }
+        }
+        if (questionReply == null) speech.dictate(language, receiveLevel, partial, finished)
+        else speech.listenWithLevel(language, receiveLevel, partial, finished)
     }
 
     fun stop() {

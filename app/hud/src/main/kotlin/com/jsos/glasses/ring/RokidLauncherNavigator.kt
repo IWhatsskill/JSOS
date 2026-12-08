@@ -14,9 +14,8 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * The ring on Rokid's home screen (JSOS 2.x `R08LauncherNavigator`): the app carousel moves by
- * swipe gestures queued in bursts, other launcher pages scroll, a tap opens the app nearest the
- * centre of the carousel band.
+ * On Rokid's home screen each ring swipe moves the carousel one step in input order.
+ * Other launcher pages scroll, and a tap opens the app nearest the carousel's centre.
  */
 internal class RokidLauncherNavigator(
     private val service: AccessibilityService,
@@ -24,22 +23,31 @@ internal class RokidLauncherNavigator(
     private val log: (String) -> Unit,
 ) {
     private val handler = Handler(Looper.getMainLooper())
-    private var queuedSteps = 0
-    private var queuedForward = true
-    private var stepInFlight = false
-    private var stepReleaseAt = 0L
+    private val swipes = NativeLauncherSwipes()
+    private val drainSwipes = Runnable(::drainQueue)
+    private var swipeWindow: NativeRingWindow? = null
+    private var swipeTimeout: Runnable? = null
+    private var nextSwipeAt = 0L
 
     fun isActive(): Boolean = findAppCarousel()?.isVisibleToUser == true || findViewPager() != null
 
     fun hasVisibleAppCarousel(): Boolean = findAppCarousel()?.isVisibleToUser == true
 
     fun move(forward: Boolean) {
-        val carousel = findAppCarousel()
-        if (carousel != null && carousel.isVisibleToUser) {
-            enqueueSwipes(forward, 1)
+        val root = service.rootInActiveWindow
+        val carousel = findAppCarousel(root)
+        val window = root?.nativeRingWindow()
+        if (carousel?.isVisibleToUser == true && window != null) {
+            if (swipeWindow != window) {
+                cancelSwipes()
+                swipeWindow = window
+            }
+            swipes.enqueue(forward)
+            drainQueue()
             return
         }
-        if (!findViewPager().scroll(forward) && !scrollTree(service.rootInActiveWindow, forward, TraversalBudget())) {
+        cancelSwipes()
+        if (!findViewPager(root).scroll(forward) && !scrollTree(root, forward, TraversalBudget())) {
             log("ring launcher page did not scroll forward=$forward")
         }
     }
@@ -103,11 +111,11 @@ internal class RokidLauncherNavigator(
         return true
     }
 
-    private fun findAppCarousel(): AccessibilityNodeInfo? =
-        findByViewId(service.rootInActiveWindow, APP_RECYCLER_ID, TraversalBudget())
+    private fun findAppCarousel(root: AccessibilityNodeInfo? = service.rootInActiveWindow): AccessibilityNodeInfo? =
+        findByViewId(root, APP_RECYCLER_ID, TraversalBudget())
 
-    private fun findViewPager(): AccessibilityNodeInfo? =
-        findByViewId(service.rootInActiveWindow, VIEWPAGER_ID, TraversalBudget())
+    private fun findViewPager(root: AccessibilityNodeInfo? = service.rootInActiveWindow): AccessibilityNodeInfo? =
+        findByViewId(root, VIEWPAGER_ID, TraversalBudget())?.takeIf { it.isVisibleToUser }
 
     private fun findByViewId(
         node: AccessibilityNodeInfo?,
@@ -118,16 +126,24 @@ internal class RokidLauncherNavigator(
         budget.visit()
         if (node.viewIdResourceName == viewId) return node
         for (index in 0 until node.childCount) {
+            if (budget.exhausted()) break
             findByViewId(node.getChild(index), viewId, budget)?.let { return it }
         }
         return null
     }
 
-    private fun findFocusedClickable(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
-        if (node == null) return null
-        if (node.isFocused && node.isClickable && node.isEnabled) return node
+    private fun findFocusedClickable(
+        node: AccessibilityNodeInfo?,
+        budget: TraversalBudget = TraversalBudget(),
+    ): AccessibilityNodeInfo? {
+        if (node == null || budget.exhausted()) return null
+        budget.visit()
+        if ((node.isAccessibilityFocused || node.isFocused) && node.isClickable && node.isEnabled &&
+            node.isVisibleToUser
+        ) return node
         for (index in 0 until node.childCount) {
-            findFocusedClickable(node.getChild(index))?.let { return it }
+            if (budget.exhausted()) break
+            findFocusedClickable(node.getChild(index), budget)?.let { return it }
         }
         return null
     }
@@ -158,64 +174,51 @@ internal class RokidLauncherNavigator(
         for (index in 0 until node.childCount) collectAppIcons(node.getChild(index), out, budget)
     }
 
-    private fun enqueueSwipes(
-        forward: Boolean,
-        steps: Int,
-    ) {
-        if (stepInFlight && queuedForward != forward) queuedSteps = 0
-        queuedForward = forward
-        queuedSteps = min(MAX_QUEUED_STEPS, queuedSteps + steps.coerceIn(1, MAX_QUEUED_STEPS))
-        drainQueue()
+    fun cancelSwipes() {
+        handler.removeCallbacks(drainSwipes)
+        swipeTimeout?.let(handler::removeCallbacks)
+        swipeTimeout = null
+        swipeWindow = null
+        nextSwipeAt = 0L
+        swipes.clear()
     }
 
     private fun drainQueue() {
-        if (stepInFlight || queuedSteps <= 0) return
-        val carousel = findAppCarousel()
-        if (carousel == null || !carousel.isVisibleToUser) {
-            queuedSteps = 0
+        handler.removeCallbacks(drainSwipes)
+        if (!swipes.hasPending) return
+        if (nextSwipeAt > SystemClock.uptimeMillis()) {
+            handler.postAtTime(drainSwipes, nextSwipeAt)
             return
         }
-        val forward = queuedForward
-        val burst = min(MAX_BURST_STEPS, queuedSteps)
-        queuedSteps -= burst
-        stepInFlight = true
-        stepReleaseAt = SystemClock.uptimeMillis() + stepDuration(burst) + STEP_QUEUE_GAP_MS
-        val submitted =
-            dispatchSwipe(
-                carousel,
-                forward,
-                burst,
-                object : GestureResultCallback() {
-                    override fun onCompleted(gestureDescription: GestureDescription?) = finishStep()
-
-                    override fun onCancelled(gestureDescription: GestureDescription?) = finishStep()
-                },
-            )
-        if (!submitted) {
-            stepInFlight = false
-            stepReleaseAt = 0L
-            queuedSteps = 0
-        } else {
-            handler.postDelayed(::finishStep, stepDuration(burst) + STEP_SAFETY_MS)
+        val step = swipes.start() ?: return
+        val root = service.rootInActiveWindow
+        val carousel = findAppCarousel(root)
+        if (swipeWindow == null || root?.nativeRingWindow() != swipeWindow || carousel?.isVisibleToUser != true) {
+            cancelSwipes()
+            return
         }
+        val timeout = Runnable { finishStep(step) }
+        swipeTimeout = timeout
+        handler.postDelayed(timeout, STEP_DURATION_MS + STEP_SAFETY_MS)
+        val submitted = dispatchSwipe(carousel, step.forward, object : GestureResultCallback() {
+            override fun onCompleted(gestureDescription: GestureDescription?) = finishStep(step)
+
+            override fun onCancelled(gestureDescription: GestureDescription?) = finishStep(step)
+        })
+        if (!submitted) finishStep(step)
     }
 
-    private fun finishStep() {
-        if (!stepInFlight) return
-        val waitMs = stepReleaseAt - SystemClock.uptimeMillis()
-        if (waitMs > 0L) {
-            handler.postDelayed(::finishStep, waitMs)
-            return
-        }
-        stepInFlight = false
-        stepReleaseAt = 0L
-        if (queuedSteps > 0) handler.postDelayed(::drainQueue, STEP_QUEUE_GAP_MS)
+    private fun finishStep(step: NativeLauncherSwipes.Step) {
+        if (!swipes.finish(step)) return
+        swipeTimeout?.let(handler::removeCallbacks)
+        swipeTimeout = null
+        nextSwipeAt = SystemClock.uptimeMillis() + STEP_QUEUE_GAP_MS
+        if (swipes.hasPending) handler.postAtTime(drainSwipes, nextSwipeAt)
     }
 
     private fun dispatchSwipe(
         carousel: AccessibilityNodeInfo,
         forward: Boolean,
-        steps: Int,
         callback: GestureResultCallback,
     ): Boolean {
         val metrics = service.resources.displayMetrics
@@ -226,7 +229,7 @@ internal class RokidLauncherNavigator(
         val width = right - left
         val centerX = (left + right) * 0.5f
         val singleStep = max(metrics.widthPixels * 0.18f, width * STEP_FRACTION)
-        val distance = min(width * 0.88f, singleStep * max(1, steps))
+        val distance = min(width * 0.88f, singleStep)
         val startX = if (forward) centerX + distance * 0.5f else centerX - distance * 0.5f
         val endX = if (forward) centerX - distance * 0.5f else centerX + distance * 0.5f
         val path =
@@ -238,24 +241,19 @@ internal class RokidLauncherNavigator(
             GestureDescription
                 .Builder()
                 .addStroke(
-                    GestureDescription.StrokeDescription(path, 0, stepDuration(steps)),
+                    GestureDescription.StrokeDescription(path, 0, STEP_DURATION_MS),
                 ).build()
         val submitted = service.dispatchGesture(gesture, callback, null)
-        log("ring launcher swipe forward=$forward steps=$steps submitted=$submitted")
+        log("ring launcher swipe forward=$forward submitted=$submitted")
         return submitted
     }
-
-    private fun stepDuration(steps: Int): Long = if (steps <= 1) STEP_DURATION_MS else BOOST_DURATION_MS
 
     private companion object {
         const val APP_RECYCLER_ID = "com.rokid.os.sprite.launcher:id/app_recycler"
         const val VIEWPAGER_ID = "com.rokid.os.sprite.launcher:id/viewpager"
         const val STEP_FRACTION = 0.27f
         const val STEP_DURATION_MS = 220L
-        const val BOOST_DURATION_MS = 260L
         const val STEP_QUEUE_GAP_MS = 45L
         const val STEP_SAFETY_MS = 420L
-        const val MAX_BURST_STEPS = 3
-        const val MAX_QUEUED_STEPS = 6
     }
 }

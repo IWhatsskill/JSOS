@@ -1,5 +1,7 @@
 package com.jsos.design.phone.components
 
+import com.jsos.design.localization.uiString
+import com.jsos.design.phone.R
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -71,14 +73,14 @@ fun DeckChoiceSheet(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(title, style = t.brand, color = c.text, modifier = Modifier.weight(1f))
-                Text("Schließen", color = c.accentInk, modifier = Modifier.clickable(onClick = onDismiss).padding(10.dp))
+                Text(uiString(R.string.jsos_phone_close), color = c.accentInk, modifier = Modifier.clickable(onClick = onDismiss).padding(10.dp))
             }
             if (searchable) {
-                JsosTextField(query, { query = it }, label = "Suche", placeholder = "Liste durchsuchen")
+                JsosTextField(query, { query = it }, label = uiString(R.string.jsos_phone_search), placeholder = uiString(R.string.jsos_phone_search_list))
             }
             if (onVisibility != null && (reveal || choices.any { it.hidden })) {
                 Text(
-                    if (reveal) "Ausgeblendete verbergen" else "Ausgeblendete zeigen",
+                    if (reveal) uiString(R.string.jsos_phone_hide_hidden) else uiString(R.string.jsos_phone_show_hidden),
                     style = t.bodySmall,
                     color = c.accentInk,
                     modifier = Modifier.clickable { reveal = !reveal }.padding(vertical = 8.dp),
@@ -86,7 +88,7 @@ fun DeckChoiceSheet(
             }
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 440.dp)) {
                 if (sections.isEmpty()) item {
-                    Text("Keine passenden Einträge", style = t.bodySmall, color = c.muted, modifier = Modifier.padding(vertical = 14.dp))
+                    Text(uiString(R.string.jsos_phone_no_matches), style = t.bodySmall, color = c.muted, modifier = Modifier.padding(vertical = 14.dp))
                 }
                 sections.forEach { (group, rows) ->
                     if (group.isNotEmpty()) item(key = "group:$group") {
@@ -104,13 +106,13 @@ fun DeckChoiceSheet(
                                     Text(row.label, style = t.body, color = if (row.hidden || !row.enabled) c.muted else c.text)
                                     if (row.detail.isNotBlank()) Text(row.detail, style = t.bodySmall, color = c.muted)
                                 }
-                                if (row.selected) Icon(JsosIcons.Check, "Ausgewählt", tint = c.accentInk, modifier = Modifier.size(19.dp))
+                                if (row.selected) Icon(JsosIcons.Check, uiString(R.string.jsos_phone_selected), tint = c.accentInk, modifier = Modifier.size(19.dp))
                             }
                             if (onVisibility != null && (!row.selected || row.hidden)) {
                                 IconButton(onClick = { onVisibility(row.id, !row.hidden) }) {
                                     Icon(
                                         if (row.hidden) JsosIcons.EyeOff else JsosIcons.Eye,
-                                        if (row.hidden) "${row.label} einblenden" else "${row.label} ausblenden",
+                                        if (row.hidden) uiString(R.string.jsos_phone_show_item, row.label) else uiString(R.string.jsos_phone_hide_item, row.label),
                                         tint = c.muted, modifier = Modifier.size(20.dp),
                                     )
                                 }

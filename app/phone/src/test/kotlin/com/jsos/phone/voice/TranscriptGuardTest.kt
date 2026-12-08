@@ -5,7 +5,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class TranscriptGuardTest {
-    private val words = listOf("JSOS", "OpenClaw", "Assistant", "Review", "Workbench")
+    private val words = listOf("JSOS", "OpenClaw", "Assist", "Review", "Workspace")
 
     @Test
     fun `subtitle hallucinations from silence are no speech`() {
@@ -18,8 +18,8 @@ class TranscriptGuardTest {
 
     @Test
     fun `the word list read back is no speech, a sentence with the words is`() {
-        assertNull(TranscriptGuard.clean("JSOS, OpenClaw, Assistant.", words))
-        assertEquals("Assistant, schau in die Workbench.", TranscriptGuard.clean("Assistant, schau in die Workbench.", words))
+        assertNull(TranscriptGuard.clean("JSOS, OpenClaw, Assist.", words))
+        assertEquals("Assist, schau in die Workspace.", TranscriptGuard.clean("Assist, schau in die Workspace.", words))
         assertEquals("Review", TranscriptGuard.clean("Review", words))
     }
 

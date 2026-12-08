@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="jsos_phone_hud_deployment_actions">Iniciar o instalar el HUD</string>
+    <string name="jsos_phone_hud_deploy_use_hi_rokid">Selecciona Hi Rokid y conecta las gafas.</string>
+    <string name="jsos_phone_hud_deploy_install_hi_rokid">Instala Hi Rokid para autorizar la conexión.</string>
+    <string name="jsos_phone_hud_deploy_connect_hi_rokid">Conecta las gafas mediante Hi Rokid.</string>
+    <string name="jsos_phone_hud_brightness_use_direct">Ajustar el brillo en Core requiere una conexión directa.</string>
+    <string name="jsos_phone_hud_brightness_no_value">El nivel de brillo actual no está disponible.</string>
+    <string name="jsos_phone_hud_forget_use_direct">Core puede olvidar una vinculación directa.</string>
+    <string name="jsos_phone_hud_no_direct_pairing">No hay ninguna vinculación directa guardada.</string>
+</resources>

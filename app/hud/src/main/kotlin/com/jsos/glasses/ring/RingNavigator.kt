@@ -7,12 +7,13 @@ import android.media.AudioManager
 import android.media.browse.MediaBrowser
 import android.media.session.MediaController
 import android.media.session.PlaybackState
+import android.os.Bundle
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.jsos.glasses.HudBrightness
 import com.jsos.transport.rokid.hud.RokidScenes
-import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * What the ring does in Rokid's own apps (JSOS 2.x `R08AccessibilityNavigator`): on the home screen
@@ -39,6 +40,7 @@ internal class RingNavigator(
         packageName: String,
         className: String,
     ) {
+        if (currentPackage == packageName && currentClass == className) return
         currentPackage = packageName
         currentClass = className
         if (isMusicPageActive()) ensureMediaController()
@@ -49,11 +51,16 @@ internal class RingNavigator(
     fun moveBackward() = move(forward = false)
 
     private fun move(forward: Boolean) {
+        val delta = if (forward) 1 else -1
+        if (isSettingPage(".page.brightness.SettingBrightnessActivity") && adjustBrightness(delta)) return
         if (launcher.isActive()) {
             launcher.move(forward)
             return
         }
-        if (handleSettingPage(if (forward) 1 else -1)) return
+        if (isSettingPage(".page.volume.SettingVolumeActivity")) {
+            adjustVolume(delta)
+            return
+        }
         if (moveFocus(forward)) return
         if (scroll(forward)) return
         gestures.verticalSwipe(forward)
@@ -89,10 +96,12 @@ internal class RingNavigator(
         }
     }
 
-    /** The app in front, from the active window. */
-    fun activePackage(): String? = service.rootInActiveWindow?.packageName?.toString()
+    fun activeWindow(): NativeRingWindow? = service.rootInActiveWindow?.nativeRingWindow()
 
-    fun isLauncherActive(): Boolean = launcher.isActive()
+    fun clearPendingInput() {
+        musicPageTapStartState = null
+        launcher.cancelSwipes()
+    }
 
     fun isMusicPageActive(): Boolean = currentPackage == LAUNCHER_PACKAGE && currentClass == MUSIC_PAGE_CLASS
 
@@ -122,6 +131,7 @@ internal class RingNavigator(
     }
 
     fun release() {
+        clearPendingInput()
         mediaController?.unregisterCallback(controllerCallback)
         mediaController = null
         playbackState = null
@@ -134,9 +144,9 @@ internal class RingNavigator(
 
     private fun isCameraPageActive(): Boolean {
         if (currentPackage != ASSISTSERVER_PACKAGE) return false
-        if (currentClass == CAMERA_PAGE_CLASS) return true
         val root = service.rootInActiveWindow ?: return false
         if (root.packageName?.toString() != ASSISTSERVER_PACKAGE) return false
+        if (currentClass == CAMERA_PAGE_CLASS) return true
         return CAMERA_PAGE_VIEW_IDS.any { id ->
             root.findAccessibilityNodeInfosByViewId(id).any {
                 it.isVisibleToUser &&
@@ -151,20 +161,8 @@ internal class RingNavigator(
         return true
     }
 
-    private fun handleSettingPage(delta: Int): Boolean {
-        if (currentPackage != LAUNCHER_PACKAGE) return false
-        return when {
-            currentClass.endsWith(".page.volume.SettingVolumeActivity") -> {
-                adjustVolume(delta)
-                true
-            }
-            currentClass.endsWith(".page.brightness.SettingBrightnessActivity") -> {
-                adjustBrightness(delta)
-                true
-            }
-            else -> false
-        }
-    }
+    private fun isSettingPage(suffix: String): Boolean =
+        currentPackage == LAUNCHER_PACKAGE && currentClass.endsWith(suffix)
 
     /**
      * On the music page the ring's tap also reaches the player itself; compare the state at key
@@ -296,8 +294,55 @@ internal class RingNavigator(
         if (next != current) audio.setStreamVolume(AudioManager.STREAM_MUSIC, next, 0)
     }
 
-    private fun adjustBrightness(delta: Int) {
-        if (HudBrightness.adjust(service, null, delta) == null) log("ring brightness not written")
+    private fun adjustBrightness(delta: Int): Boolean {
+        val root = service.rootInActiveWindow ?: return false
+        if (root.packageName?.toString() != LAUNCHER_PACKAGE) return false
+        val slider = findBrightnessSlider(root, TraversalBudget())
+        if (slider != null && stepBrightnessSlider(slider, delta)) return true
+        if (HudBrightness.adjust(service, null, delta) != null) return true
+        log("ring brightness not written")
+        return false
+    }
+
+    private fun findBrightnessSlider(node: AccessibilityNodeInfo, budget: TraversalBudget): AccessibilityNodeInfo? {
+        if (budget.exhausted()) return null
+        budget.visit()
+        if (node.isVisibleToUser && node.isEnabled && (node.rangeInfo != null || node.className == SEEK_BAR_CLASS)) {
+            val setProgress = AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id
+            val hasStep = node.actionList.any {
+                it.id == setProgress || it.id == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD ||
+                    it.id == AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+            }
+            if (hasStep) return node
+        }
+        for (index in 0 until node.childCount) {
+            if (budget.exhausted()) break
+            val child = node.getChild(index) ?: continue
+            findBrightnessSlider(child, budget)?.let { return it }
+        }
+        return null
+    }
+
+    private fun stepBrightnessSlider(slider: AccessibilityNodeInfo, delta: Int): Boolean {
+        val range = slider.rangeInfo?.takeIf {
+            it.min.isFinite() && it.max.isFinite() && it.current.isFinite() && it.max > it.min
+        }
+        if (range != null && (if (delta > 0) range.current >= range.max else range.current <= range.min)) return true
+        val scroll = if (delta > 0) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+        if (slider.supports(scroll) && slider.performAction(scroll)) return true
+        if (range == null) return false
+
+        val action = AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id
+        if (!slider.supports(action)) return false
+        val increment = (range.max - range.min) / HudBrightness.STEPS
+        val step = if (range.type == AccessibilityNodeInfo.RangeInfo.RANGE_TYPE_INT) {
+            increment.roundToInt().coerceAtLeast(1).toFloat()
+        } else {
+            increment
+        }
+        val value = (range.current + delta * step).coerceIn(range.min, range.max)
+        val args = Bundle().apply { putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, value) }
+        return slider.performAction(action, args)
     }
 
     private fun moveFocus(forward: Boolean): Boolean {
@@ -325,7 +370,10 @@ internal class RingNavigator(
     private fun collectCandidates(): List<AccessibilityNodeInfo> {
         val nodes = mutableListOf<AccessibilityNodeInfo>()
         collectCandidates(service.rootInActiveWindow, nodes, TraversalBudget())
-        return nodes.sortedWith(ReadingOrder)
+        return ringReadingOrder(nodes) { node ->
+            val bounds = Rect().also(node::getBoundsInScreen)
+            RingFocusBounds(bounds.left, bounds.top, bounds.width(), bounds.height())
+        }
     }
 
     private fun collectCandidates(
@@ -355,8 +403,8 @@ internal class RingNavigator(
 
     private fun findCurrentFocus(): AccessibilityNodeInfo? {
         val root = service.rootInActiveWindow ?: return null
-        return root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-            ?: root.findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY)
+        return root.findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY)?.takeIf { it.isVisibleToUser && it.isEnabled }
+            ?: root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeIf { it.isVisibleToUser && it.isEnabled }
     }
 
     private fun indexOf(
@@ -428,24 +476,9 @@ internal class RingNavigator(
         return false
     }
 
-    /** Top to bottom (rows within 18 px count as one), then left to right, smaller first. */
-    private object ReadingOrder : Comparator<AccessibilityNodeInfo> {
-        override fun compare(
-            left: AccessibilityNodeInfo,
-            right: AccessibilityNodeInfo,
-        ): Int {
-            val a = Rect().also(left::getBoundsInScreen)
-            val b = Rect().also(right::getBoundsInScreen)
-            val top = a.top - b.top
-            if (abs(top) > 18) return top
-            if (a.left != b.left) return a.left - b.left
-            if (a.height() != b.height()) return a.height() - b.height()
-            return a.width() - b.width()
-        }
-    }
-
     private companion object {
         const val LAUNCHER_PACKAGE = "com.rokid.os.sprite.launcher"
+        const val SEEK_BAR_CLASS = "android.widget.SeekBar"
         const val MUSIC_PAGE_CLASS = "com.rokid.os.sprite.launcher.page.music.MusicPageActivity"
         const val ASSISTSERVER_PACKAGE = "com.rokid.os.sprite.assistserver"
         const val AI_ASSISTANT_DIALOG_CLASS = "com.rokid.sprite.bluetooth.dialog.AiAssistantDialog"

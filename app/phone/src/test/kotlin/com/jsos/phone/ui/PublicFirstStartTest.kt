@@ -52,21 +52,21 @@ class PublicFirstStartTest {
         val runtime = TestRuntime(client)
         assertTrue(runtime.settings.value.host.isEmpty() && runtime.settings.value.token.isEmpty())
         compose.setContent { JsosPhoneTheme { JsosCoreApp(runtime) } }
-        compose.onNodeWithText("Gateway einrichten").performScrollTo().performClick()
+        compose.onNodeWithText("Set up gateway").performScrollTo().performClick()
         val fields = compose.onAllNodes(hasSetTextAction()).assertCountEquals(2)
         fields[0].performTextReplacement(target.host)
         fields[1].performTextReplacement(target.token)
-        compose.onNodeWithText("SAVE & CONNECT").performScrollTo().performClick()
+        compose.onNodeWithText("Save and connect").performScrollTo().performClick()
         compose.waitUntil(8_000) { client.connectionState.value is ConnectionState.Connected }
         assertEquals(target.host, runtime.settings.value.host)
         compose.onNodeWithText("Home").performClick()
-        compose.onNodeWithText("Chat öffnen").performScrollTo().performClick()
-        compose.onNodeWithContentDescription("Sitzung").performClick()
+        compose.onNodeWithText("Open chat").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Session").performClick()
         compose.onNodeWithText("Erststart-Probe").performScrollTo().performClick()
         compose.waitUntil(5_000) { client.currentSessionKey.value == key }
         val text = "Öffentlicher Erststart"
         compose.onNode(hasSetTextAction()).performTextReplacement(text)
-        compose.onNodeWithContentDescription("Senden").performClick()
+        compose.onNodeWithContentDescription("Send").performClick()
         val params = runBlocking { gateway.awaitRequest(Methods.CHAT_SEND) }.getValue("params").jsonObject
         assertEquals(key, params.getValue("sessionKey").jsonPrimitive.content)
         assertEquals(text, params.getValue("message").jsonPrimitive.content)
@@ -77,3 +77,4 @@ class PublicFirstStartTest {
         compose.onNodeWithText(reply).assertIsDisplayed()
     }
 }
+

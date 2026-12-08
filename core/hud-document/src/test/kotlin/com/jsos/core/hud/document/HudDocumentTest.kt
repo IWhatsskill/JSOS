@@ -123,6 +123,19 @@ class HudDocumentTest {
     }
 
     @Test
+    fun `settings presentation round trips and older lists keep their default`() {
+        val settings = ListPanel(
+            "Settings",
+            listOf(ListRow("Display", icon = "hud", valueLabel = "Middle", opensSubmenu = true)),
+            settings = true,
+        )
+        val document = HudDocument(1, Panel(listOf(settings), outlined = false))
+        assertEquals(document, HudDocumentJson.decode(HudDocumentJson.encode(document)))
+        val legacy = HudDocument(2, Panel(listOf(ListPanel("AR", listOf(ListRow("Photo")))), outlined = false))
+        assertEquals(legacy, HudDocumentJson.decode(HudDocumentJson.encode(legacy)))
+    }
+
+    @Test
     fun `round trips a menu and a list, and bounds both`() {
         val picker =
             HudDocument(

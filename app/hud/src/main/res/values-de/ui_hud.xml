@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hud_local_unpin">Lösen</string>
+    <string name="hud_local_brightness">Helligkeit %1$d/%2$d</string>
+    <string name="hud_local_brightness_unavailable">Helligkeit nicht verfügbar</string>
+    <string name="hud_local_link_idle">Verbindung nicht gestartet</string>
+    <string name="hud_local_link_start">CXR-Verbindung startet</string>
+    <string name="hud_local_link_search">Warte auf JSOS Core am Handy</string>
+    <string name="hud_local_link_lost">Verbindung zum Handy getrennt</string>
+    <string name="hud_local_link_ready">Core %1$s verbunden</string>
+    <string name="hud_local_exit">Beenden</string>
+    <string name="hud_local_update_core">Für Rückfragen bitte JSOS Core aktualisieren.</string>
+    <string name="hud_local_chat_pinned">Chat angepinnt.</string>
+    <string name="hud_local_chat_unpinned">Chat gelöst.</string>
+    <string name="hud_local_app_missing">Keine Brillen-App mit diesem Namen.</string>
+    <string name="hud_local_app_ambiguous">Dieser Brillen-App-Name ist nicht eindeutig.</string>
+    <string name="hud_local_app_open_failed">Brillen-App konnte nicht geöffnet werden.</string>
+    <string name="hud_local_ring_regular">Der Ring wird in der normalen JSOS-App verwaltet.</string>
+    <string name="hud_local_ring_unknown">Die Ring-Zuständigkeit lässt sich gerade nicht prüfen.</string>
+    <string name="hud_local_state_off">AUS</string>
+    <string name="hud_local_state_start">STARTET</string>
+    <string name="hud_local_state_search">SUCHE</string>
+    <string name="hud_local_state_ready">BEREIT</string>
+    <string name="hud_local_state_lost">GETRENNT</string>
+    <string name="hud_local_state_failed">FEHLER</string>
+</resources>

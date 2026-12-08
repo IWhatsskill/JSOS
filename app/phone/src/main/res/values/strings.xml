@@ -1,9 +1,9 @@
 <resources>
-    <string name="app_name">JSOS</string>
+    <string name="app_name" translatable="false">JSOS</string>
     <!-- Ongoing notification while Core keeps the gateway and device links in the background. -->
-    <string name="core_service_title">JSOS Core</string>
+    <string name="core_service_title" translatable="false">JSOS Core</string>
     <string name="core_service_channel">Core connection</string>
-    <string name="maps_navigation_service">JSOS · Navigation und Mitteilungen im HUD</string>
-    <string name="pressure_permission_title">Blutdruck in JSOS</string>
-    <string name="pressure_permission_info">Wenn du Blutdruck im Brillenmenü auswählst, liest JSOS den jüngsten freigegebenen Blutdruckwert der letzten 30 Tage. Der Wert geht zusammen mit der ursprünglichen Messzeit über die direkte Verbindung an deine Brille. Der zusätzliche Hintergrundzugriff ermöglicht diesen Abruf bei gesperrtem Pixel. Den Zugriff kannst du in Health Connect widerrufen.</string>
+    <string name="maps_navigation_service">JSOS · HUD navigation and notifications</string>
+    <string name="pressure_permission_title">Blood pressure in JSOS</string>
+    <string name="pressure_permission_info">When you select Blood pressure in the glasses menu, JSOS reads the most recent measurement you allowed from the past 30 days. It sends the value and original measurement time to your glasses over the direct connection. Additional background access allows the readout when your Pixel is locked. You can revoke access in Health Connect.</string>
 </resources>

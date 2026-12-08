@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ring_service_description">يحافظ على اقتران خاتم R08 ويتيح له التحكم في النظارة خارج JSOS.</string>
+</resources>

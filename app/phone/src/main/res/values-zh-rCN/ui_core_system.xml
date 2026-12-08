@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_service_channel">Core 连接</string>
+    <string name="maps_navigation_service">JSOS · 抬头显示中的导航和通知</string>
+    <string name="pressure_permission_title">JSOS 中的血压</string>
+    <string name="pressure_permission_info">在眼镜菜单中选择血压后，JSOS 会读取最近 30 天内已获授权的最新测量值。测量值和原始测量时间会通过直接连接发送到眼镜。额外的后台权限允许在 Pixel 锁定时读取数据。您可以在 Health Connect 中撤销权限。</string>
+</resources>

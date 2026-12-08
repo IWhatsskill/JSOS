@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ring_service_description">Maintient la bague R08 associée et lui permet de contrôler les lunettes en dehors de JSOS.</string>
+</resources>

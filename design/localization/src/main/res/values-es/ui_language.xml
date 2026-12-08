@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ui_language_title">Idioma de la interfaz</string>
+    <string name="ui_language_system">Idioma del sistema</string>
+    <string name="ui_language_cancel">Cancelar</string>
+</resources>

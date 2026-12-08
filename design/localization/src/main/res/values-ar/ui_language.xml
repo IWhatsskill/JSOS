@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ui_language_title">لغة الواجهة</string>
+    <string name="ui_language_system">لغة النظام</string>
+    <string name="ui_language_cancel">إلغاء</string>
+</resources>

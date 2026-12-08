@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ui_language_title">表示言語</string>
+    <string name="ui_language_system">システムの言語</string>
+    <string name="ui_language_cancel">キャンセル</string>
+</resources>

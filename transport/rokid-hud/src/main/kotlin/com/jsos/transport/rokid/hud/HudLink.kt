@@ -8,6 +8,7 @@ import com.jsos.core.protocol.HudMicrophoneRead
 import com.jsos.core.protocol.HudMicrophoneLevel
 import com.jsos.core.protocol.HudAppNoticePacket
 import com.jsos.core.protocol.HelloBody
+import com.jsos.core.protocol.HudPhotoTarget
 import com.jsos.core.protocol.HudPromptTarget
 import com.jsos.core.protocol.HudInputBody
 import com.jsos.core.protocol.HudInputSources
@@ -245,10 +246,12 @@ class HudLink(
         source: String = HudInputSources.TOUCHPAD,
         n: Long = 0,
         prompt: HudPromptTarget? = null,
+        noticeId: String? = null,
+        photoTarget: HudPhotoTarget? = null,
     ): Boolean =
         session.send(
             SurfaceTypes.HUD_INPUT,
-            ProtocolJson.codec.encodeToJsonElement(HudInputBody.serializer(), HudInputBody(kind, source, n, prompt)),
+            ProtocolJson.codec.encodeToJsonElement(HudInputBody.serializer(), HudInputBody(kind, source, n, prompt, noticeId, photoTarget)),
         )
 
     /** What only the glasses know (the ring), for Core's menus. */

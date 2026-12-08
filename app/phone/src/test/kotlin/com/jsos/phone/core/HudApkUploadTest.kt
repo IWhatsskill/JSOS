@@ -86,3 +86,4 @@ class HudApkUploadTest {
         assertTrue(upload.state.value.message.orEmpty().contains("Warten beendet"))
     }
 }
+

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hud_local_unpin">Désépingler</string>
+    <string name="hud_local_brightness">Luminosité %1$d/%2$d</string>
+    <string name="hud_local_brightness_unavailable">Luminosité indisponible</string>
+    <string name="hud_local_link_idle">Connexion inactive</string>
+    <string name="hud_local_link_start">Démarrage du pont CXR</string>
+    <string name="hud_local_link_search">En attente de JSOS Core sur le téléphone</string>
+    <string name="hud_local_link_lost">Connexion au téléphone perdue</string>
+    <string name="hud_local_link_ready">Core %1$s connecté</string>
+    <string name="hud_local_exit">Quitter</string>
+    <string name="hud_local_update_core">Mettez JSOS Core à jour pour répondre ici.</string>
+    <string name="hud_local_chat_pinned">Discussion épinglée.</string>
+    <string name="hud_local_chat_unpinned">Discussion désépinglée.</string>
+    <string name="hud_local_app_missing">Aucune appli ne porte ce nom sur les lunettes.</string>
+    <string name="hud_local_app_ambiguous">Plusieurs applis correspondent à ce nom.</string>
+    <string name="hud_local_app_open_failed">Impossible d’ouvrir l’appli sur les lunettes.</string>
+    <string name="hud_local_ring_regular">La bague est gérée par l’appli JSOS habituelle.</string>
+    <string name="hud_local_ring_unknown">Impossible de vérifier quelle appli gère la bague.</string>
+    <string name="hud_local_state_off">ARRÊT</string>
+    <string name="hud_local_state_start">DÉMARRAGE</string>
+    <string name="hud_local_state_search">RECHERCHE</string>
+    <string name="hud_local_state_ready">PRÊT</string>
+    <string name="hud_local_state_lost">PERDU</string>
+    <string name="hud_local_state_failed">ÉCHEC</string>
+</resources>

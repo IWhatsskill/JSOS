@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hud_local_unpin">पिन हटाएँ</string>
+    <string name="hud_local_brightness">चमक %1$d/%2$d</string>
+    <string name="hud_local_brightness_unavailable">चमक उपलब्ध नहीं है</string>
+    <string name="hud_local_link_idle">कनेक्शन शुरू नहीं हुआ</string>
+    <string name="hud_local_link_start">CXR ब्रिज शुरू हो रहा है</string>
+    <string name="hud_local_link_search">फ़ोन पर JSOS Core की प्रतीक्षा</string>
+    <string name="hud_local_link_lost">फ़ोन से कनेक्शन टूट गया</string>
+    <string name="hud_local_link_ready">Core %1$s कनेक्ट है</string>
+    <string name="hud_local_exit">बाहर निकलें</string>
+    <string name="hud_local_update_core">यहाँ जवाब देने के लिए JSOS Core अपडेट करें।</string>
+    <string name="hud_local_chat_pinned">चैट पिन की गई।</string>
+    <string name="hud_local_chat_unpinned">चैट का पिन हटाया गया।</string>
+    <string name="hud_local_app_missing">चश्मे में इस नाम का कोई ऐप नहीं है।</string>
+    <string name="hud_local_app_ambiguous">इस नाम से चश्मे पर कई ऐप मिले।</string>
+    <string name="hud_local_app_open_failed">चश्मे का ऐप नहीं खुल सका।</string>
+    <string name="hud_local_ring_regular">रिंग सामान्य JSOS ऐप से प्रबंधित होती है।</string>
+    <string name="hud_local_ring_unknown">यह जाँचना संभव नहीं हुआ कि रिंग कौन सा ऐप संभालता है।</string>
+    <string name="hud_local_state_off">बंद</string>
+    <string name="hud_local_state_start">शुरू हो रहा है</string>
+    <string name="hud_local_state_search">खोज</string>
+    <string name="hud_local_state_ready">तैयार</string>
+    <string name="hud_local_state_lost">टूटा</string>
+    <string name="hud_local_state_failed">विफल</string>
+</resources>

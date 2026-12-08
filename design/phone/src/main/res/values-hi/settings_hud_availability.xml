@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="jsos_phone_hud_deployment_actions">HUD शुरू करें या इंस्टॉल करें</string>
+    <string name="jsos_phone_hud_deploy_use_hi_rokid">Hi Rokid चुनें और चश्मा कनेक्ट करें।</string>
+    <string name="jsos_phone_hud_deploy_install_hi_rokid">कनेक्शन की अनुमति देने के लिए Hi Rokid इंस्टॉल करें।</string>
+    <string name="jsos_phone_hud_deploy_connect_hi_rokid">चश्मे को Hi Rokid के ज़रिए कनेक्ट करें।</string>
+    <string name="jsos_phone_hud_brightness_use_direct">Core में चमक बदलने के लिए सीधा कनेक्शन चाहिए।</string>
+    <string name="jsos_phone_hud_brightness_no_value">अभी चमक का स्तर उपलब्ध नहीं है।</string>
+    <string name="jsos_phone_hud_forget_use_direct">Core सीधे पेयर किए गए चश्मे की पेयरिंग हटा सकता है।</string>
+    <string name="jsos_phone_hud_no_direct_pairing">कोई सीधी पेयरिंग सेव नहीं है।</string>
+</resources>

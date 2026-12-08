@@ -1,5 +1,7 @@
 package com.jsos.phone.ui
 
+import com.jsos.design.localization.uiString
+import com.jsos.phone.R
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -106,43 +108,44 @@ private fun CoreMenuContents(
             }
         }
         val status = when (hud) {
-            is HudLinkState.Ready -> "Rokid HUD · Online"
-            is HudLinkState.Connecting -> "Rokid HUD · Verbindet …"
-            is HudLinkState.Waiting -> "Rokid HUD · Wartet"
-            else -> "Rokid HUD · Offline"
+            is HudLinkState.Ready -> uiString(R.string.jsos_core_shell_rokid_online)
+            is HudLinkState.Connecting -> uiString(R.string.jsos_core_shell_rokid_connecting)
+            is HudLinkState.Waiting -> uiString(R.string.jsos_core_shell_rokid_waiting)
+            else -> uiString(R.string.jsos_core_shell_rokid_offline)
         }
         val tabs = listOf(JsosTab.Home, JsosTab.Chat, JsosTab.Voice)
         Column(Modifier.fillMaxHeight().imePadding().padding(horizontal = 12.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("JSOS", Modifier.weight(1f), style = t.brand, color = c.text)
-                TextButton(enabled = gateway != null, onClick = { editing = !editing }) { Text(if (editing) "Fertig" else "Ordnen", color = c.accentInk) }
-                IconButton(onClick = closeMenu) { Icon(JsosIcons.ChevronRight, "Schließen", tint = c.accentInk) }
+                TextButton(enabled = gateway != null, onClick = { editing = !editing }) { Text(if (editing) uiString(R.string.jsos_core_shell_done) else uiString(R.string.jsos_core_shell_organize), color = c.accentInk) }
+                IconButton(onClick = closeMenu) { Icon(JsosIcons.ChevronRight, uiString(R.string.jsos_core_shell_close), tint = c.accentInk) }
             }
             HorizontalDivider(color = c.borderSubtle)
             SidebarOrganizer(
                 layout = layout, sessions = visible, query = query, editing = editing, canEdit = gateway != null,
-                pages = tabs.map { SidebarLink(it.name, it.label, it.icon) },
-                tools = runtime.extensionScreens.map { SidebarLink(it.id, it.label, it.icon) }, hudStatus = status,
+                pages = tabs.map { SidebarLink(it.name, uiString(it.labelRes), it.icon) },
+                tools = runtime.extensionScreens.filter { it.showInTools }.map { SidebarLink(it.id, it.label, it.icon) },
+                hudStatus = status,
                 update = update, onDrag = onDrag,
                 openSession = { chat.selectSession(it); onTab(JsosTab.Chat); closeMenu() },
                 openPage = { id -> tabs.firstOrNull { it.name == id }?.let { onTab(it); closeMenu() } },
                 openTool = { onExtension(it); closeMenu() },
                 header = {
-                    MenuLink("Agent · " + state.agentName, JsosIcons.ChevronDown, { chat.refreshAgents(); choosingAgent = true })
+                    MenuLink(uiString(R.string.jsos_core_shell_current_agent, state.agentName), JsosIcons.ChevronDown, { chat.refreshAgents(); choosingAgent = true })
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Gespräche", Modifier.weight(1f), style = t.cardTitle, color = c.text)
+                        Text(uiString(R.string.jsos_core_shell_conversations), Modifier.weight(1f), style = t.cardTitle, color = c.text)
                         IconButton(enabled = !state.offline, onClick = {
                             onNewSession(); onTab(JsosTab.Chat); closeMenu()
-                        }) { Icon(JsosIcons.Plus, "Neue Sitzung", tint = c.accentInk) }
+                        }) { Icon(JsosIcons.Plus, uiString(R.string.jsos_core_shell_new_session), tint = c.accentInk) }
                     }
-                    JsosTextField(value = query, onValueChange = { query = it }, label = "Sitzung suchen")
+                    JsosTextField(value = query, onValueChange = { query = it }, label = uiString(R.string.jsos_core_shell_search_sessions))
                 },
             )
         }
     }
     if (choosingAgent) {
         DeckChoiceSheet(
-            title = "Agent wählen",
+            title = uiString(R.string.jsos_core_shell_choose_agent),
             choices = state.agents.map { DeckChoice(id = it.id, label = it.name, selected = it.selected, enabled = it.enabled) },
             onDismiss = { choosingAgent = false },
             onSelect = { id ->

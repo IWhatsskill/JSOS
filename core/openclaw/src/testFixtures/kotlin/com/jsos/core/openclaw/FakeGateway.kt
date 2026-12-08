@@ -45,8 +45,10 @@ class FakeGateway : AutoCloseable {
     @Volatile var holdTalkCreate = false
     var deviceToken: String? = "device-token-1"
     var mainSessionKey = "agent:main:main"
+    var mainAgentName: String? = null
     var expectedToken = "test-token"
     var history: List<JsonObject> = emptyList()
+    var historyBySession: Map<String, List<JsonObject>>? = null
     var sessions: List<JsonObject> = emptyList()
 
     /** Code and message `sessions.list` is refused with; null answers the list. */
@@ -250,7 +252,8 @@ class FakeGateway : AutoCloseable {
                     Methods.CONNECT -> webSocket.send(connectResponse(id, params))
                     Methods.CHAT_HISTORY ->
                         if (!holdHistory) {
-                            webSocket.send(ok(id) { putJsonArray("messages") { history.forEach { add(it) } } })
+                            val entries = historyBySession?.let { it[params.string("sessionKey")].orEmpty() } ?: history
+                            webSocket.send(ok(id) { putJsonArray("messages") { entries.forEach { add(it) } } })
                         }
                     Methods.MODELS_LIST ->
                         webSocket.send(
@@ -285,6 +288,12 @@ class FakeGateway : AutoCloseable {
                             ok(id) {
                                 put("mainKey", "main")
                                 putJsonArray("agents") {
+                                    mainAgentName?.let { name ->
+                                        add(buildJsonObject {
+                                            put("id", "main")
+                                            putJsonObject("identity") { put("name", name) }
+                                        })
+                                    }
                                     add(
                                         buildJsonObject {
                                             put("id", "review")

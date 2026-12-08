@@ -62,7 +62,7 @@ class RokidLauncherTest {
         }
         compose.onNodeWithTag("rokid-home").assertIsDisplayed()
         compose.onNodeWithTag("rokid-icons").assertDoesNotExist()
-        compose.onNodeWithText("76%").assertIsDisplayed()
+        compose.onNodeWithText("76").assertIsDisplayed()
         items.forEach { compose.onAllNodesWithText(it.label).assertCountEquals(0) }
         captureIfRequested("rokid-home")
         for (index in listOf(0, items.lastIndex, 0, 2)) {
@@ -125,7 +125,7 @@ class RokidLauncherTest {
         compose.onNodeWithTag("hud-measurement").assertIsDisplayed()
         compose.onNodeWithText("5 km/h").assertIsDisplayed()
         assertEquals(initialIcons, compose.onNodeWithTag("rokid-icons").fetchSemanticsNode().boundsInRoot)
-        compose.onNodeWithText("76%").assertIsDisplayed()
+        compose.onNodeWithText("76").assertIsDisplayed()
         compose.runOnIdle { selected.value = 0; reading.value = null }
         compose.onNodeWithText("Chat").assertIsDisplayed()
         compose.onNodeWithTag("hud-measurement").assertDoesNotExist()
@@ -133,7 +133,7 @@ class RokidLauncherTest {
 
     @Test
     @Config(qualifiers = "w320dp-h427dp-hdpi")
-    fun jarvisHasAFreeGlyphAndOneSeparateArcInFullAndCompactMenus() {
+    fun jarvisShowsFiveLauncherGlyphsAndNoDetachedMarks() {
         val full = mutableStateOf(true)
         val selected = mutableStateOf(1)
         compose.setContent {
@@ -146,30 +146,22 @@ class RokidLauncherTest {
                 compose.runOnIdle { full.value = isFull; selected.value = index }
                 val image = compose.onNodeWithTag("rokid-icons").captureToImage().asAndroidBitmap()
                 val name = items[index].label
-                assertGlyphAndArc(image, isFull, name)
+                assertUnframedGlyph(image, isFull, name)
                 compose.onNodeWithText(name).assertIsDisplayed()
                 items.filter { it.label != name }.forEach { compose.onAllNodesWithText(it.label).assertCountEquals(0) }
             }
         }
     }
 
-    private fun assertGlyphAndArc(image: Bitmap, isFull: Boolean, name: String) {
+    private fun assertUnframedGlyph(image: Bitmap, isFull: Boolean, name: String) {
         val centerX = image.width / 2
         val radius = if (isFull) 34 else 15
         val center = centerX - radius..centerX + radius
         fun lit(x: Int, y: Int) = android.graphics.Color.green(image.getPixel(x, y)) > 36
         val rows = (0 until image.height).filter { y -> center.any { x -> lit(x, y) } }
-        val gaps = rows.zipWithNext().filter { (a, b) -> b - a > 1 }
-        assertEquals("$name: one glyph and one detached arc", 1, gaps.size)
-        val (iconBottom, arcTop) = gaps.single()
-        val free = arcTop - iconBottom - 1
-        val desiredGap = when {
-            isFull && name == "Kamera" -> 9..10
-            isFull -> 4..10
-            else -> 2..6
-        }
-        assertTrue("$name: $free empty rows in full=$isFull", free in desiredGap)
-        val glyph = center.filter { x -> (rows.first()..iconBottom).any { y -> lit(x, y) } }
+        assertTrue("$name: focused glyph is visible", rows.isNotEmpty())
+        assertTrue("$name: no detached selection marks", rows.zipWithNext().none { (a, b) -> b - a > 1 })
+        val glyph = center.filter { x -> rows.any { y -> lit(x, y) } }
         val width = glyph.last() - glyph.first() + 1
         val desiredWidth = when {
             isFull && name == "Kamera" -> 33..35
@@ -178,18 +170,18 @@ class RokidLauncherTest {
         }
         assertTrue("$name: focused glyph width $width", width in desiredWidth)
         assertEquals(centerX.toFloat(), (glyph.first() + glyph.last() + 1) / 2f, 1f)
-        if (name == "Kamera") {
-            for (side in listOf(0 until center.first, (center.last + 1) until image.width)) {
-                val neighbor = side.filter { x -> (0 until image.height).any { y -> lit(x, y) } }
-                val neighborWidth = neighbor.last() - neighbor.first() + 1
-                assertTrue("Reduced neighbor width $neighborWidth", neighborWidth in (if (isFull) 22..26 else 10..14))
+
+        if (isFull) {
+            val pitch = image.width / 5.65f
+            for (slot in listOf(-2, -1, 1, 2)) {
+                val x = centerX + (slot * pitch).toInt()
+                val visible = (x - 18..x + 18).any { column -> (0 until image.height).any { y -> lit(column, y) } }
+                assertTrue("$name: neighbor $slot is visible", visible)
             }
         }
-        assertTrue("A shallow mark below the glyph", rows.last() - arcTop <= (if (isFull) 5 else 3))
-        val arc = center.filter { x -> (arcTop..rows.last()).any { y -> lit(x, y) } }
-        assertEquals(centerX.toFloat(), (arc.first() + arc.last() + 1) / 2f, 1f)
+        val gutter = centerX + radius + 1..centerX + (if (isFull) 54 else image.width / 6)
         assertTrue("No frames or connecting strokes beside the active icon", (0 until image.height).all { y ->
-            (centerX + radius + 1..centerX + image.width / 6).none { x -> lit(x, y) }
+            gutter.none { x -> lit(x, y) }
         })
     }
 

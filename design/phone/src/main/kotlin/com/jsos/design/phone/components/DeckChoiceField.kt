@@ -1,5 +1,7 @@
 package com.jsos.design.phone.components
 
+import com.jsos.design.localization.uiString
+import com.jsos.design.phone.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,7 +35,7 @@ fun DeckChoiceField(
     title: String,
     choices: List<DeckChoice>,
     modifier: Modifier = Modifier,
-    placeholder: String = "Auswählen",
+    placeholder: String = uiString(R.string.jsos_phone_select),
     searchable: Boolean = false,
     onSelect: (String) -> Unit,
 ) {

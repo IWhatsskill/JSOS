@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_service_channel">اتصال Core</string>
+    <string name="maps_navigation_service">JSOS · التنقل والإشعارات في شاشة العرض</string>
+    <string name="pressure_permission_title">ضغط الدم في JSOS</string>
+    <string name="pressure_permission_info">عند اختيار ضغط الدم في قائمة النظارة، يقرأ JSOS أحدث قياس سمحت به خلال آخر 30 يومًا. يرسل القيمة ووقت القياس الأصلي إلى النظارة عبر الاتصال المباشر. يتيح الوصول الإضافي في الخلفية القراءة أثناء قفل هاتف Pixel. يمكنك إلغاء الوصول في Health Connect.</string>
+</resources>
