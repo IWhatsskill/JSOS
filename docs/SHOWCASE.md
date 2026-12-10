@@ -4,6 +4,10 @@
 
 The gallery uses native Android UI renders with demo data. The agent and model names show an example gateway configuration.
 
+## Follow one session across devices
+
+![The same release review session in JSOS Core, HUD, and Watch](images/v2-hero.webp)
+
 ## Compare Core color themes
 
 In **Core → Settings → Appearance**, use **Color theme** to choose **Absolutely**, **Polarlicht**, **Aprikose**, or **Kobalt**. Absolutely is the default dark theme with a warm accent. Polarlicht uses teal, Aprikose uses a light warm palette, and Kobalt pairs a deep blue base with lime accents. Each screenshot shows the same chat.

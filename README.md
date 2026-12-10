@@ -4,9 +4,9 @@
 [![Android, Rokid and Wear OS](https://img.shields.io/badge/platforms-Android%2C%20Rokid%2C%20Wear%20OS-303936?style=flat-square)](#install)
 [![AGPL-3.0 license](https://img.shields.io/github/license/IWhatsskill/JSOS?style=flat-square)](LICENSE)
 
-Start a code review in Core and put your phone away. When your agent asks a question, read it on your Rokid glasses and answer with the ring. You can catch up on the same OpenClaw chat from your Wear OS watch later.
+![JSOS V2 on Rokid glasses with an Ask User card ready for ring input](docs/images/v2-hero-ask-user.png)
 
-![The same release review session in JSOS Core, HUD, and Watch](docs/images/v2-hero.webp)
+Start a chat in Core before you head out. If your agent needs an answer or approval, read the request on your Rokid glasses and respond with the ring. You can catch up on the same OpenClaw conversation later on your Wear OS watch.
 
 [Download the V2 beta](https://github.com/IWhatsskill/JSOS/releases) · [Watch the cross-device demo](docs/videos/jsos-v2-demo.mp4) · [Explore the feature gallery](docs/SHOWCASE.md)
 
@@ -43,11 +43,15 @@ Pick your phone’s colors under **Core → Settings → Appearance → Color th
 
 ## Work with OpenClaw, Codex, and Claude
 
-Our demo gateway has profiles for OpenClaw, Codex, and Claude. In Core’s chat actions, choose **Switch agent** to see the profiles on yours. The composer groups models by provider and shows a reasoning control when the route supports it.
+![JSOS V2 on Rokid glasses with OpenClaw, Codex, and Claude logos and a demo session picker](docs/images/v2-agent-session-banner.png)
+
+Open **Sessions** on the glasses, swipe to the chat you want, and tap the ring to pick up where you left off. To see which OpenClaw, Codex, and Claude profiles are available on your gateway, open the chat menu in Core and choose **Switch agent**. If you start a fresh chat, you can still return to the previous one and its history.
+
+The composer groups models by provider and shows a reasoning control when the route supports it.
 
 ![The Core agent picker and provider-grouped model picker](docs/images/v2-agents.webp)
 
-To take that review to your glasses, open **Sessions** from the HUD launcher. Swipe to your chat and tap the ring. If you want a fresh conversation with the current agent, choose **New chat** in Core or **+ New** on the HUD. The previous chat stays in the list with its history.
+To start a new conversation with the current agent, choose **New chat** in Core or **+ New** on the HUD.
 
 <img src="docs/images/v2-hud-agent-sessions.webp" alt="JSOS HUD session picker with + New and example OpenClaw, Codex, and Claude conversations. Codex is focused." width="480">
 
