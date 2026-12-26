@@ -1,141 +1,137 @@
-# JSOS V2 · Vibe on the go
+![JSOS V2 on Rokid glasses. The Sessions menu shows OpenClaw, Codex and Claude.](docs/images/v2-agent-session-banner.png)
 
-[![V2 beta releases](https://img.shields.io/github/v/release/IWhatsskill/JSOS?include_prereleases&sort=semver&style=flat-square&label=V2%20beta)](https://github.com/IWhatsskill/JSOS/releases)
-[![Android, Rokid and Wear OS](https://img.shields.io/badge/platforms-Android%2C%20Rokid%2C%20Wear%20OS-303936?style=flat-square)](#install)
-[![AGPL-3.0 license](https://img.shields.io/github/license/IWhatsskill/JSOS?style=flat-square)](LICENSE)
+<h1 align="center">JSOS V2&thinsp;·&thinsp;Vibe&nbsp;on&nbsp;the&nbsp;go</h1>
 
-![JSOS V2 on Rokid glasses with an Ask User card ready for ring input](docs/images/v2-hero-ask-user.png)
+<p align="center">
+  <a href="https://github.com/IWhatsskill/JSOS/releases"><img alt="V2 beta releases" src="https://img.shields.io/github/v/release/IWhatsskill/JSOS?include_prereleases&amp;sort=semver&amp;style=flat-square&amp;label=V2%20beta"></a>
+  <a href="LICENSE"><img alt="AGPL-3.0 license" src="https://img.shields.io/github/license/IWhatsskill/JSOS?style=flat-square"></a>
+</p>
 
-Start a chat in Core before you head out. If your agent needs an answer or approval, read the request on your Rokid glasses and respond with the ring. You can catch up on the same OpenClaw conversation later on your Wear OS watch.
+<p align="center">
+  JSOS brings your OpenClaw chats to Rokid glasses and Wear OS.<br>
+  Start in Core on Android, then answer with the ring or your voice.
+</p>
 
-[Download the V2 beta](https://github.com/IWhatsskill/JSOS/releases) · [Watch the cross-device demo](docs/videos/jsos-v2-demo.mp4) · [Explore the feature gallery](docs/SHOWCASE.md)
-
-## Install
-
-Find the **JSOS V2 Beta** pre-release on [GitHub Releases](https://github.com/IWhatsskill/JSOS/releases). Start with Core on your phone, then add the apps for your glasses and watch. Use the APKs and SHA-256 checksums from the same release.
-
-| App | Where it runs |
-| --- | --- |
-| `JSOS-Core-V2.apk` | Android phone |
-| `JSOS-HUD-V2.apk` | Compatible Rokid glasses |
-| `JSOS-Watch-V2.apk` | Paired Wear OS watch |
-
-[Install, pair, or update your devices](docs/GETTING_STARTED.md) · [Stable JSOS 2.x](https://github.com/IWhatsskill/JSOS/releases/latest)
-
-## Quick start
-
-1. In Core, tap **Set up gateway**, enter an OpenClaw address your phone can reach and your credentials, then tap **Save & connect**. If OpenClaw asks you to approve the device, approve JSOS there and reconnect.
-2. Pick a session in **Chat** and send a short message. Once you get a reply, you know the connection works. If you use cloud speech, add credentials for the provider you choose.
-3. Pair your glasses in Hi Rokid, then authorize them from **Deck → HUD Link** in Core. For Wear OS, pair the watch with your phone and open the JSOS watch app while Core is connected.
-4. Open the chat on your glasses or watch and look for the reply you just got. On the watch, you can also hear replies or dictate when your device and session support it.
-
-<table>
-<tr>
-<td><img src="docs/images/v2-core.webp" alt="JSOS Core with the Release review conversation" width="270"></td>
-<td><img src="docs/images/v2-hud.webp" alt="The same conversation in the framed JSOS HUD" width="280"></td>
-<td><img src="docs/images/v2-watch.webp" alt="The Release review session on JSOS Watch" width="230"></td>
-</tr>
-</table>
-
-The screenshots and video show the Android apps with sample conversations.
-
-Pick your phone’s colors under **Core → Settings → Appearance → Color theme**. The Rokid HUD uses a monochrome display. [Compare Core themes and HUD views](docs/SHOWCASE.md#compare-core-color-themes)
-
-## While your agent is working
-
-You ask for a walking route. Halfway through the answer you remember you need to be back by noon. Type that in Core and tap **Steer reply** to add it to the request already in progress. If you also want to know when the train leaves, send that as a follow-up. It waits its turn.
-
-<table>
-<tr>
-<td align="center" width="48%"><img src="design/phone/src/test/roborazzi/com.jsos.design.phone.screens.ChatScreenScreenshotTest.steerDuringReply.png" alt="Core with a reply in progress, a queued question about a train and a new time constraint ready to send" width="285"></td>
-<td align="center" width="52%"><img src="design/hud/src/test/roborazzi/com.jsos.design.hud.render.HudDocumentRendererTest.rendersQuietHours.png" alt="Rokid HUD showing the Do not disturb durations with one hour in focus" width="380"></td>
-</tr>
-<tr>
-<td align="center">Steer the current reply or queue your next question.</td>
-<td align="center">Choose how long the glasses should stay quiet.</td>
-</tr>
-</table>
-
-Tap the moon in Core or open **Settings → Chat & notifications → Do not disturb** on the glasses. Pick a duration or leave it on until you turn it off. You can still open the conversation yourself.
-
-If you’re reading an older message when the answer comes in, Core keeps your place. Tap **New messages** to jump to the end. When you return to the chat after locking your phone, Core checks the conversation again.
-
-### See the work behind a reply
-
-Ask your agent for a chart. On the train, you can glance at the preview on your glasses. When you have your phone out, tap the chart in Core to see it full size. If a number looks off, expand **Tool activity** above the answer. Select a step to check the input and output your gateway shared.
-
-<table>
-<tr>
-<td align="center" width="46%"><img src="docs/images/v2-tool-activity.png" alt="Core showing a chart of weekday rides with the command and its output expanded" width="292"></td>
-<td align="center"><img src="docs/images/v2-image-reply.png" alt="The same weekly chart and one-sentence answer in the framed monochrome HUD" width="420"></td>
-</tr>
-</table>
-
-On the glasses, open **Work history** at the end of the chat tools. You’ll see what ran and how it went. Command lines and file paths stay on the phone. Choose how much appears during a reply under **Settings → Chat & notifications → Tool activity**.
-
-[Beta 3 notes](docs/BETA_3.md) · [Try the chat controls](docs/GETTING_STARTED.md#while-an-answer-is-coming-in) · [Compare the two HUD views](docs/SHOWCASE.md#read-a-chart-on-the-go)
+<p align="center">
+  <strong><a href="https://github.com/IWhatsskill/JSOS/releases/tag/v3.0.0-beta.3">Get Beta 3</a></strong> ·
+  <a href="docs/videos/jsos-v2-demo.mp4">Demo</a> ·
+  <a href="#install">Install</a> ·
+  <a href="docs/SHOWCASE.md">Gallery</a>
+</p>
 
 ## Work with OpenClaw, Codex, and Claude
 
-![JSOS V2 on Rokid glasses with OpenClaw, Codex, and Claude logos and a demo session picker](docs/images/v2-agent-session-banner.png)
+The review you started at your desk comes back as you’re heading out. Open **Sessions** on your glasses, swipe to the review and tap the ring.
 
-Open **Sessions** on the glasses, swipe to the chat you want, and tap the ring to pick up where you left off. To see which OpenClaw, Codex, and Claude profiles are available on your gateway, open the chat menu in Core and choose **Switch agent**. If you start a fresh chat, you can still return to the previous one and its history.
+![OpenClaw checks a release, Codex reviews a change and Claude drafts an acceptance check in the HUD.](docs/images/v2-hud-agent-chats.webp)
 
-The composer groups models by provider and shows a reasoning control when the route supports it.
+In Core, open the chat menu and choose **Switch agent**. Your OpenClaw gateway determines which agents you can use. The composer groups models by provider and shows a reasoning control when available.
 
-![The Core agent picker and provider-grouped model picker](docs/images/v2-agents.webp)
+**New chat** in Core and **+ New** on the glasses start a separate conversation with the current agent. Your previous chat stays in **Sessions** with its history intact.
 
-To start a new conversation with the current agent, choose **New chat** in Core or **+ New** on the HUD.
+[HUD sessions](docs/images/v2-hud-agent-sessions.webp) · [Agents and models](docs/SHOWCASE.md#choose-a-workspace-agent)
 
-<img src="docs/images/v2-hud-agent-sessions.webp" alt="JSOS HUD session picker with + New and example OpenClaw, Codex, and Claude conversations. Codex is focused." width="480">
+## Read or listen on the glasses
 
-The name at the top tells you who you’re talking to. The model and reasoning level appear there when your gateway provides them.
+![Rokid Chat shows the reply inside a frame. Open view leaves the text on its own. Voice only shows the animated face.](docs/images/v2-hud-views.webp)
 
-![OpenClaw, Codex, and Claude example conversations shown in the JSOS HUD](docs/images/v2-hud-agent-chats.webp)
+**Rokid Chat** puts a frame around your conversation. **Open view** removes it. At the top you’ll see who’s replying, along with the model and reasoning level if your gateway provides them.
 
-## Use the HUD without pulling out your phone
+For a spoken conversation, choose **Voice only** in the Rokid or Arc chat tools. The face changes as your agent listens, thinks and speaks. The bars move with the audio. Tap **Show chat panel** to read along again, even while the agent is talking.
 
-Swipe the ring to browse replies. Use the microphone to ask a follow-up. If you’re going back and forth, choose **Keep listening** in the chat tools so you can ask your next question. **Stop** is in the same menu.
+Swipe the ring to browse replies. To talk back and forth, choose **Keep listening** in the chat tools. Turn on read-aloud to hear replies. **Stop** in the same menu closes the microphone.
 
-The little face shows when the agent is listening, thinking, or speaking. Its bars follow the audio and settle in the pauses. Choose **Voice only** in the Rokid or Arc chat tools for a larger animated face. Tap **Show chat panel** to read again. You can switch while the microphone or playback is running.
+[Layouts and positions](docs/SHOWCASE.md#make-the-hud-yours) · [HUD settings](docs/images/v2-hud-settings.webp)
 
-Use the framed chat for a visible panel or **Open view** for text without the outline. **Settings → Display** has separate controls for text size and position. Use **Chat & notifications** for your messages and send mode, and **Voice & audio** for read-aloud, the voice provider, and where the sound plays.
+## Questions and approvals
 
-![HUD settings overview with Display, Chat & notifications, and Voice & audio](docs/images/v2-hud-settings.webp)
+Your agent asks which checks to run. Swipe to **Docs only** on the **Ask User** card and tap the ring. You can also dictate an answer when the card offers it.
 
-## Answer the agent from the glasses
+<p align="center">
+  <a href="docs/images/v2-ask-user.webp"><img src="docs/images/v2-ask-user.webp" alt="The Ask User card has Docs only selected." width="48%"></a>
+  <a href="docs/images/v2-approval.webp"><img src="docs/images/v2-approval.webp" alt="The Approval card shows the documentation check and offers Allow once or Deny." width="48%"></a>
+</p>
 
-Sometimes your agent needs an answer before it can carry on. Open the **Ask User** card on the glasses, swipe to your choice, and tap the ring. Some questions also let you dictate an answer.
+An **Approval** card shows the action your agent wants to take. Your gateway supplies the choices, such as **Allow once** or **Deny**. If the glasses say **Shortened · review in Core**, read the full request on your phone before deciding.
 
-If the agent needs permission to run an action, the **Approval** card shows what it wants to do. Read it and choose a response. Your gateway supplies the options, such as **Allow once** or **Deny**, and applies your decision. If the HUD says **Shortened · review in Core**, read the full request on your phone before deciding.
+[Try a question or approval](docs/GETTING_STARTED.md#check-a-hud-question-or-approval)
 
-<table>
-<tr>
-<td><img src="docs/images/v2-ask-user.webp" alt="Ask User with a focused answer option in the HUD" width="420"></td>
-<td><img src="docs/images/v2-approval.webp" alt="An action and its approval choices in the HUD" width="420"></td>
-</tr>
-</table>
+## While your agent is working
 
-[See the full HUD workflow](docs/SHOWCASE.md#read-and-act-on-the-glasses)
+While your agent is planning a walk, you remember you need to be back by noon. Type that in Core and tap **Steer reply** to change the current request. Want to ask about the train home, too? Use the send arrow to queue that question for the next turn. Both controls depend on your gateway.
 
-## Use JSOS alongside Hi Rokid
+Core keeps your place while you read older replies. Tap **New messages** to jump to the latest one. When you return to the chat or reconnect, Core checks for messages you missed.
 
-Keep Hi Rokid paired for native features such as navigation. Leave the JSOS HUD to use them, then reopen JSOS to get back to your chat. The glasses show whichever app is in front. JSOS can also use the Hi Rokid link to set up and run the HUD. [Switch between Hi Rokid and JSOS](docs/GETTING_STARTED.md#switch-between-hi-rokid-and-jsos)
+For a quiet hour, tap the moon in Core or choose **Settings → Chat & notifications → Do not disturb** on the glasses. You can still open the conversation yourself.
+
+[Controls](docs/SHOWCASE.md#change-a-plan-mid-reply) · [Steer a reply](docs/GETTING_STARTED.md#while-an-answer-is-coming-in) · [Beta 3 notes](docs/BETA_3.md)
+
+### Check the work behind a reply
+
+Ask your agent to chart this week’s rides. The preview on your glasses shows that Friday was busiest. Tap the chart in Core to enlarge it, or open **Tool activity** to see how the agent made it.
+
+<p align="center">
+  <a href="docs/images/v2-tool-activity.png"><img src="docs/images/v2-tool-activity.png" alt="Core shows two completed steps, one skipped step and a chart of weekday rides." width="34%"></a>
+  <a href="docs/images/v2-image-reply.png"><img src="docs/images/v2-image-reply.png" alt="Rokid Chat shows the same chart with Friday highlighted." width="55%"></a>
+</p>
+
+Select a step in Core to inspect the input and output your gateway shared. On the glasses, open **Work history** in the chat tools. Command lines and file paths stay on the phone. Choose how much the HUD shows under **Settings → Chat & notifications → Tool activity**.
+
+[Compare HUD views](docs/SHOWCASE.md#read-a-chart-on-the-go) · [Inspect a reply](docs/GETTING_STARTED.md#inspect-a-reply)
+
+## Install
+
+<a href="docs/GETTING_STARTED.md"><img alt="Android, Rokid and Wear OS" src="https://img.shields.io/badge/platforms-Android%2C%20Rokid%2C%20Wear%20OS-303936?style=flat-square"></a>
+
+Download the [signed Beta 3 apps and checksums](https://github.com/IWhatsskill/JSOS/releases/tag/v3.0.0-beta.3). Start with Core on your phone. If you’re updating from Beta 2, leave the apps installed and update Core and HUD together.
+
+| Download | Install on |
+| --- | --- |
+| [Core APK](https://github.com/IWhatsskill/JSOS/releases/download/v3.0.0-beta.3/JSOS-Core-V2.apk) | Android phone |
+| [HUD APK](https://github.com/IWhatsskill/JSOS/releases/download/v3.0.0-beta.3/JSOS-HUD-V2.apk) | Compatible Rokid glasses |
+| [Watch APK](https://github.com/IWhatsskill/JSOS/releases/download/v3.0.0-beta.3/JSOS-Watch-V2.apk) | Wear OS watch (optional) |
+
+[SHA-256](https://github.com/IWhatsskill/JSOS/releases/download/v3.0.0-beta.3/SHA256SUMS.txt) · [Setup guide](docs/GETTING_STARTED.md) · [Stable 2.x](https://github.com/IWhatsskill/JSOS/releases/latest)
+
+## Quick start
+
+1. In Core, tap **Set up gateway**. Enter the address and credentials for an OpenClaw gateway your phone can reach. Tap **Save & connect**. If the gateway asks you to approve the device, approve JSOS there and reconnect.
+2. Open **Chat**, pick a session and send a short message. Wait for the reply. You only need speech provider credentials if you use cloud speech.
+3. Pair your glasses in Hi Rokid, then authorize them in Core under **Deck → HUD Link**. If you use a watch, pair it with the phone and open the JSOS watch app while Core is connected.
+4. Open the same conversation on your glasses or watch and look for the reply. On a supported watch and session, you can also dictate and hear replies.
+
+<p align="center">
+  <a href="docs/images/v2-core.webp"><img src="docs/images/v2-core.webp" alt="A release review in Core on Android." width="24%"></a>
+  <a href="docs/images/v2-hud.webp"><img src="docs/images/v2-hud.webp" alt="The release review on Rokid glasses." width="40%"></a>
+  <a href="docs/images/v2-watch.webp"><img src="docs/images/v2-watch.webp" alt="The result on Wear OS with read-aloud and dictation controls." width="28%"></a>
+</p>
+
+The screenshots and video use sample conversations. Pick a phone theme under **Core → Settings → Appearance → Color theme**. The Rokid display is monochrome. [Compare Core themes](docs/SHOWCASE.md#compare-core-color-themes)
+
+### Adjust the HUD
+
+Open **Settings → Display** on the glasses for text size and position. **Chat & notifications** controls how your messages appear and how you send them. **Voice & audio** lets you choose the voice, read-aloud settings and playback device.
+
+### Use JSOS alongside Hi Rokid
+
+Keep Hi Rokid paired for native features such as navigation. Leave the JSOS HUD to use them, then reopen JSOS to return to your chat. The glasses show whichever app is in front. You can also use the Hi Rokid connection to set up and start the HUD from Core. [Switch between Hi Rokid and JSOS](docs/GETTING_STARTED.md#switch-between-hi-rokid-and-jsos)
 
 ## How the devices share a session
 
-~~~mermaid
+OpenClaw keeps the chat history and runs your agent’s tools. Core shares the selected session with the glasses and watch. The ring controls the HUD. Pairing, wake and app installation depend on the glasses’ connection mode.
+
+```mermaid
 flowchart LR
     Gateway[OpenClaw gateway] <--> Core[JSOS Core on Android]
     Core <--> HUD[JSOS HUD on Rokid glasses]
     Core <--> Watch[JSOS Watch on Wear OS]
     Ring[Ring] --> HUD
-~~~
+```
 
-OpenClaw keeps the chat history and runs the agent’s tools. Core connects to your gateway and shares the selected session and supported actions with the glasses and watch. Pairing, wake, and app installation depend on the glasses’ connection mode. [Rokid integration notes](docs/ROKID.md)
+[Rokid integration notes](docs/ROKID.md)
 
 ## Build and contribute
 
-You’ll need JDK 21 and Android SDK 37 to build Core, HUD, and Watch. Follow the [build instructions](docs/GETTING_STARTED.md#build-from-source). If you [report an issue](https://github.com/IWhatsskill/JSOS/issues), tell us your device, JSOS version, and what you did before the problem came up.
+You’ll need JDK 21 and Android SDK 37 to build Core, HUD and Watch. Follow the [build instructions](docs/GETTING_STARTED.md#build-from-source). If you [report an issue](https://github.com/IWhatsskill/JSOS/issues), include your device, JSOS version and what you did before the problem came up.
 
 JSOS is distributed under [AGPL-3.0](LICENSE). See [COPYRIGHT](COPYRIGHT) for attribution and third-party notices.
