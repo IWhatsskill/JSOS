@@ -1,0 +1,11 @@
+<resources>
+    <string name="hud_full_phone">Gekürzt · in Core prüfen</string>
+    <string name="review_folder">Arbeitsordner</string>
+    <string name="review_host">Host</string>
+    <string name="review_agent">Agent</string>
+    <string name="review_until">Läuft ab</string>
+    <string name="review_title">Freigabe prüfen</string>
+    <string name="review_disabled">Erlauben nicht verfügbar</string>
+    <string name="review_scroll">Zum Prüfen bis zum Ende scrollen</string>
+    <string name="review_error">Entscheidung nicht bestätigt</string>
+</resources>

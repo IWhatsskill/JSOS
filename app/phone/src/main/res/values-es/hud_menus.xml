@@ -1,0 +1,22 @@
+<resources>
+    <string name="hint_new">+ Nuevo</string>
+    <string name="hint_session">Nueva sesión</string>
+    <string name="hint_show">Mostrar sesión</string>
+    <string name="hint_hidden">Ver ocultos</string>
+    <string name="hint_exit">Salir de JSOS</string>
+    <string name="hint_again">Dos toques para salir</string>
+    <string name="hint_cancel">Otra acción cancela</string>
+    <string name="hint_list">Desliza · Toca · 2× atrás</string>
+    <string name="hint_confirm">Desliza para leer · Toca para confirmar</string>
+    <string name="hint_begin">Inicio del chat</string>
+    <string name="hint_handoff">Compartir chat</string>
+    <string name="hint_stop">Parar</string>
+    <string name="hint_auto">Auto</string>
+    <string name="hint_ask">Preguntar</string>
+    <string name="hint_notify">Nuevo mensaje</string>
+    <string name="hint_from_agent">Agente</string>
+    <string name="hint_from_host">Servidor</string>
+    <string name="hint_from_dir">Carpeta</string>
+    <string name="hint_review_wait">Revisa en Core</string>
+    <string name="hint_reply_error">Decisión sin confirmar</string>
+</resources>

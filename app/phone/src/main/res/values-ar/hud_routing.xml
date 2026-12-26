@@ -1,0 +1,14 @@
+<resources>
+    <string name="hint_think">التفكير</string>
+    <string name="hint_fast">السرعة</string>
+    <string name="hint_show_model">عرض النموذج</string>
+    <string name="hint_name_session">لا توجد جلسة مطابقة</string>
+    <string name="hint_session_conflict">عدة جلسات مطابقة</string>
+    <string name="hint_opened">فُتحت الجلسة</string>
+    <string name="hint_gateway_off">البوابة غير متصلة</string>
+    <string name="hint_no_slot">لا توجد خانات</string>
+    <string name="hint_view">عرض الشاشة</string>
+    <string name="hint_send_failure">الإرسال غير مؤكد. راجع المحادثة.</string>
+    <string name="hint_stop_unknown">لم يتأكد الإيقاف</string>
+    <string name="hint_photo_unsure">الصورة غير مؤكدة. تحقق من المسودة.</string>
+</resources>

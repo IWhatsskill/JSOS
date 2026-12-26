@@ -1,0 +1,12 @@
+<resources>
+    <string name="dark_light">Ekranı aç</string>
+    <string name="dark_listen">Sürekli dinle</string>
+    <string name="dark_read">Sesli oku</string>
+    <string name="dark_stop">Durdur</string>
+    <string name="dark_quiet">Rahatsız etme</string>
+    <string name="dark_on">Açık</string>
+    <string name="dark_off">Kapalı</string>
+    <string name="dark_offline">Kullanılamıyor</string>
+    <string name="dark_active">Etkin</string>
+    <string name="dark_idle">Boşta</string>
+</resources>

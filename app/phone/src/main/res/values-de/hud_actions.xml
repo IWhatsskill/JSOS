@@ -1,0 +1,20 @@
+<resources>
+    <string name="hint_retry_draft">Entwurf erst sichern oder leeren, dann erneut senden.</string>
+    <string name="hint_sending">Sende. Entwurf bleibt erhalten.</string>
+    <string name="hint_send_saved">Nicht gesendet. Im ursprünglichen Chat erneut senden.</string>
+    <string name="hint_app_name">App-Namen nennen</string>
+    <string name="hint_slot">App und Slot nennen</string>
+    <string name="hint_name_conflict">App-Name nicht eindeutig</string>
+    <string name="hint_app_start">App-Start angefordert</string>
+    <string name="hint_no_panel">Kein Chatpanel sichtbar</string>
+    <string name="hint_end_read">Vorlesen beendet</string>
+    <string name="hint_closed">JSOS geschlossen</string>
+    <string name="hint_live_on">Live Talk aktiv</string>
+    <string name="hint_live_off">Live Talk aus</string>
+    <string name="hint_no_sessions">Keine Sitzungen</string>
+    <string name="hint_no_models">Keine Modelle</string>
+    <string name="hint_gateway">Gateway gewechselt</string>
+    <string name="hint_changed">Verbindung oder Chat gewechselt</string>
+    <string name="hint_saved_error">Gespeichert, warte auf Brille</string>
+    <string name="hint_photo_unstaged">Chat gewechselt oder Fotoablage voll</string>
+</resources>

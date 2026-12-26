@@ -239,7 +239,10 @@ class SettingsImportActivity : ComponentActivity() {
                             .setTitle("Übernahme wartet")
                             .setMessage("Die Daten konnten noch nicht vollständig gespeichert werden.")
                             .setPositiveButton("Erneut versuchen") { _, _ -> finishPendingImport() }
-                            .setNegativeButton("Schließen") { _, _ -> finish() }
+                             .setNegativeButton("Ohne Import starten") { _, _ ->
+                                 app.skipPendingOnce()
+                                 openJsos()
+                             }
                             .setOnCancelListener { finish() }
                             .show()
                 } else {

@@ -24,6 +24,9 @@ class HudPhoneDictationPreview {
     private var current: Turn? = null
 
     @Synchronized
+    internal fun capturing(): Boolean = current != null
+
+    @Synchronized
     internal fun begin(owner: AttachmentOwner?, microphone: Boolean = false): Turn {
         meter.end(current?.meterTurn)
         val token = if (microphone && owner != null) meter.begin(owner, "phone") else null

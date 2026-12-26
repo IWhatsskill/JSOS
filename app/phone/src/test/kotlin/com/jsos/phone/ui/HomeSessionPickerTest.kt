@@ -4,7 +4,6 @@ import android.app.Application
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -15,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.jsos.core.openclaw.ConnectionState
 import com.jsos.core.openclaw.FakeGateway
@@ -68,6 +68,9 @@ class HomeSessionPickerTest {
             }
         }
         compose.setContent { JsosPhoneTheme { JsosCoreApp(runtime) } }
+        compose.onNodeWithContentDescription("Session").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Chat actions").performClick()
+        compose.onNodeWithText("Control room").performClick()
         compose.onNodeWithText("Control room").assertIsDisplayed()
     }
 
@@ -81,7 +84,11 @@ class HomeSessionPickerTest {
     @Test
     fun deckSessionChipSwitchesTheRealSessionAndStaysOnHome() {
         openHomeSessions()
-        compose.onNodeWithText("Research").performScrollTo().assertIsDisplayed().performClick()
+        compose
+            .onNodeWithText("Research")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
         compose.waitUntil(5_000) { client.currentSessionKey.value == RESEARCH_SESSION }
 
         compose.onNode(hasText("Research") and hasText("Open chat")).performScrollTo().assertIsDisplayed()
@@ -123,7 +130,8 @@ class HomeSessionPickerTest {
         compose.onNodeWithText("Controls & status").performScrollTo().performClick()
         // The chips scroll horizontally inside the vertically scrolling Deck.
         // Bring the entire strip into the viewport before tapping an individual chip.
-        compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
+        compose
+            .onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
             .performSemanticsAction(SemanticsActions.ScrollBy) { scroll -> scroll(0f, 20_000f) }
         compose.waitForIdle()
         compose.waitUntil(5_000) {

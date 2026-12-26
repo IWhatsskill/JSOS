@@ -18,6 +18,8 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performSemanticsAction
@@ -61,6 +63,119 @@ import org.robolectric.annotation.GraphicsMode
 class HudDocumentRendererTest {
     @get:Rule
     val compose = createComposeRule()
+
+    @Test
+    @Config(qualifiers = "de-rDE-w480dp-h640dp-mdpi")
+    fun workSymbolSheet() {
+        compose.setContent {
+            JsosHudTheme {
+                Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                    androidx.compose.foundation.layout.Column(
+                        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(18.dp),
+                    ) {
+                        com.jsos.core.hud.document.HudWork.entries.forEach { kind ->
+                            WorkSymbol(kind, if (kind.name == "WORK") " 0:42" else "", still = true)
+                        }
+                    }
+                }
+            }
+        }
+        compose.onAllNodesWithTag("rokid-chat-thinking").assertCountEquals(6)
+        saveFrame("six-symbols")
+    }
+
+    private fun saveFrame(name: String) {
+        val dir = System.getenv("JSOS_ACTIVITY_PREVIEW") ?: return
+        java.io.File(dir, "$name.png").outputStream().use {
+            compose.onRoot().captureToImage().asAndroidBitmap().compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "de-rDE-w480dp-h640dp-mdpi")
+    fun workModesChangeOnlyTheWaitingCue() {
+        val mode = mutableStateOf(com.jsos.core.hud.document.HudWorkMode.OFF)
+        compose.setContent {
+            val view = HudView(
+                layout = HudLayouts.ROKID_CHAT,
+                work = com.jsos.core.hud.document.HudWork.READ,
+                awaitingReply = true,
+                workMode = mode.value,
+                workCount = 3,
+            )
+            val root = Panel(listOf(
+                TopStrip(Pulse.THINK, "Agent"),
+                Message("Me", "Test", MessageKind.RECENT, own = true),
+                Message("Agent", "…", MessageKind.STREAMING),
+            ), outlined = false)
+            JsosHudTheme { HudDocumentScreen(HudDocument(1, root, view), battery = 91) }
+        }
+        compose.onNodeWithTag("rokid-chat-thinking").assertDoesNotExist()
+        for (next in com.jsos.core.hud.document.HudWorkMode.entries.drop(1)) {
+            compose.runOnIdle { mode.value = next }
+            compose.onNodeWithTag("hud-work-READ").assertIsDisplayed()
+            val reading = compose.onNodeWithText("Reading", substring = true)
+            if (next == com.jsos.core.hud.document.HudWorkMode.ICON) reading.assertDoesNotExist() else reading.assertIsDisplayed()
+            val count = compose.onNodeWithText("×3", substring = true)
+            if (next == com.jsos.core.hud.document.HudWorkMode.DETAIL) count.assertIsDisplayed() else count.assertDoesNotExist()
+            saveFrame("work-mode-${next.name}")
+        }
+    }
+
+    @Test
+    fun pictureOnlyRepliesRenderWithoutAWaitMarkerInBothChatLayouts() {
+        val image = android.graphics.Bitmap.createBitmap(120, 80, android.graphics.Bitmap.Config.ARGB_8888)
+        image.eraseColor(android.graphics.Color.WHITE)
+        val data = java.io.ByteArrayOutputStream().also {
+            image.compress(android.graphics.Bitmap.CompressFormat.JPEG, 70, it)
+        }.toByteArray()
+        val preview = android.util.Base64.encodeToString(data, android.util.Base64.NO_WRAP)
+        val layout = mutableStateOf(HudLayouts.ROKID_CHAT)
+        compose.setContent {
+            val root = Panel(listOf(
+                TopStrip(Pulse.READY, "Agent"),
+                Message("Agent", "", MessageKind.RECENT, thumbnails = listOf(preview)),
+            ), outlined = false)
+            JsosHudTheme { HudDocumentScreen(HudDocument(1, root, HudView(layout = layout.value)), battery = 91) }
+        }
+        for (next in listOf(HudLayouts.ROKID_CHAT, HudLayouts.GLANCE)) {
+            compose.runOnIdle { layout.value = next }
+            compose.onNodeWithTag("hud-reply-image").assertIsDisplayed()
+            compose.onNodeWithTag("rokid-chat-thinking").assertDoesNotExist()
+            saveFrame("reply-image-$next")
+        }
+    }
+
+    @Test
+    fun waitCueInAllLayoutsAndBothProtocolGenerations() {
+        val layout = mutableStateOf(HudLayouts.CLASSIC)
+        val modern = mutableStateOf(false)
+        val done = mutableStateOf(false)
+        compose.setContent {
+            val current = if (modern.value && !done.value) com.jsos.core.hud.document.HudWork.SEARCH else null
+            val doc = HudDocument(1, Panel(listOf(
+                TopStrip(if (done.value) Pulse.READY else Pulse.THINK, "Agent"),
+                Message("Me", "Where is my note?", MessageKind.RECENT, own = true),
+                Message("Agent", if (done.value) "Found it." else "…", MessageKind.STREAMING),
+            ), outlined = false), HudView(
+                layout = layout.value, work = current, awaitingReply = current?.let { true },
+            ))
+            JsosHudTheme { HudDocumentScreen(doc, battery = 91) }
+        }
+        for (next in listOf(HudLayouts.CLASSIC, HudLayouts.FOCUS, HudLayouts.DIALOG, HudLayouts.GLANCE, HudLayouts.ROKID_CHAT)) {
+            compose.runOnIdle { layout.value = next; modern.value = false; done.value = false }
+            compose.onNodeWithTag("hud-thinking-bulb").assertIsDisplayed()
+            compose.runOnIdle { done.value = true }
+            compose.onNodeWithTag("rokid-chat-thinking").assertDoesNotExist()
+            compose.runOnIdle { modern.value = true; done.value = false }
+            compose.onNodeWithTag("hud-work-SEARCH").assertIsDisplayed()
+            val image = compose.onRoot().captureToImage()
+            assertTrue(image.width > 0 && image.height > 0)
+            saveFrame("layout-$next")
+            compose.runOnIdle { done.value = true }
+            compose.onNodeWithTag("rokid-chat-thinking").assertDoesNotExist()
+        }
+    }
 
     @Test
     fun rendersEveryNodeAndTone() {
@@ -612,6 +727,40 @@ class HudDocumentRendererTest {
 
     /** A list Core sends from a menu box: 2.x's overlay alone, the marked row and the chosen one. */
     @Test
+    fun rendersQuietHours() {
+        val duration = ListPanel(
+            title = "Do not disturb",
+            rows = listOf(
+                ListRow("Off", mark = "*"),
+                ListRow("30 minutes"),
+                ListRow("1 hour", selected = true),
+                ListRow("2 hours"),
+                ListRow("Until turned off"),
+            ),
+            settings = true,
+            hint = "SWIPE SELECT  TAP OK  2XTAP BACK",
+        )
+        val document = HudDocument(1, Panel(listOf(duration), outlined = false), view = com.jsos.core.hud.document.HudView(menuStyle = com.jsos.core.hud.document.HudMenuStyles.ROKID))
+        compose.setContent {
+            JsosHudTheme {
+                val zone = java.time.ZoneId.systemDefault()
+                val exampleTime = java.time.LocalDateTime.of(2026, 1, 1, 9, 15).atZone(zone).toInstant()
+                androidx.compose.runtime.CompositionLocalProvider(
+                    LocalRokidClock provides java.time.Clock.fixed(exampleTime, zone),
+                    LocalHudBattery provides 87,
+                ) {
+                    Box(modifier = Modifier.hudMonoPreview()) {
+                        HudScaffold(guide = false) { HudDocumentView(document) }
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("Do not disturb").assertIsDisplayed()
+        compose.onNodeWithText("1 hour").assertIsDisplayed()
+        compose.onRoot().captureRoboImage()
+    }
+
+    @Test
     fun rendersSessionListDocument() {
         val document =
             HudDocument(
@@ -716,7 +865,7 @@ class HudDocumentRendererTest {
         val message = "Die Route ist bereit.\nIn 140 Metern links abbiegen."
         val layout = mutableStateOf(HudLayouts.ROKID_CHAT)
         val size = mutableStateOf<ViewCompactTextSize?>(null)
-        val root = Panel(outlined = false, children = listOf(TopStrip(Pulse.READY, "JARVIS"), Message("JARVIS", message)))
+        val root = Panel(outlined = false, children = listOf(TopStrip(Pulse.READY, "ASSIST"), Message("ASSIST", message)))
         compose.setContent {
             HudDocumentScreen(HudDocument(1, root, HudView(
                 size = ViewSize.COMPACT, layout = layout.value, compactTextSize = size.value,

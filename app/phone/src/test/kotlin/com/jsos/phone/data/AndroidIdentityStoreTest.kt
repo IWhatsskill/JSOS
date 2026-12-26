@@ -47,11 +47,53 @@ class AndroidIdentityStoreTest {
     }
 
     @Test
-    fun `an unreadable value reads as absent and is dropped`() {
+    fun `an unreadable value is never treated as a missing credential`() {
         prefs.edit { putString("seed", "garbage-from-another-keystore") }
 
-        assertNull(store.read("seed"))
-        assertFalse(prefs.contains("seed"))
+        assertTrue(runCatching { store.read("seed") }.isFailure)
+        assertEquals("garbage-from-another-keystore", prefs.getString("seed", null))
+    }
+
+    @Test
+    fun onlyRepeatedUnlockedFailuresPermitExplicitRepairAndNothingElseIsReset() {
+        var unlocked = false
+        val subject = AndroidIdentityStore(context, cipher, unlocked = { unlocked })
+        val key = DeviceIdentity.KEY_PRIVATE_SEED
+        prefs.edit { putString(key, "unreadable"); putString("unrelated", "untouched") }
+        repeat(4) { assertNull(subject.loadDevice()) }
+        assertTrue(subject.unreadableAttempts.value < 1)
+        unlocked = true
+        assertNull(subject.loadDevice())
+        assertNull(subject.recoverAfterConfirmation())
+        assertNull(subject.loadDevice())
+        assertEquals("unreadable", prefs.getString(key, null))
+        unlocked = false
+        assertNull(subject.recoverAfterConfirmation())
+        unlocked = true
+        val replacement = checkNotNull(subject.recoverAfterConfirmation())
+        assertEquals(replacement.deviceId, DeviceIdentity.load(AndroidIdentityStore(context, cipher)).deviceId)
+        assertTrue(prefs.all.any { it.key.startsWith("isolated_") && it.value == "unreadable" })
+        assertEquals("untouched", prefs.getString("unrelated", null))
+        assertEquals(0, subject.unreadableAttempts.value)
+        assertNull(subject.recoverAfterConfirmation())
+    }
+
+    @Test
+    fun recoveredOriginalWinsAndEncryptionFailureLeavesCredentialsAlone() {
+        val first = DeviceIdentity.load(store)
+        val initial = prefs.all.toMap()
+        var readable = false
+        val intermittent = object : SecretCipher {
+            override fun encrypt(plain: ByteArray): String = error("Keystore locked")
+            override fun decrypt(stored: String): ByteArray = if (readable) cipher.decrypt(stored) else error("Locked")
+        }
+        val subject = AndroidIdentityStore(context, intermittent, unlocked = { true })
+        repeat(2) { assertNull(subject.loadDevice()) }
+        assertTrue(runCatching { subject.recoverAfterConfirmation() }.isFailure)
+        assertEquals(initial, prefs.all)
+        readable = true
+        assertEquals(first.deviceId, subject.recoverAfterConfirmation()?.deviceId)
+        assertEquals(initial, prefs.all)
     }
 
     @Test

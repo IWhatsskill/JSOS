@@ -110,7 +110,7 @@ object AgentWake {
         word: String,
         alias: String,
     ): Boolean {
-        if (word.length < 4 || alias.length < 4) return false
+        if (word.length < 5 || alias.length < 5) return false
         if (word.firstOrNull() != alias.firstOrNull()) return false
         val maxDistance = if (alias.length >= 6) 2 else 1
         return levenshtein(word, alias) <= maxDistance

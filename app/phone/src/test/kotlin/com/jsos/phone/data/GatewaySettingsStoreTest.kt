@@ -56,7 +56,10 @@ class GatewaySettingsStoreTest {
         assertFalse(prefs.contains(GatewaySettingsStore.KEY_TOKEN))
 
         prefs.edit { putString(GatewaySettingsStore.KEY_TOKEN, "garbage") }
-        assertEquals("", GatewaySettingsStore(context, cipher).settings.value.token)
+        val locked = GatewaySettingsStore(context, cipher)
+        assertEquals("", locked.settings.value.token)
+        locked.setRecognitionLocale("de-DE")
+        assertEquals("de-DE", prefs.getString(GatewaySettingsStore.KEY_LOCALE, null))
         assertEquals("garbage", prefs.getString(GatewaySettingsStore.KEY_TOKEN,null))
     }
 }

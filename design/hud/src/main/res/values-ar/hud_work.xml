@@ -1,0 +1,8 @@
+<resources>
+    <string name="hud_work_think">يفكر</string>
+    <string name="hud_work_search">يبحث</string>
+    <string name="hud_work_read">يقرأ</string>
+    <string name="hud_work_work">يعمل</string>
+    <string name="hud_work_write">يكتب</string>
+    <string name="hud_work_wait">ينتظر ردك</string>
+</resources>

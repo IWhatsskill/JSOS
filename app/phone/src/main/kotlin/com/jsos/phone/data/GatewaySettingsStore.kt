@@ -36,6 +36,13 @@ class GatewaySettingsStore(
     }
 
     @Synchronized
+    fun setRecognitionLocale(id: String) {
+        if (_settings.value.locale == id) return
+        prefs.edit { putString(KEY_LOCALE, id) }
+        _settings.value = _settings.value.copy(locale = id)
+    }
+
+    @Synchronized
     fun setChatAlias(enabled: Boolean) {
         if (_settings.value.useChatAlias == enabled) return
         prefs.edit { putBoolean(KEY_CHAT_ALIAS, enabled) }

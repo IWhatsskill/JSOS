@@ -60,7 +60,7 @@ import kotlin.coroutines.cancellation.CancellationException
  * Nothing here logs a token, a session key or message content; [log] receives redacted lines.
  */
 class OpenClawClient(
-    private val identity: DeviceIdentity,
+    identity: DeviceIdentity?,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     private val httpClient: OkHttpClient =
         OkHttpClient
@@ -83,7 +83,12 @@ class OpenClawClient(
     private val sessionListFilters: (webSocketUrl: String) -> Map<String, Boolean> = { emptyMap() },
     private val readLastSession: (gatewayFingerprint: String) -> String? = { null },
     private val saveLastSession: (gatewayFingerprint: String, sessionKey: String) -> Unit = { _, _ -> },
+    followUpStorage: FollowUpStorage? = null,
+    private val restoreIdentity: (() -> DeviceIdentity?)? = null,
 ) {
+    @Volatile private var loadedIdentity = identity
+    private val identity: DeviceIdentity get() = checkNotNull(loadedIdentity)
+
     private val _connectionState = MutableStateFlow<ConnectionState>(ConnectionState.Disconnected)
 
     // Explicit user selections survive socket retries but change even when returning to the same gateway.
@@ -146,6 +151,10 @@ class OpenClawClient(
 
     /** First eligible live response text, or the completed response if there was no live delta. */
     val replyWakeEvents: SharedFlow<String> = replyNotices.wakes
+    val replySignals: SharedFlow<ReplyWake> = replyNotices.replies
+
+    fun directReply(key: String, run: String?): Boolean = replyNotices.direct(key, run)
+    fun sameReplySession(a: String, b: String): Boolean = replyNotices.canonicalKey(a) == replyNotices.canonicalKey(b)
 
     /** Live session keys only, emitted once per eligible completed assistant answer. */
     val completedAssistantReplies: SharedFlow<String> = replyNotices.completed
@@ -180,6 +189,8 @@ class OpenClawClient(
     private var sessionRevision = 0L
     private var historyRevision = 0L
     private var liveHistoryJob: Job? = null
+    private var liveHistoryGeneration = -1L
+    private var pendingHistory: HistoryHint? = null
     private var pendingSessionRefresh: SessionRefresh? = null
 
     private val requestSeq = AtomicLong(1)
@@ -199,7 +210,33 @@ class OpenClawClient(
 
     // Active agent run, guarded by runLock. An observed run was started by another client
     // (a terminal, the web UI) in the current session; its output streams in the same way.
+    private val queuedLocalReplies = linkedMapOf<String, String>()
+    private val followUps = FollowUps()
+    private val journal = followUpStorage?.let { FollowUpJournal(it, scope, log) }
+    private var followUpBucket: String? = null
+
+    /** Caller holds runLock. Snapshot now, serialize and encrypt off the calling thread. */
+    private fun checkpoint() = followUpBucket?.let { journal?.write(it, followUps.snapshot()) }
+
+    /** Prefer the authenticated viewer. Older proxies only expose their current login. */
+    private fun accountBucket(cfg: GatewayConfig, hello: JsonObject?, wire: WebSocket): String {
+        val viewer = hello.objectOrNull("auth").string("profileActivityViewerId")
+        val principal = when {
+            viewer != null -> "profile:" + gatewayFingerprint(viewer)
+            cfg.personalLoginSlot != null -> "personal:" + gatewayFingerprint(
+                requireNotNull(hello.objectOrNull("auth").string("recoveryScope")),
+            )
+            cfg.token.isNotBlank() -> "private:" + gatewayFingerprint(cfg.token)
+            else -> "proxy:" + gatewayFingerprint(wire.request().header("Cookie").orEmpty())
+        }
+        return gatewayFingerprint(identity.deviceId + "/" + gatewayFingerprint(cfg.webSocketUrl) + "/" + principal)
+    }
+
+    private var receiptUnsupportedGeneration = -1L
+    private var followUpCheck: Job? = null
+    private fun followUpOwner(key: String) = FollowUps.Owner(currentGatewayFingerprint.orEmpty(), key)
     private var activeRunId: String? = null
+    private var lastChatDeltaSequence: Long? = null
     private var activeMessageId: String? = null
     private var observedRun = false
     private val streaming = StringBuilder()
@@ -209,14 +246,16 @@ class OpenClawClient(
 
     /** Opens the gateway connection (closing any current one) and keeps it alive until [disconnect]. */
     fun connect(config: GatewayConfig) {
+        // A repeated connect, foreground refresh or login callback cannot skip a server hold.
+        if (this.config == config && shouldReconnect && reconnectNotBefore > clock()) return
+        reconnectNotBefore = 0L
         advanceGatewaySelection()
         val changedGateway = this.config?.let { it != config } == true
         closeSocket("Reconnecting")
         shouldReconnect = true
         authVerdict = null
         backoff.reset()
-        retryJob?.cancel()
-        _retry.value = null
+        clearRetry()
         // Another gateway (or the same again): its session list has not been refused yet.
         _sessionListProblem.value = null
         synchronized(catalogLock) {
@@ -233,7 +272,19 @@ class OpenClawClient(
                 _messages.value = emptyList()
             }
         }
-        if (changedGateway) replyNotices.clear()
+        if (changedGateway) {
+            synchronized(runLock) {
+                followUps.clear()
+                followUpBucket = null
+            }
+            replyNotices.clear()
+        }
+        if (loadedIdentity == null) loadedIdentity = restoreIdentity?.invoke()
+        if (loadedIdentity == null) {
+            shouldReconnect = false
+            _connectionState.value = ConnectionState.Error("Device identity unavailable. Unlock the phone and retry.")
+            return
+        }
         _connectionState.value = ConnectionState.Connecting
         openSocket(generation.incrementAndGet())
     }
@@ -242,8 +293,7 @@ class OpenClawClient(
         advanceGatewaySelection()
         shouldReconnect = false
         authVerdict = null
-        retryJob?.cancel()
-        _retry.value = null
+        clearRetry()
         closeSocket("User disconnected")
         synchronized(catalogLock) {
             modelRefresh++
@@ -276,6 +326,15 @@ class OpenClawClient(
     ): GatewayFrame.Response =
         requestOn(socket ?: throw IllegalStateException("Not connected"), method, params, timeoutMs)
 
+    internal suspend fun requestDecision(
+        method: String,
+        params: JsonObject,
+        current: () -> Boolean,
+    ): GatewayFrame.Response {
+        val read = gatewayRead() ?: error("Offline")
+        return requestOn(read.socket, method, params, admit = { isCurrent(read) && current() })
+    }
+
     /** Send to the socket selected by the caller and discard a reply after any conversation switch. */
     suspend fun requestForSession(
         gatewayFingerprint: String,
@@ -293,6 +352,19 @@ class OpenClawClient(
         return synchronized(catalogLock) {
             response.takeIf { isCurrent(read) && currentSessionKey.value == sessionKey && sessionRevision == revision }
         }
+    }
+
+    private val imageLoader by lazy { ReplyImageLoader(httpClient, handshakeHeaders) }
+
+    suspend fun loadReplyImage(
+        gateway: String,
+        session: String,
+        stamp: String,
+        messageId: String,
+        image: ReplyImage,
+    ): ByteArray? {
+        val socketUrl = config?.webSocketUrl ?: return null
+        return imageLoader.load(this, gateway, session, stamp, socketUrl, messageId, image, agentIdFromSessionKey(session))
     }
 
     /** The stream ticket is returned by the admitted dashboard. Never pass it to another origin. */
@@ -318,6 +390,7 @@ class OpenClawClient(
         method: String,
         params: JsonObject?,
         timeoutMs: Long = requestTimeoutMs,
+        onWritten: () -> Unit = {},
         admit: (() -> Boolean)? = null,
     ): GatewayFrame.Response {
         val id = "$method-${requestSeq.getAndIncrement()}"
@@ -328,6 +401,7 @@ class OpenClawClient(
             synchronized(catalogLock) {
                 check(socket === current && admit?.invoke() != false) { "Connection or session changed" }
                 check(current.send(frame)) { "Failed to send request" }
+                onWritten()
             }
             return withTimeout(timeoutMs) { deferred.await() }
         } finally {
@@ -366,10 +440,16 @@ class OpenClawClient(
         localMessageId: String?,
         expectedSelection: String? = null,
         assistantMessageId: String = UUID.randomUUID().toString(),
+        queueMode: ChatQueueMode? = null,
+        requestId: String = UUID.randomUUID().toString(),
     ): Boolean {
+        if (queueMode != null) {
+            return sendDuringRun(text, images, voice, expectedGateway, expectedSession, expectedSelection, localMessageId,
+                assistantMessageId, queueMode, requestId)
+        }
         val read = gatewayRead() ?: return false
         val ownerGateway = gatewayFingerprint(read.webSocketUrl)
-        val pendingRun = UUID.randomUUID().toString()
+        val pendingRun = requestId
         val ownerKey: String
         val revision: Long
         synchronized(catalogLock) {
@@ -379,6 +459,7 @@ class OpenClawClient(
                 (expectedSession != null && expectedSession != ownerKey)) return false
             revision = sessionRevision
             synchronized(runLock) {
+                if (images.isEmpty() && followUps.duplicate(FollowUps.Owner(ownerGateway, ownerKey), text, localMessageId)) return false
                 if (activeRunId != null || activeMessageId != null) {
                     log("send ignored: run active")
                     return false
@@ -417,6 +498,7 @@ class OpenClawClient(
                 return@synchronized response.ok
             }
             response.payload.string("runId")?.let { accepted ->
+                replyNotices.origin(read.generation, ownerKey, accepted, direct = true)
                 _toolRun.update { existing ->
                     if (existing?.runId == pendingRun && existing.gateway == ownerGateway && existing.session == ownerKey && accepted != pendingRun) {
                         existing.copy(runId = accepted, calls = emptyList())
@@ -438,6 +520,157 @@ class OpenClawClient(
         }
     }
 
+    /** The normal phone and HUD composers share this choice. Steer remains explicit. */
+    fun composerQueueMode(): ChatQueueMode? = synchronized(runLock) {
+        if (activeRunId != null || activeMessageId != null || _agentActivity.value != AgentActivity.Ready)
+            ChatQueueMode.FollowUp else null
+    }
+
+    /** A follow-up or steer is admitted by the gateway without replacing the active stream. */
+    private suspend fun sendDuringRun(
+        text: String,
+        images: List<ImageAttachment>,
+        voice: Boolean,
+        expectedGateway: String?,
+        expectedSession: String?,
+        expectedSelection: String?,
+        localMessageId: String?,
+        assistantMessageId: String,
+        queueMode: ChatQueueMode,
+        id: String,
+    ): Boolean {
+        val read = gatewayRead() ?: return false
+        val gateway = gatewayFingerprint(read.webSocketUrl)
+        val owner = _currentSessionKey.value ?: MAIN_SESSION
+        val destination = FollowUps.Owner(gateway, owner)
+        val display = if (text.isEmpty() && images.isNotEmpty()) "Foto" else text
+        val row = ChatMessage(localMessageId ?: id, Role.User, display, clock(), voice = voice)
+        var entry: FollowUps.Entry? = null
+        var preparation: kotlinx.coroutines.Deferred<Boolean?>? = null
+        var settlement: kotlinx.coroutines.Deferred<Boolean?>? = null
+        val revision = synchronized(catalogLock) {
+            if (!isCurrent(read) || owner != (_currentSessionKey.value ?: MAIN_SESSION) ||
+                expectedGateway?.let { it != gateway } == true || expectedSession?.let { it != owner } == true ||
+                expectedSelection?.let { it != selectionStamp } == true
+            ) return false
+            synchronized(runLock) {
+                if (queueMode == ChatQueueMode.FollowUp) {
+                    if (images.isEmpty() && followUps.duplicate(destination, text, localMessageId)) return false
+                    if (journal != null && followUpBucket == null) return false
+                    entry = followUps.reserve(destination, id, assistantMessageId, row, _messages.value, activeRunId)
+                        ?: return false
+                    preparation = checkpoint()
+                } else {
+                    if (queuedLocalReplies.size >= MAX_QUEUED_LOCAL_REPLIES) queuedLocalReplies.keys.firstOrNull()?.let(queuedLocalReplies::remove)
+                    queuedLocalReplies[id] = assistantMessageId
+                }
+            }
+            sessionRevision
+        }
+        var written = false
+        var settled = false
+        fun resolve(ok: Boolean, returned: String? = null, uncertain: Boolean = false): Boolean {
+            settled = true
+            synchronized(catalogLock) {
+                val message = synchronized(runLock) {
+                    val ticket = entry
+                    if (!ok) {
+                        if (ticket != null) {
+                            if (followUps.find(destination, id) === ticket) {
+                                followUps.discard(ticket)
+                                settlement = checkpoint()
+                            }
+                        } else queuedLocalReplies.remove(id)
+                        return false
+                    }
+                    if (ticket != null) {
+                        if (followUps.find(destination, id) !== ticket) return true
+                        if (returned != null && returned != ticket.run) {
+                            ticket.run = returned
+                            settlement = checkpoint()
+                        }
+                        ticket.admitted = true
+                        if (!ticket.terminal && (uncertain || !isCurrent(read))) ticket.state = FollowUpState.Checking
+                        ticket.row()
+                    } else {
+                        if (returned != null && returned != id) {
+                            queuedLocalReplies.remove(id)?.let { queuedLocalReplies[returned] = it }
+                        }
+                        row
+                    }
+                }
+                if (!isCurrent(read) || sessionRevision != revision) return true
+                upsertMessage(message)
+                _chatEvents.tryEmit(ChatEvent.Message(message, sessionKey = owner))
+                if (entry != null) checkFollowUps(read.generation, owner)
+                return true
+            }
+        }
+        try {
+            // The draft stays editable if a durable reservation cannot be made.
+            if (preparation != null && preparation.await() != true) return resolve(false)
+            val params = chatSendParams(owner, id, text, images, filePrefix = "glasses-photo", queueMode = queueMode)
+            val reply = requestOn(read.socket, Methods.CHAT_SEND, params,
+                onWritten = {
+                    written = true
+                    if (queueMode == ChatQueueMode.Steer) log("chat control: steer sent")
+                }, admit = { isCurrent(read) && sessionRevision == revision })
+            return resolve(reply.ok, reply.payload.string("runId"))
+        } catch (_: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // A socket write without an ACK is indeterminate. Do not offer an automatic retry.
+        } finally {
+            if (!settled) resolve(written && entry != null, uncertain = true)
+            // A failed post-ACK checkpoint must never turn success into a resend.
+            settlement?.await()
+        }
+        return written && entry != null
+    }
+
+    /** Capture at tap time. A delayed stop must never take ownership of the next answer. */
+    val stoppableRunId: String? get() = synchronized(runLock) { activeRunId }
+
+    /** Stop only the selected run. Queued and other sessions' turns keep their existing ownership. */
+    suspend fun stopCurrentRun(
+        expectedGateway: String?, expectedSession: String?, expectedSelection: String,
+        expectedRun: String? = stoppableRunId,
+    ): Boolean = stopSelectedRun(expectedGateway, expectedSession, expectedSelection, expectedRun, typed = false)
+
+    private suspend fun stopSelectedRun(
+        expectedGateway: String?, expectedSession: String?, expectedSelection: String, expectedRun: String?, typed: Boolean,
+    ): Boolean {
+        val read = gatewayRead() ?: return false
+        val run =
+            synchronized(catalogLock) {
+                if (!isCurrent(read) || currentGatewayFingerprint != expectedGateway ||
+                    currentSessionKey.value != expectedSession || selectionStamp != expectedSelection
+                ) return false
+                synchronized(runLock) { activeRunId?.takeIf { it == expectedRun } } ?: return false
+            }
+        val params = buildJsonObject {
+            put("sessionKey", expectedSession ?: MAIN_SESSION)
+            put("runId", run)
+        }
+        return try {
+            val response = requestOn(
+                read.socket, Methods.CHAT_ABORT, params,
+                onWritten = { log(if (typed) "chat control: slash stop sent" else "chat control: button stop sent") },
+                admit = { isCurrent(read) && selectionStamp == expectedSelection && stoppableRunId == run },
+            )
+            response.ok && (response.payload?.containsKey("aborted") != true || response.payload.boolean("aborted"))
+        } catch (_: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            false
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     /** Picker settings refresh from the gateway after the command; a queued command is not confirmation. */
     suspend fun sendSlashCommand(
         command: String,
@@ -445,12 +678,43 @@ class OpenClawClient(
         expectedGateway: String? = null,
         expectedSession: String? = null,
         expectedSelection: String? = null,
+        queueMode: ChatQueueMode? = null,
+        requestId: String = UUID.randomUUID().toString(),
+        expectedStopRun: String? = stoppableRunId,
     ): Boolean {
         val trimmed = command.trim()
         val key = _currentSessionKey.value
+        if (trimmed.equals("/stop", ignoreCase = true)) {
+            val selection = expectedSelection ?: selectionStamp
+            val session = expectedSession ?: key
+            val route = expectedGateway ?: currentGatewayFingerprint
+            if (expectedStopRun != null) return stopSelectedRun(route, session, selection, expectedStopRun, typed = true)
+            // The server can have work this client has not observed. Its stop acknowledgement
+            // has no reply stream. Never reserve a follow-up or synthesize a thinking bubble.
+            val read = gatewayRead() ?: return false
+            val params = chatSendParams(session ?: MAIN_SESSION, requestId, "/stop", emptyList(), filePrefix = "glasses-photo")
+            return try {
+                val response = requestOn(
+                    read.socket, Methods.CHAT_SEND, params,
+                    onWritten = { log("chat control: session slash stop sent") },
+                    admit = {
+                        isCurrent(read) && selectionStamp == selection && currentGatewayFingerprint == route &&
+                            currentSessionKey.value == session && !isRunActive()
+                    },
+                )
+                response.ok && response.payload.boolean("aborted")
+            } catch (_: TimeoutCancellationException) {
+                currentCoroutineContext().ensureActive()
+                false
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                false
+            }
+        }
         val gateway = gatewayRead()
         val sent = sendMessage(trimmed, voice = voice, expectedGateway = expectedGateway, expectedSession = expectedSession,
-            localMessageId = null, expectedSelection = expectedSelection)
+            localMessageId = null, expectedSelection = expectedSelection, queueMode = queueMode, requestId = requestId)
         if (sent && gateway != null && trimmed.substringBefore(' ') in PICKER_COMMANDS) {
             scope.launch {
                 delay(MODEL_REFRESH_DELAY_MS)
@@ -652,8 +916,9 @@ class OpenClawClient(
      * started elsewhere (a terminal, the web UI) stay invisible in the app.
      */
     private suspend fun subscribeMessages(read: GatewayRead, key: String) {
+        val selection = selectionStamp
         val subscribed = subscribeSessionEvents(read, Methods.SESSIONS_MESSAGES_SUBSCRIBE, buildJsonObject { put("key", key) }) {
-            (_currentSessionKey.value ?: MAIN_SESSION) == key
+            (_currentSessionKey.value ?: MAIN_SESSION) == key && selectionStamp == selection
         }
         if (!subscribed && isCurrent(read) && (_currentSessionKey.value ?: MAIN_SESSION) == key) {
             log("sessions.messages.subscribe failed")
@@ -666,19 +931,35 @@ class OpenClawClient(
         params: JsonObject,
         wanted: () -> Boolean = { true },
     ): Boolean {
-        repeat(3) { attempt ->
-            if (attempt > 0) delay(SUBSCRIPTION_RETRY_DELAY_MS * attempt)
+        var attempt = 0
+        while (isCurrent(read) && wanted()) {
+            if (attempt > 0) {
+                val wait = when (attempt) {
+                    1, 2 -> SUBSCRIPTION_RETRY_DELAY_MS * attempt
+                    else -> (2_000L shl (attempt - 3).coerceAtMost(5)).coerceAtMost(60_000L)
+                }
+                delay(wait)
+            }
             if (!isCurrent(read) || !wanted()) return false
-            val accepted = try {
-                requestOn(read.socket, method, params).ok
+            val response = try {
+                requestOn(read.socket, method, params, admit = { isCurrent(read) && wanted() })
             } catch (_: TimeoutCancellationException) {
-                false
+                currentCoroutineContext().ensureActive()
+                null
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                false
+                null
             }
-            if (accepted) return true
+            if (response?.ok == true) {
+                if (attempt > 0 && isCurrent(read) && wanted()) {
+                    log("chat subscription recovered")
+                    refreshLiveHistory(read.generation, _currentSessionKey.value ?: MAIN_SESSION, expectChange = false)
+                }
+                return true
+            }
+            if (response != null && response.errorCode?.uppercase() !in RETRYABLE_SUBSCRIPTIONS) return false
+            if (++attempt == 3) log("chat subscription delayed")
         }
         return false
     }
@@ -708,7 +989,9 @@ class OpenClawClient(
     ): ChatMessage {
         val message = ChatMessage(UUID.randomUUID().toString(), role, content, clock(), voice = voice)
         upsertMessage(message)
-        _chatEvents.tryEmit(ChatEvent.Message(message, sessionKey = currentSessionKey.value))
+        _chatEvents.tryEmit(
+            ChatEvent.Message(message, sessionKey = currentSessionKey.value, selectionStamp = selectionStamp, localInsertion = true),
+        )
         return message
     }
 
@@ -728,9 +1011,20 @@ class OpenClawClient(
             was
         }
         _unreadSessions.update { it - sessionKey }
-        synchronized(runLock) { if (observedRun) resetRunLocked() }
+        synchronized(runLock) {
+            if (previous != sessionKey || observedRun) resetRunLocked()
+        }
         emitSessionChanged(sessionKey)
-        if (loadHistory) scope.launch { runCatching { loadHistory(sessionKey) } }
+        if (loadHistory) {
+            val read = gatewayRead()
+            if (read != null) scope.launch {
+                val cursor = synchronized(catalogLock) {
+                    if (!isCurrent(read) || _currentSessionKey.value != sessionKey) return@launch
+                    historyCursor(sessionKey)
+                }
+                if (loadHistory(read, cursor) == null) refreshLiveHistory(read.generation, sessionKey, expectChange = false)
+            }
+        }
         scope.launch { runCatching { refreshModels() } }
         resubscribeMessages(from = previous, to = sessionKey)
     }
@@ -747,7 +1041,7 @@ class OpenClawClient(
             if (!isCurrent(read) || key != (_currentSessionKey.value ?: MAIN_SESSION)) return emptyList()
             historyCursor(key)
         }
-        return loadHistory(read, cursor)
+        return loadHistory(read, cursor).orEmpty()
     }
 
     private data class HistoryCursor(val key: String, val revision: Long, val before: List<ChatMessage>, val limit: Int)
@@ -755,37 +1049,185 @@ class OpenClawClient(
     /** Caller holds catalogLock. The initial connect takes this before the UI can append a first message. */
     private fun historyCursor(key: String) = HistoryCursor(key, ++historyRevision, _messages.value, historyLimit)
 
-    private suspend fun loadHistory(read: GatewayRead, cursor: HistoryCursor): List<ChatMessage> {
+    private suspend fun loadHistory(
+        read: GatewayRead,
+        cursor: HistoryCursor,
+        checking: Boolean = false,
+        live: HistoryHint? = null,
+    ): List<ChatMessage>? {
         val (key, revision, before, limit) = cursor
-        val response = readHistory(read, key, limit) ?: return emptyList()
+        val response = readHistory(read, key, limit) ?: return null
         val parsed = parseHistory(response.payload)
-        return synchronized(catalogLock) {
+        if (live != null) {
+            val tail = before.lastOrNull { it.followUp == null }
+            val last = parsed.lastOrNull()
+            // An event can precede its durable history row. Do not publish a stale page.
+            if (last == null && (live.expectChange || tail != null)) return null
+            if (tail?.timestampKnown == true && tail.gatewayMessageId != null && last?.timestamp != null && last.timestamp < tail.timestamp &&
+                parsed.none { it.role == tail.role && (it.content == tail.content ||
+                    it.gatewayMessageId == tail.gatewayMessageId) }
+            ) return null
+            if (live.expectChange && last != null) {
+                val expectedSeen = live.messageId != null && parsed.any { it.gatewayMessageId == live.messageId }
+                val unchanged = tail != null && last.role == tail.role && last.content == tail.content &&
+                    last.images == tail.images && (last.gatewayMessageId == null || last.gatewayMessageId == tail.gatewayMessageId)
+                if (!expectedSeen && unchanged) return null
+            }
+        }
+        val publishedPage = synchronized(catalogLock) {
             if (!isCurrent(read) || key != (_currentSessionKey.value ?: MAIN_SESSION) || revision != historyRevision) {
                 return emptyList()
             }
+            val owner = FollowUps.Owner(gatewayFingerprint(read.webSocketUrl), key)
+            if (checking && (_agentActivity.value != AgentActivity.Ready ||
+                    !synchronized(runLock) { followUps.needsCheck(owner) })) return emptyList()
+            if (live != null && synchronized(runLock) { activeMessageId != null }) return null
             val previous = before.associateBy { it.id }
             var loaded = emptyList<ChatMessage>()
             _messages.update { current ->
                 val latest = current.associateBy { it.id }
                 val modified = before.filter { old -> latest[old.id]?.let { it != old } == true }
                 loaded = reuseHistoryIds(parsed, current + modified, gatewayFingerprint(read.webSocketUrl), key, clock).map { row ->
-                    latest[row.id]?.let { it.copy(work = row.work ?: it.work, timestampKnown = row.timestampKnown) } ?: row
+                    latest[row.id]?.let {
+                        val resolved = it.truncated && !row.truncated ||
+                            (live != null && !row.truncated && it.gatewayMessageId != null && it.gatewayMessageId == row.gatewayMessageId)
+                        it.copy(
+                            content = if (resolved) row.content else it.content,
+                            work = row.work ?: it.work, timestampKnown = row.timestampKnown, images = row.images,
+                            gatewayMessageId = row.gatewayMessageId ?: it.gatewayMessageId,
+                            replyRunId = row.replyRunId ?: it.replyRunId,
+                            truncated = it.truncated && row.truncated,
+                        )
+                    } ?: row
                 }
-                val published = loaded.mapTo(HashSet()) { it.id }
-                loaded + current.filter { it != previous[it.id] && it.id !in published }
+                synchronized(runLock) {
+                    val liveId = activeMessageId
+                    // A lagging history must not erase the first reply while polling for the next one.
+                    if (checking) {
+                        val last = current.lastOrNull { it.role == Role.Assistant }
+                        if (last != null && loaded.none { it.id == last.id || it.role == Role.Assistant &&
+                                (it.content == last.content || (it.replyRunId != null && it.replyRunId == last.replyRunId))
+                            }) loaded = current
+                    }
+                    val original = if (journal != null) followUps.snapshot() else null
+                    loaded = followUps.reconcile(owner, response.payload, loaded, liveId)
+                    if (original != null && original != followUps.snapshot()) checkpoint()
+                    val published = loaded.mapTo(HashSet()) { it.id }
+                    loaded + current.filter { (it.id == liveId || it != previous[it.id]) && it.id !in published }
+                }
             }
             _chatEvents.tryEmit(ChatEvent.History(loaded))
             loaded
         }
+        recoverHistoryText(read, key, revision, limit, publishedPage)
+        return publishedPage
     }
 
-    private suspend fun readHistory(read: GatewayRead, key: String, limit: Int): GatewayFrame.Response? =
-        try {
+    private fun recoverHistoryText(
+        read: GatewayRead,
+        key: String,
+        revision: Long,
+        limit: Int,
+        rows: List<ChatMessage>,
+    ) {
+        val clipped = rows.asReversed().filter { it.role == Role.Assistant && it.truncated }.take(HISTORY_PAGE)
+        if (clipped.isEmpty()) return
+        fun current(): Boolean = synchronized(catalogLock) {
+            isCurrent(read) && key == (_currentSessionKey.value ?: MAIN_SESSION) && revision == historyRevision
+        }
+        fun applyContent(row: ChatMessage, content: String) {
+            synchronized(catalogLock) {
+                if (!current()) return
+                _messages.update { messages ->
+                    messages.map { current ->
+                        if (current.id == row.id && current.truncated && current.content == row.content) {
+                            current.copy(content = content, truncated = false)
+                        } else current
+                    }
+                }
+            }
+        }
+        scope.launch {
+            val unresolved = mutableListOf<ChatMessage>()
+            for (batch in clipped.chunked(4)) {
+                if (!current()) return@launch
+                val texts = coroutineScope {
+                    batch.map { row -> async { readFullHistoryMessage(read, key, row, ::current) } }.awaitAll()
+                }
+                batch.zip(texts).forEach { (row, full) ->
+                    if (full == null) unresolved += row else applyContent(row, full)
+                }
+                // A gateway with no message-lookup method will use the bounded history fallback.
+                if (texts.all { it == null }) {
+                    unresolved += clipped.dropWhile { it.id != batch.last().id }.drop(1)
+                    break
+                }
+            }
+            if (unresolved.isEmpty() || !current()) return@launch
+            val expanded = parseHistory(readHistory(read, key, limit, EXPANDED_HISTORY_CHARS)?.payload)
+            for (row in unresolved) {
+                val prefix = row.content.substringBefore("...(truncated)...").trimEnd()
+                val match = expanded.singleOrNull { candidate ->
+                    !candidate.truncated && candidate.role == row.role &&
+                        (
+                            if (row.gatewayMessageId != null && candidate.gatewayMessageId != null) {
+                                candidate.gatewayMessageId == row.gatewayMessageId
+                            } else {
+                                row.timestampKnown && candidate.timestamp == row.timestamp &&
+                                    prefix.isNotEmpty() && candidate.content.startsWith(prefix)
+                            }
+                            )
+                }
+                if (match != null) applyContent(row, match.content)
+            }
+        }
+    }
+
+    private suspend fun readFullHistoryMessage(
+        read: GatewayRead, key: String, row: ChatMessage, current: () -> Boolean,
+    ): String? {
+        val id = row.gatewayMessageId ?: return null
+        val reply = try {
+            requestOn(read.socket, Methods.CHAT_MESSAGE_GET, buildJsonObject {
+                put("sessionKey", key)
+                put("messageId", id)
+            }, timeoutMs = 3_000, admit = current)
+        } catch (_: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            return null
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return null
+        }
+        if (!reply.ok || !reply.payload.boolean("ok")) return null
+        val message = reply.payload.objectOrNull("message") ?: return null
+        if (message.string("role") != "assistant" || message.historyMessageId()?.let { it != id } == true) return null
+        return chatContentText(message["content"])?.takeIf { it.isNotBlank() && !message.historyTextTruncated(it) }
+    }
+
+    private suspend fun readHistory(read: GatewayRead, key: String, limit: Int, maxChars: Int? = null): GatewayFrame.Response? {
+        val scopeKey = FollowUps.Owner(gatewayFingerprint(read.webSocketUrl), key)
+        val ids = synchronized(runLock) {
+            if (maxChars == null && receiptUnsupportedGeneration != read.generation) followUps.ids(scopeKey)
+            else emptyList()
+        }
+        suspend fun history(withReceipts: Boolean): GatewayFrame.Response {
             val params = buildJsonObject {
                 put("sessionKey", key)
                 put("limit", limit)
+                maxChars?.let { put("maxChars", it) }
+                if (withReceipts) putJsonArray("inputRunIds") { ids.forEach { add(JsonPrimitive(it)) } }
             }
-            val response = requestOn(read.socket, Methods.CHAT_HISTORY, params)
+            return requestOn(read.socket, Methods.CHAT_HISTORY, params, admit = { isCurrent(read) })
+        }
+        return try {
+            var response = history(ids.isNotEmpty())
+            if (ids.isNotEmpty() && !response.ok && response.errorCode?.uppercase() in setOf("INVALID_REQUEST", "INVALID_PARAMS")) {
+                synchronized(runLock) { receiptUnsupportedGeneration = read.generation }
+                // Compatibility fallback is strictly a read, never chat.send.
+                response = history(false)
+            }
             response.takeIf { it.ok }
         } catch (_: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
@@ -793,9 +1235,10 @@ class OpenClawClient(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            log("chat.history failed: ${failure.javaClass.simpleName}")
+            log("chat.history failed: " + failure.javaClass.simpleName)
             null
         }
+    }
 
     /** Request a larger server window and prepend only rows before the current history anchor. */
     suspend fun loadMoreHistory(): MoreHistory {
@@ -811,7 +1254,7 @@ class OpenClawClient(
         }
         val response = readHistory(read, key, limit) ?: return MoreHistory(0, true)
         val parsed = parseHistory(response.payload)
-        return synchronized(catalogLock) {
+        val result = synchronized(catalogLock) {
             if (!isCurrent(read) || revision != historyRevision || key != (_currentSessionKey.value ?: MAIN_SESSION)) {
                 return MoreHistory(0, true)
             }
@@ -821,13 +1264,24 @@ class OpenClawClient(
             _messages.update { current ->
                 // This window grows at the beginning. Match repeated untimed rows from its tail.
                 val loaded = reuseHistoryIds(parsed.asReversed(), current.asReversed(), gatewayFingerprint(read.webSocketUrl), key, clock).asReversed()
-                val anchor = if (current.isEmpty()) loaded.size else loaded.indexOfFirst { it.id == current.first().id }
+                // An older local question can precede the first server row. It is not a page anchor.
+                val remoteIds = loaded.mapTo(hashSetOf()) { it.id }
+                val first = current.indexOfFirst { it.id in remoteIds || it.followUp == null }
+                val anchor = if (first < 0) loaded.size else loaded.indexOfFirst { it.id == current[first].id }
                 prepended = anchor.coerceAtLeast(0)
-                loaded.take(prepended) + current
+                if (first == 0 || prepended == 0) {
+                    loaded.take(prepended) + current
+                } else {
+                    val prefix = loaded.take(prepended).toMutableList()
+                    current.take(if (first < 0) current.size else first).forEach { prefix.insertByTime(it) }
+                    prefix + if (first < 0) emptyList() else current.drop(first)
+                }
             }
             val rawSize = response.payload.arrayOrNull("messages").orEmpty().size
             MoreHistory(prepended, limit < HISTORY_MAX && rawSize >= limit)
         }
+        recoverHistoryText(read, key, revision + 1, limit, _messages.value)
+        return result
     }
 
     suspend fun refreshModels(view: String = "default") {
@@ -905,6 +1359,9 @@ class OpenClawClient(
             historyRevision++
             liveHistoryJob?.cancel()
             liveHistoryJob = null
+            pendingHistory = null
+            followUpCheck?.cancel()
+            followUpCheck = null
             if (remember || key != _currentSessionKey.value) _toolRun.value = null
             if (remember) currentGatewayFingerprint?.let { saveLastSession(it, key) }
             if (_currentSessionKey.value == key) return
@@ -1068,19 +1525,42 @@ class OpenClawClient(
         val atMs: Long,
     )
 
+    fun onNetworkAvailable() {
+        if (!shouldReconnect || reconnectNotBefore > clock() || authVerdict is ConnectionState.PairingRequired) return
+        if (retryJob != null) {
+            retryNow()
+        } else if (_connectionState.value is ConnectionState.Connected && !isRunActive()) {
+            val current = config ?: return
+            connect(current)
+        }
+    }
+
+    private fun isRunActive(): Boolean = synchronized(runLock) { activeMessageId != null || activeRunId != null }
+
     private val _retry = MutableStateFlow<Retry?>(null)
     val retry: StateFlow<Retry?> = _retry.asStateFlow()
-    private var retryJob: Job? = null
+    private val retryLock = Any()
+    @Volatile private var retryJob: Job? = null
+
+    private fun clearRetry() = synchronized(retryLock) {
+        retryJob?.cancel()
+        retryJob = null
+        _retry.value = null
+    }
 
     /** Reconnects at once instead of waiting for the next attempt (2.x "Retry now"). */
     fun retryNow() {
-        val waiting = retryJob ?: return
-        waiting.cancel()
-        retryJob = null
-        _retry.value = null
-        if (!shouldReconnect) return
-        log("reconnect now")
-        openSocket(generation.incrementAndGet())
+        if (reconnectNotBefore > clock()) return
+        if (loadedIdentity == null) {
+            config?.let(::connect)
+            return
+        }
+        synchronized(retryLock) {
+            if (retryJob == null || !shouldReconnect || reconnectNotBefore > clock()) return
+            clearRetry()
+            log("reconnect now")
+            openSocket(generation.incrementAndGet())
+        }
     }
 
     /** Resumes a stopped gateway login after the user renewed access to its proxy. */
@@ -1098,24 +1578,33 @@ class OpenClawClient(
         retryNow()
     }
 
+    @Volatile private var reconnectNotBefore = 0L
+
     private fun scheduleReconnect(gen: Long) {
-        val wait = backoff.nextDelayMs()
-        _retry.value = Retry(backoff.attempts, clock() + wait)
-        retryJob?.cancel()
-        retryJob =
-            scope.launch {
+        synchronized(retryLock) {
+            // A refusal and the ensuing socket close describe the same failed attempt.
+            if (!shouldReconnect || gen != generation.get() || retryJob != null) return
+            val wait = maxOf(backoff.nextDelayMs(), reconnectNotBefore - clock())
+            val pending = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
                 delay(wait)
-                _retry.value = null
-                retryJob = null
-                if (!shouldReconnect || gen != generation.get()) return@launch
-                val state = _connectionState.value
-                if (state is ConnectionState.Disconnected ||
-                    state is ConnectionState.Error ||
-                    state is ConnectionState.PairingRequired
-                ) {
-                    openSocket(generation.incrementAndGet())
+                val mine = coroutineContext[Job]
+                synchronized(retryLock) {
+                    if (retryJob !== mine) return@launch
+                    retryJob = null
+                    _retry.value = null
+                    if (!shouldReconnect || gen != generation.get()) return@launch
+                    val state = _connectionState.value
+                    if (state is ConnectionState.Disconnected || state is ConnectionState.Error ||
+                        state is ConnectionState.PairingRequired) {
+                        openSocket(generation.incrementAndGet())
+                    }
                 }
             }
+            // StateFlow may wake an immediate retry on this very thread.
+            retryJob = pending
+            _retry.value = Retry(backoff.attempts, clock() + wait)
+            pending.start()
+        }
     }
 
     private fun handleFrame(
@@ -1141,8 +1630,9 @@ class OpenClawClient(
             Events.CHAT -> handleChatEvent(gen, event.payload)
             Events.SESSION_MESSAGE -> handleSessionMessage(gen, event.payload)
             Events.SESSIONS_CHANGED -> {
-                if (event.payload.string("phase") == "message" && event.payload.string("messageId") == null) {
-                    refreshLiveHistory(gen, event.payload.string("sessionKey"))
+                if (event.payload.string("phase") == "message") {
+                    val key = event.payload.string("sessionKey") ?: event.payload.string("key")
+                    refreshLiveHistory(gen, key, event.payload.string("messageId"))
                 }
             }
             Events.AGENT -> handleAgentEvent(gen, event.payload)
@@ -1154,37 +1644,133 @@ class OpenClawClient(
     private fun handleSessionMessage(gen: Long, payload: JsonObject?) {
         val key = payload.string("sessionKey") ?: return
         val message = payload.objectOrNull("message")
+        val runId = payload.string("runId") ?: message.string("runId") ?: message.objectOrNull("__openclaw").string("runId")
+        if (message.string("role") == "user") {
+            val external = message.objectOrNull("provenance").string("kind") == "external_user"
+            val request = message.string("idempotencyKey")?.takeIf { it.endsWith(":user") }?.removeSuffix(":user")
+            if (external && message.objectOrNull("openclawAutomation") == null &&
+                (runId == null || request == null || runId == request)
+            ) replyNotices.origin(gen, key, runId ?: request, direct = true)
+            refreshLiveHistory(gen, key, payload.string("messageId") ?: message?.historyMessageId())
+            return
+        }
         if (message.string("role") != "assistant") return
         val current = replyNotices.canonicalKey(_currentSessionKey.value ?: MAIN_SESSION)
-        if (rosterReplyGeneration.get() == gen || replyNotices.canonicalKey(key) == current) {
-            emitAssistantReply(gen, payload, ReplySource.ROSTER)
-        }
-        val runId = payload.string("runId") ?: message.string("runId") ?: message.objectOrNull("__openclaw").string("runId")
         val alreadyStreaming = synchronized(runLock) {
             activeMessageId != null && (runId == null || runId == activeRunId)
         }
-        if (message.objectOrNull("openclawAutomation").string("kind") == "cron" || !alreadyStreaming) {
-            refreshLiveHistory(gen, key)
+        // Some gateways publish the image on the session event and only text on chat.final.
+        if (alreadyStreaming && runId != null && replyNotices.canonicalKey(key) == current) {
+            val images = replyImages(message)
+            if (images.isNotEmpty()) synchronized(runLock) {
+                if (generation.get() == gen && runId == activeRunId && activeMessageId != null) streamingImages = images
+            }
+        }
+        if (rosterReplyGeneration.get() == gen || replyNotices.canonicalKey(key) == current) {
+            emitAssistantReply(gen, payload, ReplySource.ROSTER, relayForSpeech = !alreadyStreaming)
+        }
+        refreshLiveHistory(gen, key, payload.string("messageId") ?: message?.historyMessageId())
+    }
+
+    /** Bounded, read-only reconciliation when a gateway omits the second stream.
+     * No retry ever writes chat.send. A user refresh or session change wins over our snapshot.
+     */
+    private fun checkFollowUps(gen: Long, key: String) {
+        val read = gatewayRead()?.takeIf { it.generation == gen } ?: return
+        val owner = FollowUps.Owner(gatewayFingerprint(read.webSocketUrl), key)
+        synchronized(catalogLock) {
+            if (!isCurrent(read) || key != (_currentSessionKey.value ?: MAIN_SESSION) ||
+                !synchronized(runLock) { followUps.needsCheck(owner) }
+            ) return
+            val epoch = sessionRevision
+            followUpCheck?.cancel()
+            followUpCheck = scope.launch {
+                for (wait in listOf(700L, 2_500L, 7_000L)) {
+                    delay(wait)
+                    val cursor = synchronized(catalogLock) {
+                        if (!isCurrent(read) || epoch != sessionRevision ||
+                            !synchronized(runLock) { followUps.needsCheck(owner) }
+                        ) return@launch
+                        if (_agentActivity.value != AgentActivity.Ready) null
+                        else historyCursor(key)
+                    } ?: continue
+                    loadHistory(read, cursor, checking = true)
+                }
+            }
         }
     }
 
-    /** Fetch the canonical page once committed-message events settle, only for the same open chat. */
-    private fun refreshLiveHistory(gen: Long, eventKey: String?) {
+    /** Coalesce bursts without cancelling a history read that is already on the wire. */
+    private data class HistoryHint(val messageId: String?, val expectChange: Boolean)
+
+    fun chatVisible() {
+        val read = gatewayRead() ?: return
+        refreshLiveHistory(read.generation, _currentSessionKey.value ?: MAIN_SESSION, expectChange = false)
+    }
+
+    private fun refreshLiveHistory(
+        gen: Long,
+        eventKey: String?,
+        messageId: String? = null,
+        expectChange: Boolean = true,
+    ) {
         eventKey ?: return
         val read = gatewayRead()?.takeIf { it.generation == gen } ?: return
         synchronized(catalogLock) {
             val key = _currentSessionKey.value ?: MAIN_SESSION
-            if (!isCurrent(read) || replyNotices.canonicalKey(eventKey) != replyNotices.canonicalKey(key)) return
-            val revision = sessionRevision
-            liveHistoryJob?.cancel()
-            liveHistoryJob = scope.launch {
-                delay(LIVE_HISTORY_DELAY_MS)
-                val cursor = synchronized(catalogLock) {
-                    if (!isCurrent(read) || revision != sessionRevision) return@launch
-                    historyCursor(key)
-                }
-                loadHistory(read, cursor)
+            if (!isCurrent(read) || !sameReplySession(eventKey, key)) return
+            val epoch = sessionRevision
+            if (liveHistoryGeneration != gen) {
+                liveHistoryJob?.cancel()
+                liveHistoryJob = null
+                pendingHistory = null
+                liveHistoryGeneration = gen
             }
+            val pending = pendingHistory
+            if (pending == null || expectChange && (messageId != null || pending.messageId == null)) {
+                pendingHistory = HistoryHint(messageId, expectChange)
+            }
+            if (liveHistoryJob?.isActive == true) return
+            val worker = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+                while (true) {
+                    delay(LIVE_HISTORY_DELAY_MS)
+                    val hint = synchronized(catalogLock) {
+                        if (!isCurrent(read) || sessionRevision != epoch) return@launch
+                        pendingHistory.also { pendingHistory = null }
+                    } ?: return@launch
+                    for (wait in LIVE_RETRIES_MS) {
+                        if (wait > 0) delay(wait)
+                        val cursor = synchronized(catalogLock) {
+                            if (!isCurrent(read) || sessionRevision != epoch) return@launch
+                            if (pendingHistory?.expectChange == true || synchronized(runLock) { activeMessageId != null }) null else historyCursor(key)
+                        }
+                        if (cursor == null) {
+                            if (synchronized(catalogLock) { pendingHistory?.expectChange == true }) break
+                            // Never replace a live stream or an optimistic send with an older snapshot.
+                            if (_agentActivity.value != AgentActivity.Ready) {
+                                _agentActivity.first { it == AgentActivity.Ready }
+                            } else {
+                                delay(450L)
+                            }
+                            synchronized(catalogLock) {
+                                if (!isCurrent(read) || sessionRevision != epoch) return@launch
+                                if (pendingHistory == null) pendingHistory = hint
+                            }
+                            break
+                        }
+                        if (loadHistory(read, cursor, live = hint) != null) break
+                    }
+                    synchronized(catalogLock) {
+                        if (!isCurrent(read) || sessionRevision != epoch) return@launch
+                        if (pendingHistory == null) {
+                            liveHistoryJob = null
+                            return@launch
+                        }
+                    }
+                }
+            }
+            liveHistoryJob = worker
+            worker.start()
         }
     }
 
@@ -1205,24 +1791,37 @@ class OpenClawClient(
                 // Without a session field only an exact, previously registered owner is authoritative.
                 val keyMatches = eventSessionKey?.let { replyNotices.canonicalKey(it) == replyNotices.canonicalKey(currentKey) } ?: bound
                 if ((owned || bound) && keyMatches && gateway != null && gen == generation.get() && _currentSessionKey.value == currentKey) {
-                    _toolRun.update { mergeLiveTool(it, gateway, currentKey, runId, data) }
+                    _toolRun.update { mergeLiveTool(it, gateway, currentKey, runId, data, payload.long("ts")) }
                 }
             }
         }
         when (payload.string("stream")) {
             "lifecycle" ->
                 when (phase) {
-                    "start" ->
+                    "start" -> {
+                        val started = payload.long("ts")?.takeIf { it > 0 }
+                        if (started != null && runId != null) {
+                            _toolRun.update { run ->
+                                if (run != null && run.runId == runId && run.gateway == currentGatewayFingerprint &&
+                                    run.session == currentKey && gen == generation.get() && !run.ended && run.runStartMs == null
+                                ) run.copy(runStartMs = started) else run
+                            }
+                        }
                         synchronized(runLock) {
-                            if (activeMessageId == null && activeRunId == null) {
+                            val owner = followUpOwner(currentKey ?: MAIN_SESSION)
+                            if (activeMessageId == null && activeRunId == null && !followUps.isClosed(owner, runId)) {
                                 activeRunId = runId
-                                observedRun = true
+                                activeMessageId = followUps.find(owner, runId)?.answerId ?: runId?.let(queuedLocalReplies::remove)
+                                observedRun = activeMessageId == null
                                 _agentActivity.value = AgentActivity.Thinking
                             }
                         }
+                    }
                     "end", "error" -> {
                         _toolRun.update { run ->
-                            if (run != null && run.runId == runId && run.gateway == currentGatewayFingerprint && run.session == currentKey && gen == generation.get()) run.copy(ended = true) else run
+                            if (run != null && run.runId == runId && run.gateway == currentGatewayFingerprint &&
+                                run.session == currentKey && gen == generation.get()
+                            ) run.copy(ended = true, runEndMs = run.runEndMs ?: payload.long("ts")) else run
                         }
                         val finished =
                             synchronized(runLock) {
@@ -1246,7 +1845,14 @@ class OpenClawClient(
     }
 
     private suspend fun performAuth(gen: Long) {
+        val wire = socket ?: return
         val cfg = config ?: return
+        if (!isCurrent(gen, wire)) return
+        val personal = runCatching { identity.personalLogin(cfg, ROLE) }.getOrElse {
+            refusePersonal(gen, wire)
+            return
+        }
+        val shared = cfg.token.takeIf { personal == null && it.isNotBlank() }
         val nonce = challengeNonce
         if (nonce == null) {
             _connectionState.value = ConnectionState.Error("No challenge nonce")
@@ -1273,32 +1879,38 @@ class OpenClawClient(
                 put("role", ROLE)
                 putJsonArray("scopes") { SCOPES.forEach { add(it) } }
                 // A gateway behind an identity proxy has no token; an empty one would be refused.
-                if (cfg.token.isNotBlank()) putJsonObject("auth") { put("token", cfg.token) }
+                when {
+                    personal?.token != null -> putJsonObject("auth") { put("deviceToken", personal.token) }
+                    shared != null -> putJsonObject("auth") { put("token", shared) }
+                }
                 putJsonObject("device") {
                     put("id", identity.deviceId)
                     put("publicKey", identity.publicKeyBase64Url)
                     put(
                         "signature",
-                        identity.signAuthPayload(CLIENT_ID, CLIENT_MODE, ROLE, SCOPES, signedAt, cfg.token, nonce),
+                        identity.signAuthPayload(CLIENT_ID, CLIENT_MODE, ROLE, SCOPES, signedAt, shared ?: personal?.token.orEmpty(), nonce),
                     )
                     put("signedAt", signedAt)
                     put("nonce", nonce)
-                    identity.deviceToken?.let { put("deviceToken", it) }
                 }
                 put("locale", cfg.locale)
                 put("userAgent", "jsos-android/${cfg.clientVersion}")
             }
         val response =
-            runCatching { request(Methods.CONNECT, params) }.getOrElse {
+            runCatching { requestOn(wire, Methods.CONNECT, params) }.getOrElse {
                 // No answer in time: drop the socket, the failure path retries with backoff.
-                log("connect request failed: ${it.javaClass.simpleName}: ${it.message}")
+                log("connect request failed: ${it.javaClass.simpleName}")
                 if (gen == generation.get()) socket?.cancel()
                 return
             }
-        if (gen != generation.get()) return
+        if (!isCurrent(gen, wire)) return
         if (response.ok) {
             val protocol = response.payload.int("protocol")
-            response.payload.string("deviceToken")?.let { identity.deviceToken = it }
+            val auth = response.payload.objectOrNull("auth")
+            if (personal != null && !runCatching { personal.accept(auth) }.getOrDefault(false)) {
+                refusePersonal(gen, wire)
+                return
+            }
             val mainKey =
                 response.payload
                     .objectOrNull(
@@ -1306,8 +1918,23 @@ class OpenClawClient(
                     ).objectOrNull("sessionDefaults")
                     .string("mainSessionKey")
             replyNotices.mainKey = mainKey ?: MAIN_SESSION
+            val bucket = if (journal == null) null else accountBucket(cfg, response.payload, wire)
+            val restore = bucket != null && synchronized(runLock) { followUpBucket != bucket }
+            val recovered = if (restore) journal?.load(requireNotNull(bucket)) else null
             val initialHistory = synchronized(catalogLock) {
                 if (gen != generation.get()) return
+                if (restore) synchronized(runLock) {
+                    if (followUpBucket != null) {
+                        _messages.value = emptyList()
+                        _currentSessionKey.value = null
+                        _sessions.value = emptyList()
+                    }
+                    // Restore before publishing Connected, so a quick tap cannot bypass duplicate checks.
+                    followUpBucket = bucket.takeIf { recovered != null }
+                    followUps.restore(gatewayFingerprint(cfg.webSocketUrl), recovered.orEmpty())
+                    // Persist the filtered v1 journal even when no further history changes arrive.
+                    if (recovered != null && recovered.size != followUps.snapshot().size) checkpoint()
+                }
                 accessGrant = SessionAccessGrant.fromHello(response.payload)
                 if (_currentSessionKey.value == null) {
                     val previous = readLastSession(gatewayFingerprint(cfg.webSocketUrl))?.takeIf { it.isNotBlank() }
@@ -1315,9 +1942,10 @@ class OpenClawClient(
                 }
                 historyCursor(_currentSessionKey.value ?: MAIN_SESSION)
             }
-            log("connected: protocol $protocol, deviceToken=${response.payload.string("deviceToken") != null}")
+            log("connected: protocol $protocol, personal=" + (personal != null) + ", resumed=" + (personal?.token != null))
             backoff.reset()
-            _retry.value = null
+            clearRetry()
+            reconnectNotBefore = 0L
             authVerdict = null
             val hasRosterReplies =
                 response.payload.objectOrNull("features").arrayOrNull("events").orEmpty().any { event ->
@@ -1329,7 +1957,10 @@ class OpenClawClient(
             emitSessionChanged(_currentSessionKey.value)
             scope.launch {
                 val read = gatewayRead()?.takeIf { it.generation == gen } ?: return@launch
-                runCatching { loadHistory(read, initialHistory) }
+                if (loadHistory(read, initialHistory) == null) {
+                    refreshLiveHistory(gen, initialHistory.key, expectChange = false)
+                }
+                checkFollowUps(gen, initialHistory.key)
             }
             scope.launch { runCatching { refreshModels() } }
             scope.launch {
@@ -1339,9 +1970,26 @@ class OpenClawClient(
         } else {
             val code = response.errorCode ?: ""
             val message = response.errorMessage ?: "Authentication failed"
-            log("connect refused: code=$code message=$message")
+            log("connect refused: code=$code")
+            if (personal?.token != null && response.error.objectOrNull("details").string("code") == "AUTH_DEVICE_TOKEN_MISMATCH") {
+                runCatching { personal.invalidateGrant() }
+            }
+            val error = response.error
+            val details = error.objectOrNull("details")
+            val retryAfter = error.long("retryAfterMs") ?: details.long("retryAfterMs")
+            val category = code.uppercase()
+            val detail = details.string("code").orEmpty().uppercase()
+            val permanent = listOf(category, detail).any {
+                (it.startsWith("AUTH_") && it != "AUTH_RATE_LIMITED") ||
+                    it in setOf("UNAUTHORIZED", "FORBIDDEN", "INVALID_TOKEN", "PAIRING_REQUIRED")
+            }
+            val temporary = !permanent && (error.boolean("retryable") || details.boolean("retryable") ||
+                category in setOf("UNAVAILABLE", "OVERLOADED", "RATE_LIMITED", "TEMPORARILY_UNAVAILABLE"))
             val verdict =
-                if (code == "pairing_required" || message.contains("pair", ignoreCase = true)) {
+                if (temporary) {
+                    reconnectNotBefore = clock() + (retryAfter ?: 0L).coerceIn(0L, 86_400_000L)
+                    ConnectionState.Error("Gateway temporarily unavailable")
+                } else if (code.equals("pairing_required", true) || message.contains("pair", ignoreCase = true)) {
                     ConnectionState.PairingRequired("Pairing required")
                 } else {
                     shouldReconnect = false
@@ -1354,6 +2002,15 @@ class OpenClawClient(
             // hold the next pairing attempt until OkHttp gives up on the socket.
             if (shouldReconnect) scheduleReconnect(gen)
         }
+    }
+
+    private fun refusePersonal(gen: Long, wire: WebSocket) {
+        if (!isCurrent(gen, wire)) return
+        shouldReconnect = false
+        val verdict = ConnectionState.Error("Personal login could not be verified")
+        authVerdict = verdict
+        _connectionState.value = verdict
+        wire.close(NORMAL_CLOSURE, "Personal login failed")
     }
 
     private suspend fun subscribeReplyRoster(gen: Long) {
@@ -1373,6 +2030,7 @@ class OpenClawClient(
         val gateway: GatewayRead?,
     ) {
         val content = StringBuilder()
+        var lastDeltaSequence: Long? = null
 
         @Volatile var stopRequested = false
         var timedOutAt = 0L
@@ -1705,15 +2363,21 @@ class OpenClawClient(
                 activeSideRuns[runId]?.let { it to false } ?: lateSideRuns[runId]?.let { it to true }
             } ?: return false
         if (run.gateway != null && (generation != run.gateway.generation || !isCurrent(run.gateway))) return false
-        val text = extractText(payload)
         when (state) {
-            "delta" ->
-                if (text.isNotEmpty() && text != run.content.toString()) {
+            "delta" -> {
+                val sequence = payload.long("seq")
+                if (sequence != null && run.lastDeltaSequence?.let { sequence <= it } == true) return true
+                val previous = run.content.toString()
+                val text = mergeChatDelta(payload, previous) ?: return true
+                if (sequence != null) run.lastDeltaSequence = sequence
+                if (text != previous) {
                     run.content.clear()
                     run.content.append(text)
                     if (!late && !run.stopRequested) _sideRuns.tryEmit(SideRunEvent.Text(run.tag, text))
                 }
+            }
             "final" -> {
+                val text = extractText(payload)
                 if (text.isNotEmpty()) {
                     run.content.clear()
                     run.content.append(text)
@@ -1770,38 +2434,55 @@ class OpenClawClient(
             }
             return
         }
-        val accepted =
-            synchronized(runLock) {
-                acceptChatStream(runId, state)
+        val key = currentKey ?: MAIN_SESSION
+        val accepted = synchronized(runLock) {
+            val owner = followUpOwner(key)
+            if (runId != activeRunId && followUps.isClosed(owner, runId)) return
+            val ticket = followUps.find(owner, runId)
+            if (ticket != null && activeMessageId != null && activeMessageId != ticket.answerId) {
+                bufferFollowUp(ticket, payload, state)
+                return
             }
+            if (ticket != null && !ticket.terminal) {
+                ticket.state = FollowUpState.Processing
+                _messages.update { rows -> rows.map { if (it.id == ticket.question.id) ticket.row() else it } }
+            }
+            acceptChatStream(runId, state, ticket)
+        }
         if (accepted == null) {
-            if (state == "final") emitAssistantReply(gen, payload, ReplySource.CHAT)
+            if (state == "final") emitAssistantReply(gen, payload, ReplySource.CHAT, relayForSpeech = true)
             return
         }
         val (messageId, previous, matchingRun, streamedAnswer) = accepted
         when (state) {
             "delta" -> {
-                val fullText = extractText(payload)
-                if (fullText.length > previous.length) {
-                    synchronized(runLock) {
-                        clearStreamingLocked()
-                        streaming.append(fullText)
-                        val role = payload.objectOrNull("message").string("role")
-                        if (currentKey != null && (eventSessionKey != null || matchingRun) &&
-                            (role == null || role == "assistant")
-                        ) {
-                            assistantStreamRunId = runId
-                        }
-                    }
-                    if (runId != null && currentKey != null && (eventSessionKey != null || matchingRun) &&
-                        !replyNotices.hasWoken(currentKey, runId)
-                    ) {
-                        emitAssistantReply(gen, payload, ReplySource.CHAT, currentKey, fullText, streaming = true)
-                    }
-                    _agentActivity.value = AgentActivity.Writing
-                    _chatEvents.tryEmit(ChatEvent.Stream(messageId, fullText.substring(previous.length), fullText))
-                    upsertMessage(ChatMessage(messageId, Role.Assistant, fullText, clock()))
+                val fullText = synchronized(runLock) {
+                    if (activeMessageId != messageId) return
+                    val sequence = payload.long("seq")
+                    if (sequence != null && lastChatDeltaSequence?.let { sequence <= it } == true) return
+                    val images = replyImages(payload.objectOrNull("message"))
+                    if (images.isNotEmpty()) streamingImages = images
+                    val updated = mergeChatDelta(payload, streaming.toString()) ?: return
+                    if (images.isNotEmpty() && updated.isEmpty() && !payload.boolean("replace")) return
+                    if (sequence != null) lastChatDeltaSequence = sequence
+                    if (updated == streaming.toString()) return
+                    streaming.clear()
+                    streaming.append(updated)
+                    val role = payload.objectOrNull("message").string("role")
+                    if (currentKey != null && (eventSessionKey != null || matchingRun) &&
+                        (role == null || role == "assistant")
+                    ) assistantStreamRunId = runId
+                    updated
                 }
+                if (runId != null && currentKey != null && (eventSessionKey != null || matchingRun) &&
+                    !replyNotices.hasWoken(currentKey, runId)
+                ) {
+                    emitAssistantReply(gen, payload, ReplySource.CHAT, currentKey, fullText, streaming = true)
+                }
+                _agentActivity.value = AgentActivity.Writing
+                _chatEvents.tryEmit(ChatEvent.Stream(messageId, fullText.removePrefix(previous), fullText))
+                if (fullText.isEmpty()) _messages.update { rows -> rows.filterNot { it.id == messageId } }
+                else upsertMessage(ChatMessage(messageId, Role.Assistant, fullText, clock()))
             }
             "final" -> {
                 val activeSession = currentKey.takeIf { matchingRun && (eventSessionKey != null || streamedAnswer != null) }
@@ -1819,13 +2500,61 @@ class OpenClawClient(
                 }
                 if (fullText.isNotEmpty()) {
                     synchronized(runLock) {
+                        val retained = streamingImages
                         clearStreamingLocked()
+                        streamingImages = retained
                         streaming.append(fullText)
                     }
                 }
-                finalizeStreaming(gen, currentKey, runId)
+                val message = payload.objectOrNull("message")
+                val transcriptId = payload.string("messageId") ?: message?.historyMessageId()
+                val reason = message.string("stopReason") ?: payload.string("stopReason")
+                finalizeStreaming(gen, currentKey, runId, transcriptId, reason?.lowercase() !in REPLY_NOTICE_STOP_REASONS,
+                    finalImages = replyImages(message))
             }
-            "aborted", "error" -> finalizeStreaming(gen, currentKey, runId)
+            "aborted", "error" -> finalizeStreaming(gen, currentKey, runId, completed = false, interrupted = true)
+        }
+    }
+
+    /** A queued run may start before the preceding final frame. Retain one snapshot per run. */
+    private fun bufferFollowUp(ticket: FollowUps.Entry, payload: JsonObject, state: String) {
+        val prior = ticket.deferred
+        if (prior.string("state") in TERMINAL_STATES) return
+        val previous = prior?.let(::extractText).orEmpty()
+        val text = when (state) {
+            "delta" -> {
+                val sequence = payload.long("seq")
+                if (sequence != null && ticket.sequence?.let { sequence <= it } == true) return
+                ticket.sequence = sequence
+                mergeChatDelta(payload, previous) ?: return
+            }
+            "final" -> extractText(payload).ifEmpty { previous }
+            "aborted", "error" -> ""
+            else -> return
+        }
+        val images = if (state == "aborted" || state == "error") emptyList() else {
+            replyImages(payload.objectOrNull("message")).ifEmpty { replyImages(prior.objectOrNull("message")) }
+        }
+        ticket.deferred = buildJsonObject {
+            payload.forEach { (k, v) -> put(k, v) }
+            putJsonObject("message") {
+                payload.objectOrNull("message")?.forEach { (k, v) -> put(k, v) }
+                put("role", "assistant")
+                if (images.isEmpty()) {
+                    put("content", text)
+                } else {
+                    putJsonArray("content") {
+                        if (text.isNotEmpty()) add(buildJsonObject { put("type", "text"); put("text", text) })
+                        images.forEach { image ->
+                            add(buildJsonObject {
+                                put("type", "image")
+                                image.data?.let { put("data", it) }
+                                image.artifactId?.let { put("artifactId", it) }
+                            })
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -1844,14 +2573,16 @@ class OpenClawClient(
     private fun acceptChatStream(
         runId: String?,
         state: String,
+        ticket: FollowUps.Entry?,
     ): AcceptedChatStream? {
         if (runId != null && activeRunId != null && runId != activeRunId && activeMessageId != null) return null
         if (activeMessageId == null) {
             // A run started elsewhere in this session: stream it like our own.
-            if (state !in STREAMING_STATES || runId == null) return null
+            if ((state !in STREAMING_STATES && ticket == null) || runId == null) return null
             activeRunId = runId
-            activeMessageId = UUID.randomUUID().toString()
-            observedRun = true
+            val local = ticket?.answerId ?: queuedLocalReplies.remove(runId)
+            activeMessageId = local ?: UUID.randomUUID().toString()
+            observedRun = local == null
             clearStreamingLocked()
         }
         val messageId = activeMessageId ?: return null
@@ -1868,6 +2599,7 @@ class OpenClawClient(
         activeSession: String? = null,
         streamedAnswer: String? = null,
         streaming: Boolean = false,
+        relayForSpeech: Boolean = false,
     ) {
         if (generation.get() != gen || _connectionState.value !is ConnectionState.Connected) return
         if (activeSession != null && activeSession != _currentSessionKey.value) return
@@ -1911,16 +2643,48 @@ class OpenClawClient(
         val messageId =
             payload.string("messageId") ?: message.string("id") ?: message.objectOrNull("__openclaw").string("id")
         if (runId == null && messageId == null) return
-        replyNotices.accept(gen, key, runId, messageId, answer, source, streaming)
+        if (message.objectOrNull("openclawAutomation") != null || payload.objectOrNull("openclawAutomation") != null) {
+            replyNotices.origin(gen, key, runId, direct = false)
+        } else if (activeSession != null && synchronized(runLock) {
+                !observedRun && activeMessageId != null && (runId == activeRunId || runId == assistantStreamRunId)
+            }
+        ) {
+            replyNotices.origin(gen, key, runId, direct = true)
+        }
+        replyNotices.accept(gen, key, runId, messageId, answer, source, streaming, selectionStamp)
+        if (relayForSpeech && !streaming && !message.boolean("voice")) {
+            val selection = replySelection(gen, key) ?: return
+            val reply = ChatMessage(
+                UUID.randomUUID().toString(), Role.Assistant, answer, clock(), gatewayMessageId = messageId,
+            )
+            // This live event is for readers. History still owns the canonical transcript.
+            _chatEvents.tryEmit(ChatEvent.Message(
+                reply, observed = true, sessionKey = selection.first, selectionStamp = selection.second, replyRunId = runId,
+            ))
+        }
     }
 
-    private fun finalizeStreaming(gen: Long, key: String?, runId: String?) {
+    private fun replySelection(gen: Long, key: String?): Pair<String, String>? =
+        synchronized(catalogLock) {
+            val current = _currentSessionKey.value ?: MAIN_SESSION
+            if (generation.get() != gen || _connectionState.value !is ConnectionState.Connected ||
+                replyNotices.canonicalKey(key ?: MAIN_SESSION) != replyNotices.canonicalKey(current)
+            ) null else current to selectionStamp
+        }
+
+    private fun finalizeStreaming(
+        gen: Long, key: String?, runId: String?, transcriptId: String? = null, completed: Boolean = true,
+        interrupted: Boolean = false,
+        finalImages: List<ReplyImage> = emptyList(),
+    ) {
+        val images: List<ReplyImage>
         val messageId: String?
         val content: String
         val observed: Boolean
         synchronized(runLock) {
             messageId = activeMessageId
             content = streaming.toString()
+            images = if (completed && !interrupted) finalImages.ifEmpty { streamingImages } else emptyList()
             observed = observedRun
             activeRunId = null
             activeMessageId = null
@@ -1933,21 +2697,57 @@ class OpenClawClient(
         }
         _agentTask.value = null
         // The other client's own message is not in the stream; the history has it.
-        if (observed) scope.launch { runCatching { loadHistory() } }
+        if (observed) refreshLiveHistory(gen, key, transcriptId)
+        val message = if (messageId != null && (content.isNotEmpty() || images.isNotEmpty())) {
+            ChatMessage(messageId, Role.Assistant, content, clock(), work = work, gatewayMessageId = transcriptId, replyRunId = runId, images = images)
+        } else null
+        if (gen != generation.get() || currentSessionKey.value != key) return
+        val owner = followUpOwner(key ?: MAIN_SESSION)
+        val deferred = synchronized(runLock) {
+            val ticket = followUps.find(owner, runId)
+            if (interrupted && runId != null) {
+                followUps.interrupted(owner, runId).forEach { upsertMessage(it) }
+            }
+            followUps.close(owner, runId, message, completed)
+            if (ticket != null) {
+                checkpoint()
+                if (ticket.admitted && !ticket.historyOnly) upsertMessage(ticket.row())
+            }
+            val next = followUps.waiting(owner).firstOrNull { it.deferred != null }
+            next?.deferred?.also { next.deferred = null }
+        }
         if (messageId != null) {
-            if (content.isNotEmpty()) {
-                val message = ChatMessage(messageId, Role.Assistant, content, clock(), work = work)
+            if (message != null) {
                 upsertMessage(message)
-                _chatEvents.tryEmit(ChatEvent.Message(message, observed = observed, sessionKey = key))
+                val selection = replySelection(gen, key)
+                _chatEvents.tryEmit(ChatEvent.Message(
+                    message, observed = observed, sessionKey = selection?.first ?: key,
+                    selectionStamp = selection?.second, replyRunId = runId, completed = completed,
+                ))
             }
             _chatEvents.tryEmit(ChatEvent.StreamEnd(messageId))
         }
         _agentActivity.value = AgentActivity.Ready
+        if (deferred != null && generation.get() == gen && currentSessionKey.value == key) {
+            handleChatEvent(gen, deferred)
+        } else if (key != null) {
+            checkFollowUps(gen, key)
+        }
     }
 
     private fun resetRun() {
+        synchronized(catalogLock) {
+            liveHistoryJob?.cancel()
+            liveHistoryJob = null
+            pendingHistory = null
+        }
+        followUpCheck?.cancel()
         _toolRun.value = null
-        synchronized(runLock) { resetRunLocked() }
+        synchronized(runLock) {
+            queuedLocalReplies.clear()
+            followUps.connectionLost()
+            resetRunLocked()
+        }
         _agentTask.value = null
     }
 
@@ -1959,15 +2759,27 @@ class OpenClawClient(
         _agentActivity.value = AgentActivity.Ready
     }
 
+    private var streamingImages: List<ReplyImage> = emptyList()
+
     private fun clearStreamingLocked() {
+        streamingImages = emptyList()
+        lastChatDeltaSequence = null
         streaming.clear()
         assistantStreamRunId = null
     }
 
     private fun upsertMessage(message: ChatMessage) {
+        val owner = followUpOwner(_currentSessionKey.value ?: MAIN_SESSION)
         _messages.update { current ->
             val index = current.indexOfFirst { it.id == message.id }
-            if (index >= 0) current.toMutableList().also { it[index] = message } else current + message
+            when {
+                index >= 0 -> current.toMutableList().also { it[index] = message }
+                message.role == Role.Assistant -> {
+                    val position = synchronized(runLock) { followUps.placeAnswer(owner, message.id, current) }
+                    current.toMutableList().also { it.add(position, message) }
+                }
+                else -> current + message
+            }
         }
     }
 
@@ -1989,6 +2801,13 @@ class OpenClawClient(
 
     private fun extractText(payload: JsonObject): String =
         chatContentText(payload.objectOrNull("message")?.get("content")) ?: ""
+
+    /** A snapshot already includes its accompanying delta. A replacement can clear the text. */
+    private fun mergeChatDelta(payload: JsonObject, previous: String): String? {
+        chatContentText(payload.objectOrNull("message")?.get("content"))?.let { return it }
+        val append = (payload["deltaText"] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull ?: return null
+        return if (payload.boolean("replace")) append else previous + append
+    }
 
     private fun dedupeSessions(
         sessions: List<SessionInfo>,
@@ -2030,6 +2849,8 @@ class OpenClawClient(
         const val MAIN_SESSION = "main"
         const val HISTORY_PAGE = 50
         const val HISTORY_MAX = 500
+        private const val EXPANDED_HISTORY_CHARS = 32_000
+        private const val MAX_QUEUED_LOCAL_REPLIES = 32
 
         /** A refusal as SYSTEM LINK shows it, at most this long. */
         const val MAX_PROBLEM_CHARS = 160
@@ -2038,6 +2859,8 @@ class OpenClawClient(
         private const val MODEL_REFRESH_DELAY_MS = 900L
         private const val SUBSCRIPTION_RETRY_DELAY_MS = 350L
         private const val LIVE_HISTORY_DELAY_MS = 150L
+        private val LIVE_RETRIES_MS = longArrayOf(0L, 450L, 1_200L, 3_000L)
+        private val RETRYABLE_SUBSCRIPTIONS = setOf("UNAVAILABLE", "TIMEOUT", "TEMPORARILY_UNAVAILABLE", "INTERNAL", "BUSY", "RATE_LIMITED")
         private val TERMINAL_STATES = setOf("final", "aborted", "error")
         private const val NO_REPLY_ROSTER = -1L
         private val REPLY_NOTICE_ORIGINS = setOf("main", "telegram", "discord", "web", "webchat")

@@ -1,0 +1,12 @@
+<resources>
+    <string name="dark_light">Mostrar HUD</string>
+    <string name="dark_listen">Seguir escuchando</string>
+    <string name="dark_read">Leer en voz alta</string>
+    <string name="dark_stop">Parar</string>
+    <string name="dark_quiet">No molestar</string>
+    <string name="dark_on">Sí</string>
+    <string name="dark_off">No</string>
+    <string name="dark_offline">No disponible</string>
+    <string name="dark_active">Activo</string>
+    <string name="dark_idle">Inactivo</string>
+</resources>

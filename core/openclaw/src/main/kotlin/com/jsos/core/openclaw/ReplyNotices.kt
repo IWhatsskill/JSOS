@@ -8,6 +8,8 @@ import java.util.Base64
 internal enum class ReplySource { CHAT, ROSTER }
 
 /** Combines chat and roster notifications without double-waking or announcing a cancelled run. */
+data class ReplyWake(val key: String, val selection: String, val direct: Boolean)
+
 internal class ReplyNotices(private val clock: () -> Long, private val currentGeneration: () -> Long) {
     private data class CompletedReply(
         val key: String,
@@ -22,6 +24,10 @@ internal class ReplyNotices(private val clock: () -> Long, private val currentGe
     private val seenAssistantReplies = ArrayDeque<CompletedReply>()
     private val nonReplyRunIds = LinkedHashSet<String>()
     private val wakeRuns = LinkedHashSet<Pair<String, String>>()
+    private val directRuns = LinkedHashSet<Pair<String, String>>()
+    private val automatedRuns = LinkedHashSet<Pair<String, String>>()
+    private val signals = MutableSharedFlow<ReplyWake>(extraBufferCapacity = 64)
+    val replies = signals.asSharedFlow()
     private val wakeEvents = MutableSharedFlow<String>(extraBufferCapacity = 64)
     private val completedEvents = MutableSharedFlow<String>(extraBufferCapacity = 64)
     val wakes = wakeEvents.asSharedFlow()
@@ -34,7 +40,28 @@ internal class ReplyNotices(private val clock: () -> Long, private val currentGe
     fun clear() = synchronized(replyNoticeLock) {
         seenAssistantReplies.clear()
         wakeRuns.clear()
+        directRuns.clear()
+        automatedRuns.clear()
         nonReplyRunIds.clear()
+    }
+
+    /** A run, never timing or the display label, correlates a question from another client. */
+    fun origin(generation: Long, key: String, run: String?, direct: Boolean) {
+        if (run.isNullOrBlank() || run.length > 256) return
+        synchronized(replyNoticeLock) {
+            if (generation != currentGeneration()) return
+            val id = canonicalKey(key) to run
+            if (direct) {
+                if (id !in automatedRuns) rememberReplyId(directRuns, id)
+            } else {
+                directRuns.remove(id)
+                rememberReplyId(automatedRuns, id)
+            }
+        }
+    }
+
+    fun direct(key: String, run: String?): Boolean = synchronized(replyNoticeLock) {
+        run != null && (canonicalKey(key) to run) in directRuns
     }
 
     fun hasWoken(key: String, runId: String): Boolean =
@@ -52,6 +79,7 @@ internal class ReplyNotices(private val clock: () -> Long, private val currentGe
         answer: String,
         source: ReplySource,
         streaming: Boolean,
+        selection: String = "",
     ) {
         if (streaming && (runId == null || "NO_REPLY".startsWith(answer) || "HEARTBEAT_OK".startsWith(answer))) return
         val reply = if (streaming) null else {
@@ -65,6 +93,7 @@ internal class ReplyNotices(private val clock: () -> Long, private val currentGe
                 completedEvents.tryEmit(key)
             }
             if (runId == null || rememberReplyId(wakeRuns, (reply?.key ?: canonicalKey(key)) to runId)) {
+                signals.tryEmit(ReplyWake(canonicalKey(key), selection, direct(key, runId)))
                 wakeEvents.tryEmit(key)
             }
         }

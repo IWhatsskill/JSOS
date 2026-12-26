@@ -7,7 +7,25 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import java.util.UUID
 
-internal data class HistoryRow(val role: Role, val content: String, val timestamp: Long?, val calls: List<ChatToolUse>)
+internal data class HistoryRow(
+    val role: Role,
+    val content: String,
+    val timestamp: Long?,
+    val calls: List<ChatToolUse>,
+    val gatewayMessageId: String? = null,
+    val truncated: Boolean = false,
+    val runId: String? = null,
+    val images: List<ReplyImage> = emptyList(),
+)
+
+internal fun JsonObject.historyMessageId(): String? =
+    objectOrNull("__openclaw").string("id") ?: string("id")
+
+internal fun JsonObject.historyTextTruncated(text: String): Boolean {
+    val metadata = objectOrNull("__openclaw")
+    return (metadata.boolean("truncated") && metadata.string("truncatedField") == null) ||
+        text.lineSequence().any { it.trim() == "...(truncated)..." }
+}
 
 internal fun parseHistory(payload: JsonObject?): List<HistoryRow> {
     val rows = payload.arrayOrNull("messages").orEmpty()
@@ -19,8 +37,11 @@ internal fun parseHistory(payload: JsonObject?): List<HistoryRow> {
             "assistant" -> Role.Assistant
             else -> return@mapIndexedNotNull null
         }
-        val text = chatContentText(obj["content"])?.takeIf { it.isNotEmpty() } ?: return@mapIndexedNotNull null
-        HistoryRow(role, text, obj.long("timestamp"), work[index].orEmpty())
+        val images = if (role == Role.Assistant) replyImages(obj) else emptyList()
+        val text = chatContentText(obj["content"]).orEmpty()
+        if (text.isEmpty() && images.isEmpty()) return@mapIndexedNotNull null
+        HistoryRow(role, text, obj.long("timestamp"), work[index].orEmpty(), obj.historyMessageId(), obj.historyTextTruncated(text),
+            obj.string("runId") ?: obj.objectOrNull("__openclaw").string("runId"), images)
     }
 }
 
@@ -43,6 +64,7 @@ internal fun reuseHistoryIds(
     key: String,
     clock: () -> Long,
 ): List<ChatMessage> {
+    val byGatewayId = previous.filter { it.gatewayMessageId != null }.associateBy { it.gatewayMessageId }
     val timed = previous.groupBy { Triple(it.role, it.content, it.timestamp) }.mapValues { ArrayDeque(it.value) }
     val byText = previous.groupBy { it.role to it.content }.mapValues { ArrayDeque(it.value) }
     val used = mutableSetOf<String>()
@@ -54,13 +76,61 @@ internal fun reuseHistoryIds(
     }
 
     // Reserve exact times before matching a missing timestamp by occurrence.
-    val exact = parsed.map { row -> row.timestamp?.let { match(timed[Triple(row.role, row.content, it)]) } }
-    return parsed.mapIndexed { i, row ->
-        val same = exact[i] ?: if (row.timestamp == null) match(byText[row.role to row.content]) else null
-        val work = row.calls.takeIf { it.isNotEmpty() }?.let {
-            ChatToolRun(gateway, key, it.mapNotNull(ChatToolUse::runId).distinct().singleOrNull(), it)
+    val identified = parsed.map { row ->
+        row.gatewayMessageId?.let(byGatewayId::get)?.takeIf { it.role == row.role && used.add(it.id) }
+    }
+    val exact = parsed.mapIndexed { i, row ->
+        identified[i] ?: row.timestamp?.let { match(timed[Triple(row.role, row.content, it)]) }
+    }
+    val previews = parsed.mapIndexed { i, row ->
+        if (exact[i] != null || !row.truncated || row.timestamp == null) null else {
+            val prefix = row.content.substringBefore("...(truncated)...").trimEnd()
+            previous.singleOrNull {
+                it.role == row.role && !it.truncated && it.timestampKnown && it.timestamp == row.timestamp &&
+                    prefix.isNotEmpty() && it.content.startsWith(prefix)
+            }?.takeIf { used.add(it.id) }
         }
-        same?.copy(work = work ?: same.work, timestampKnown = row.timestamp != null)
-            ?: ChatMessage(UUID.randomUUID().toString(), row.role, row.content, row.timestamp ?: clock(), timestampKnown = row.timestamp != null, work = work)
+    }
+    return parsed.mapIndexed { i, row ->
+        val same = exact[i] ?: previews[i] ?: if (row.timestamp == null) match(byText[row.role to row.content]) else null
+        // Never borrow a picture from an unrelated answer with identical text.
+        val images = when {
+            row.images.isNotEmpty() -> row.images
+            same == null -> emptyList()
+            row.gatewayMessageId != null && same.gatewayMessageId == row.gatewayMessageId -> same.images
+            row.gatewayMessageId == null && row.runId != null && same.replyRunId == row.runId -> same.images
+            else -> emptyList()
+        }
+        val previousWork = same?.work?.takeIf { old ->
+            old.gateway == gateway && old.session == key &&
+                (row.runId == null || old.runId == row.runId)
+        }
+        val work = row.calls.takeIf { it.isNotEmpty() }?.let {
+            val run = it.mapNotNull(ChatToolUse::runId).distinct().singleOrNull()
+            val old = previousWork?.takeIf { run != null && it.runId == run }
+            val calls = if (old == null) it else {
+                val known = old.calls.associateBy { call -> call.callId }
+                it.map { call ->
+                    val before = known[call.callId]?.takeIf { previous -> call.runId == run && previous.runId == run }
+                    call.copy(
+                        startedAtMs = call.startedAtMs ?: before?.startedAtMs,
+                        endedAtMs = call.endedAtMs ?: before?.endedAtMs,
+                        reportedDurationMs = call.reportedDurationMs ?: before?.reportedDurationMs,
+                    )
+                }
+            }
+            ChatToolRun(gateway, key, run, calls, ended = true, runStartMs = old?.runStartMs, runEndMs = old?.runEndMs)
+        }
+        val adoptText = !row.truncated || same == null || same.truncated ||
+            (row.gatewayMessageId == null && !same.content.startsWith(row.content.substringBefore("...(truncated)...").trimEnd()))
+        val text = if (adoptText) row.content else requireNotNull(same).content
+        same?.copy(
+            content = text, work = work ?: previousWork, timestampKnown = row.timestamp != null,
+            gatewayMessageId = row.gatewayMessageId ?: same.gatewayMessageId, truncated = adoptText && row.truncated,
+            replyRunId = row.runId ?: same.replyRunId, images = images,
+        ) ?: ChatMessage(
+            UUID.randomUUID().toString(), row.role, text, row.timestamp ?: clock(),
+            timestampKnown = row.timestamp != null, work = work, gatewayMessageId = row.gatewayMessageId, truncated = row.truncated, replyRunId = row.runId, images = images,
+        )
     }
 }

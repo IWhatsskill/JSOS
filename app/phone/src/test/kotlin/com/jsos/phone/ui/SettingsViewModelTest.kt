@@ -41,6 +41,22 @@ class SettingsViewModelTest {
     }
 
     @Test
+    fun deviceRecoveryIsExplicitAndOnlyOfferedAfterRepeatedReadFailures() = runBlocking<Unit> {
+        val vm = SettingsViewModel(runtime)
+        val settings = runtime.settings.value
+        runtime.identityReadFailures.value = 1
+        vm.recoverDevice()
+        assertEquals(0, runtime.repairs)
+        runtime.identityReadFailures.value = 2
+        withTimeout(5_000) { vm.state.first { it.gateway?.identityFailures == 2 } }
+        assertEquals(0, runtime.repairs)
+        vm.recoverDevice()
+        withTimeout(5_000) { vm.state.first { it.gateway?.identityFailures == 0 } }
+        assertEquals(1, runtime.repairs)
+        assertEquals(settings, runtime.settings.value)
+    }
+
+    @Test
     fun `wake on stream, brightness on the direct link and forgetting the glasses reach the runtime`() =
         runBlocking<Unit> {
             runtime.hud.canReconnect = true

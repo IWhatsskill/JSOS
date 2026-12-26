@@ -1,0 +1,10 @@
+<resources>
+    <string name="listen_stop">Dinleme bitti</string>
+    <string name="listen_changed">Sohbet değişti</string>
+    <string name="listen_closed">HUD kapandı</string>
+    <string name="listen_link">Bağlantı kesildi</string>
+    <string name="listen_mic">Mikrofon kullanılamıyor</string>
+    <string name="listen_draft">Taslağı kontrol et</string>
+    <string name="listen_failed">İstek başarısız</string>
+    <string name="listen_audio">Ses kullanımda</string>
+</resources>

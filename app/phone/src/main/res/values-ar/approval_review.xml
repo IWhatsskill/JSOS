@@ -1,0 +1,11 @@
+<resources>
+    <string name="hud_full_phone">مختصر · راجع في Core</string>
+    <string name="review_folder">المجلد</string>
+    <string name="review_host">المضيف</string>
+    <string name="review_agent">الوكيل</string>
+    <string name="review_until">ينتهي</string>
+    <string name="review_title">مراجعة الطلب</string>
+    <string name="review_disabled">السماح غير متاح</string>
+    <string name="review_scroll">مرر إلى النهاية للمراجعة</string>
+    <string name="review_error">لم يتم تأكيد القرار</string>
+</resources>

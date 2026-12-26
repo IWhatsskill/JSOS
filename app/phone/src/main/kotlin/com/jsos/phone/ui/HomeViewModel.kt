@@ -1,5 +1,6 @@
 package com.jsos.phone.ui
 
+import com.jsos.core.openclaw.presentedText
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.jsos.core.openclaw.AgentActivity
@@ -172,7 +173,12 @@ class HomeViewModel(
                     LatestMessage(
                         sender = if (it.role == Role.Assistant) sessionName else "You",
                         time = formatTime(it.timestamp),
-                        text = MarkdownLite.plainText(it.content).take(PREVIEW_CHARS),
+                        text = MarkdownLite.plainText(
+                            it.presentedText(
+                                runtime.displayText(com.jsos.phone.R.string.reply_picture_unavailable, "Image unavailable"),
+                                streaming = feed.activity == AgentActivity.Writing,
+                            ),
+                        ).take(PREVIEW_CHARS),
                     )
                 },
             pendingPhotos = hudAndPhoto.second.count { owner != null && it.owner == owner },

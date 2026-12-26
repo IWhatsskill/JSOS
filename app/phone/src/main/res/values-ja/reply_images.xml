@@ -1,0 +1,8 @@
+<resources>
+    <string name="reply_picture">画像 %1$d</string>
+    <string name="reply_picture_loading">画像を読み込んでいます…</string>
+    <string name="reply_picture_retry">画像を表示できません · 再試行</string>
+    <string name="reply_picture_close">閉じる</string>
+    <string name="reply_picture_on_phone">画像 · Core</string>
+    <string name="reply_picture_unavailable">画像を表示できません</string>
+</resources>

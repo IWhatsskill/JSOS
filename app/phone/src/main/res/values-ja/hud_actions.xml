@@ -1,0 +1,20 @@
+<resources>
+    <string name="hint_retry_draft">再試行の前に下書きを保存または消去</string>
+    <string name="hint_sending">送信中。下書きは保持</string>
+    <string name="hint_send_saved">元のチャットで再送</string>
+    <string name="hint_app_name">アプリ名を指定</string>
+    <string name="hint_slot">アプリとスロットを指定</string>
+    <string name="hint_name_conflict">複数のアプリが一致</string>
+    <string name="hint_app_start">起動を依頼</string>
+    <string name="hint_no_panel">チャット非表示</string>
+    <string name="hint_end_read">読み上げ停止</string>
+    <string name="hint_closed">JSOS終了</string>
+    <string name="hint_live_on">Live Talk 実行中</string>
+    <string name="hint_live_off">Live Talk オフ</string>
+    <string name="hint_no_sessions">セッションなし</string>
+    <string name="hint_no_models">モデルなし</string>
+    <string name="hint_gateway">接続先を変更</string>
+    <string name="hint_changed">接続またはチャットを変更</string>
+    <string name="hint_saved_error">保存済み、接続待ち</string>
+    <string name="hint_photo_unstaged">チャット変更または写真が上限</string>
+</resources>

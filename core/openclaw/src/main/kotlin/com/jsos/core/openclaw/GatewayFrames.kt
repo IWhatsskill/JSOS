@@ -24,6 +24,7 @@ object Methods {
     const val SESSIONS_PATCH = "sessions.patch"
     const val SESSIONS_DESCRIBE = "sessions.describe"
     const val CHAT_HISTORY = "chat.history"
+    const val CHAT_MESSAGE_GET = "chat.message.get"
     const val SESSIONS_LIST = "sessions.list"
     const val SESSIONS_SUBSCRIBE = "sessions.subscribe"
     const val SESSIONS_CREATE = "sessions.create"

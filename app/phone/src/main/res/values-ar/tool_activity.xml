@@ -1,0 +1,29 @@
+<resources>
+    <string name="tool_activity">نشاط الأدوات</string>
+    <string name="tool_all">عرض كل الاستدعاءات (%1$d)</string>
+    <string name="tool_input">المدخلات</string>
+    <string name="tool_output">النتيجة</string>
+    <string name="tool_no_output">لم يتم تلقي مخرجات</string>
+    <string name="tool_running">قيد التنفيذ</string>
+    <string name="tool_finished">انتهى</string>
+    <string name="tool_failed">فشل</string>
+    <string name="tool_skipped">تم التخطي</string>
+    <string name="tool_blocked">محظور</string>
+    <string name="tool_stopped">توقف</string>
+    <string name="tool_unknown">غير مؤكد</string>
+    <string name="tool_history">سجل العمل</string>
+    <string name="tool_none">لا توجد استدعاءات</string>
+    <string name="tool_off">إيقاف</string>
+    <string name="tool_icons">رموز فقط</string>
+    <string name="tool_brief">مختصر</string>
+    <string name="tool_detailed">تفصيلي</string>
+    <string name="tool_command">أمر</string>
+    <string name="tool_read">قراءة ملف</string>
+    <string name="tool_edit">تعديل ملف</string>
+    <string name="tool_search">بحث</string>
+    <string name="tool_fetch">جلب</string>
+    <string name="tool_task">مهمة</string>
+    <string name="tool_wait">انتظار</string>
+    <string name="tool_elapsed">المدة الإجمالية</string>
+    <string name="tool_span">الأدوات</string>
+</resources>

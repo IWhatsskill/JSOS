@@ -6,7 +6,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.jsos.design.fonts.PlexMono
-import com.jsos.design.fonts.PlexSans
+import com.jsos.design.phone.screens.ChatFont
 
 /**
  * Text roles of JSOS Core, one per job. Values are the ones drawn on the step-B canvas so the
@@ -36,53 +36,23 @@ data class JsosTypography(
 
 val JsosPhoneTypography =
     JsosTypography(
-        brand =
-            TextStyle(
-                fontFamily = PlexSans,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 1.sp,
-            ),
-        subtitle = TextStyle(fontFamily = PlexSans, fontSize = 13.sp, fontWeight = FontWeight.Normal),
-        cardTitle = TextStyle(fontFamily = PlexSans, fontSize = 16.sp, fontWeight = FontWeight.SemiBold),
-        body = TextStyle(fontFamily = PlexSans, fontSize = 14.sp, fontWeight = FontWeight.Normal, lineHeight = 20.sp),
-        bodySmall =
-            TextStyle(
-                fontFamily = PlexSans,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Normal,
-                lineHeight = 18.sp,
-            ),
-        sectionLabel =
-            TextStyle(
-                fontFamily = PlexSans,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.9.sp,
-            ),
+        brand = TextStyle(fontFamily = ChatFont, fontSize = 21.sp, fontWeight = FontWeight.SemiBold),
+        subtitle = TextStyle(fontFamily = ChatFont, fontSize = 14.sp),
+        cardTitle = TextStyle(fontFamily = ChatFont, fontSize = 19.sp, fontWeight = FontWeight.SemiBold),
+        body = TextStyle(fontFamily = ChatFont, fontSize = 16.sp, lineHeight = 23.sp),
+        bodySmall = TextStyle(fontFamily = ChatFont, fontSize = 14.sp, lineHeight = 20.sp),
+        sectionLabel = TextStyle(fontFamily = ChatFont, fontSize = 14.sp, fontWeight = FontWeight.Medium),
         chip =
             TextStyle(
-                fontFamily = PlexSans,
+                fontFamily = ChatFont,
                 fontSize = 10.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = 0.6.sp,
             ),
-        tab = TextStyle(fontFamily = PlexSans, fontSize = 11.sp, fontWeight = FontWeight.Medium),
-        tile = TextStyle(fontFamily = PlexSans, fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
-        button =
-            TextStyle(
-                fontFamily = PlexSans,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.7.sp,
-            ),
-        primaryButton =
-            TextStyle(
-                fontFamily = PlexSans,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.6.sp,
-            ),
+        tab = TextStyle(fontFamily = ChatFont, fontSize = 11.sp, fontWeight = FontWeight.Medium),
+        tile = TextStyle(fontFamily = ChatFont, fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+        button = TextStyle(fontFamily = ChatFont, fontSize = 15.sp, fontWeight = FontWeight.Medium),
+        primaryButton = TextStyle(fontFamily = ChatFont, fontSize = 16.sp, fontWeight = FontWeight.SemiBold),
         monoValue = TextStyle(fontFamily = PlexMono, fontSize = 14.sp, fontWeight = FontWeight.Medium),
         monoMeta = TextStyle(fontFamily = PlexMono, fontSize = 11.sp, fontWeight = FontWeight.Normal),
         monoLabel =

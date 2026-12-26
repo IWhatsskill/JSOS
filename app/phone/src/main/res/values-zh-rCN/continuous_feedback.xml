@@ -1,0 +1,10 @@
+<resources>
+    <string name="listen_stop">已停止聆听</string>
+    <string name="listen_changed">已切换聊天</string>
+    <string name="listen_closed">HUD 已关闭</string>
+    <string name="listen_link">连接已断开</string>
+    <string name="listen_mic">麦克风不可用</string>
+    <string name="listen_draft">请检查草稿</string>
+    <string name="listen_failed">请求失败</string>
+    <string name="listen_audio">音频被占用</string>
+</resources>

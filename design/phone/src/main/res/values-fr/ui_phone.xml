@@ -237,4 +237,22 @@
     <string name="jsos_phone_hud_settings_summary">Réveil, luminosité et notifications</string>
     <string name="jsos_phone_appearance_settings_summary">Thème, langue et affichage HUD</string>
     <string name="jsos_phone_permissions_and_diagnostics">Autorisations et diagnostic</string>
+    <string name="jsos_phone_steer_reply">Orienter la réponse</string>
+    <string name="jsos_phone_stop_reply">Arrêter la réponse</string>
+    <string name="jsos_phone_follow_up_queued">En attente</string>
+    <string name="jsos_phone_follow_up_processing">En cours</string>
+    <string name="jsos_phone_follow_up_checking">À confirmer</string>
+    <string name="jsos_phone_follow_up_failed">Non terminée</string>
+    <string name="jsos_phone_follow_up_answered">Réponse reçue</string>
+    <string name="jsos_phone_quiet">Ne pas déranger</string>
+    <string name="jsos_phone_quiet_off">Désactivé</string>
+    <string name="jsos_phone_quiet_half">30 minutes</string>
+    <string name="jsos_phone_quiet_one">1 heure</string>
+    <string name="jsos_phone_quiet_two">2 heures</string>
+    <string name="jsos_phone_quiet_always">Sans limite</string>
+    <string name="jsos_phone_quiet_until">Jusqu’à %1$s</string>
+    <string name="jsos_phone_identity_locked">Déverrouillez le téléphone et réessayez de lire son identifiant.</string>
+    <string name="jsos_phone_repair_device">Associer à nouveau</string>
+    <string name="jsos_phone_repair_info">Core vérifie encore l’identifiant. Si la lecture échoue, il conserve la version chiffrée et crée un nouvel identifiant. La passerelle peut demander une nouvelle autorisation. Vos réglages sont conservés.</string>
+    <string name="jsos_phone_repair_failed">Restauration impossible. Déverrouillez le téléphone et réessayez.</string>
 </resources>

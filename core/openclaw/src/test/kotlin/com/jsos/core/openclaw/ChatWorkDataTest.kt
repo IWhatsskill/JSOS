@@ -64,6 +64,60 @@ class ChatWorkDataTest {
     }
 
     @Test
+    fun parallelToolsMeasureOneSpanAndIgnoreLateProgress() {
+        val first = obj("""{"phase":"start","name":"read","toolCallId":"a"}""")
+        val second = obj("""{"phase":"start","name":"exec","toolCallId":"b"}""")
+        val endA = obj("""{"phase":"end","toolCallId":"a","result":"complete"}""")
+        val endB = obj("""{"phase":"end","toolCallId":"b","status":"skipped"}""")
+        val late = obj("""{"phase":"update","toolCallId":"a","partialResult":"partial","status":"running"}""")
+        var state = mergeLiveTool(null, "gw", "one", "run", first, 1000)
+        state = mergeLiveTool(state, "gw", "one", "run", second, 1500)
+        state = mergeLiveTool(state, "gw", "one", "run", endA, 2300)
+        assertNull(state?.toolSpanMs)
+        state = mergeLiveTool(state, "gw", "one", "run", endB, 2600)
+        state = mergeLiveTool(state, "gw", "one", "run", late, 2700)
+        val run = requireNotNull(state)
+        assertEquals(1600L, run.toolSpanMs)
+        assertNull(run.replyDurationMs)
+        assertEquals(3200L, run.copy(ended = true, runStartMs = 800, runEndMs = 4000).replyDurationMs)
+        assertNull(run.copy(ended = true, runStartMs = 5000, runEndMs = 4000).replyDurationMs)
+        assertEquals(1300L, run.calls.first().durationMs)
+        assertEquals("complete", run.calls.first().output)
+        assertEquals(ToolOutcome.SKIPPED, run.calls.last().outcome(false))
+        assertEquals(ToolOutcome.DONE, run.calls.first().outcome(true))
+    }
+
+    @Test
+    fun historyKeepsTimingOnlyForTheRightSessionAndRun() {
+        val call = ChatToolUse("t", "read", "result", runId = "r", reportedDurationMs = 321)
+        val saved = ChatToolRun("gateway", "one", "r", listOf(call), ended = true)
+        val old = ChatMessage("local", Role.Assistant, "reply", 17L, work = saved, gatewayMessageId = "id")
+        val row = HistoryRow(Role.Assistant, "reply", 17L, listOf(call.copy(reportedDurationMs = null)), "id", runId = "r")
+        fun reload(session: String, entry: HistoryRow) =
+            reuseHistoryIds(listOf(entry), listOf(old), "gateway", session) { 0L }.single().work
+        assertEquals(321L, reload("one", row)?.toolSpanMs)
+        assertNull(reload("two", row)?.toolSpanMs)
+        assertNull(reload("two", row.copy(calls = emptyList())))
+        assertNull(reload("one", row.copy(calls = emptyList(), runId = "new")))
+    }
+
+    @Test
+    fun outcomesAndMissingTimesStayHonest() {
+        val call = ChatToolUse("x", "exec", "result")
+        assertNull(call.durationMs)
+        assertNull(call.copy(startedAtMs = 100, endedAtMs = 90).durationMs)
+        assertEquals(ToolOutcome.BLOCKED, call.copy(status = "blocked", error = true).outcome(false))
+        assertEquals(ToolOutcome.FAILED, call.copy(error = true).outcome(false))
+        assertEquals(ToolOutcome.STOPPED, call.copy(status = "cancelled").outcome(false))
+        assertEquals(ToolOutcome.UNKNOWN, call.copy(phase = "start").outcome(false))
+        val rows = array("""[{"role":"assistant","__openclaw":{"id":"a","runId":"r"},"content":"ok"}]""")
+        val items = array("""[{"messageId":"a","items":[{"kind":"tool","phase":"end","itemId":"x","name":"read","status":"skipped","durationMs":26}]}]""")
+        val recorded = historicalToolOwners(rows, items).getValue(0).single()
+        assertEquals(26L, recorded.durationMs)
+        assertEquals(ToolOutcome.SKIPPED, recorded.outcome(false))
+    }
+
+    @Test
     fun diffChecksSessionAndPreservesRenamedPathAndOriginalLineNumber() {
         val raw = obj("""{"sessionKey":"one","files":[{"path":"new.kt","oldPath":"old.kt","status":"R","additions":1,"deletions":1}],"additions":1,"deletions":1}""")
         assertFailsWith<IllegalArgumentException> { parseSessionDiff(raw, "two") }

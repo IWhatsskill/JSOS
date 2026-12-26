@@ -12,7 +12,9 @@ data class StagedPhoto(
     val image: ImageAttachment,
     val preview: String = "",
     val owner: AttachmentOwner? = null,
-)
+) {
+    internal val draftPart = java.util.UUID.randomUUID().toString()
+}
 
 /** Resolve an ordinary chat message once so its wire text, local echo and photo notes agree. */
 internal fun List<StagedPhoto>.photoMessageText(text: String): String =

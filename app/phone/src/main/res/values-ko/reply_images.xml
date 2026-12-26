@@ -1,0 +1,8 @@
+<resources>
+    <string name="reply_picture">이미지 %1$d</string>
+    <string name="reply_picture_loading">이미지 불러오는 중…</string>
+    <string name="reply_picture_retry">이미지 없음 · 다시 시도</string>
+    <string name="reply_picture_close">닫기</string>
+    <string name="reply_picture_on_phone">이미지 · Core</string>
+    <string name="reply_picture_unavailable">이미지 없음</string>
+</resources>

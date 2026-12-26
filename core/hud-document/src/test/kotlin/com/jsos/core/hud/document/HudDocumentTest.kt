@@ -18,6 +18,43 @@ class HudDocumentTest {
                 ),
         )
 
+    @kotlinx.serialization.Serializable
+    private data class EarlierView(val companion: HudCompanionPhase? = null)
+
+    @kotlinx.serialization.Serializable
+    private data class EarlierDocument(val root: HudNode, val view: EarlierView = EarlierView())
+
+    @Test
+    fun workModesRemainOptionalAndOlderViewsCanReadTheDocument() {
+        val original = HudDocumentJson.encode(sample)
+        assertEquals(false, original.contains("workCount") || original.contains("workMode"))
+        val earlier = kotlinx.serialization.json.Json { classDiscriminator = "kind"; ignoreUnknownKeys = true }
+        for (mode in HudWorkMode.entries) {
+            val document = sample.copy(view = sample.view.copy(workMode = mode, workCount = 3))
+            val encoded = HudDocumentJson.encode(document)
+            assertEquals(document, HudDocumentJson.decode(encoded))
+            assertEquals(sample.root, earlier.decodeFromString(EarlierDocument.serializer(), encoded).root)
+        }
+    }
+
+    @Test
+    fun waitStateIsOptionalAndContainsNoTaskArgument() {
+        val legacy = HudDocumentJson.encode(sample)
+        assertEquals(false, legacy.contains("\"work\""))
+        assertEquals(null, HudDocumentJson.decode(legacy).view.work)
+        val modern = sample.copy(view = sample.view.copy(work = HudWork.SEARCH, companion = HudCompanionPhase.THINKING))
+        val encoded = HudDocumentJson.encode(modern)
+        val oldJson = kotlinx.serialization.json.Json {
+            classDiscriminator = "kind"
+            ignoreUnknownKeys = true
+        }
+        val oldView = oldJson.decodeFromString(EarlierDocument.serializer(), encoded)
+        assertEquals(HudCompanionPhase.THINKING, oldView.view.companion)
+        assertEquals(sample.root, oldView.root)
+        assertEquals(HudWork.SEARCH, HudDocumentJson.decode(encoded).view.work)
+        assertEquals(false, encoded.contains("exec") || encoded.contains("inputDetail"))
+    }
+
     @Test
     fun `round trips through json with a kind discriminator`() {
         val text = HudDocumentJson.encode(sample)

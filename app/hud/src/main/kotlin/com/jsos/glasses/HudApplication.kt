@@ -16,6 +16,7 @@ import com.jsos.core.protocol.HudCommandBody
 import com.jsos.core.protocol.HudCommandKinds
 import com.jsos.core.protocol.HudInputKinds
 import com.jsos.core.protocol.HudInputSources
+import com.jsos.core.protocol.HudQuiet
 import com.jsos.core.protocol.HudRingForgetResult
 import com.jsos.core.protocol.HudRingMeasure
 import com.jsos.core.protocol.HudStatusBody
@@ -95,7 +96,7 @@ class HudApplication : Application() {
     }
     internal val talkDisplay = HudTalkDisplay(scope, SystemClock::elapsedRealtime)
     val link: HudLink by lazy {
-        HudLink(BuildConfig.VERSION_NAME, scope, { CxrSCarrier(log) }, log, talkVisual = talkVisual?.label, watchDisplayControl = true, appNotices = true, ringMetrics = true, microphoneLevel = true)
+        HudLink(BuildConfig.VERSION_NAME, scope, { CxrSCarrier(log) }, log, talkVisual = talkVisual?.label, watchDisplayControl = true, appNotices = true, ringMetrics = true, microphoneLevel = true, hudActionsV2 = true)
     }
 
     private val ringMeasurements: RingMeasureBridge by lazy { RingMeasureBridge(scope, ::dispatchMeasurement) { link.sendRingResult(it) } }
@@ -138,18 +139,53 @@ class HudApplication : Application() {
     internal val uiLanguage: StateFlow<String> by lazy { _uiLanguage.asStateFlow() }
 
     internal val promptWake = HudPromptWake()
+    private val _quiet = MutableStateFlow(false)
+    internal val quiet = _quiet.asStateFlow()
+    private var quietTimer: kotlinx.coroutines.Job? = null
+
+    private fun setQuietUntil(until: Long) {
+        quietTimer?.cancel()
+        val now = System.currentTimeMillis()
+        val active = HudQuiet.active(until, now)
+        _quiet.value = active
+        HudPrefs.setQuietUntil(this, if (active) until else HudQuiet.OFF)
+        if (active) {
+            _replyWakeNotice.value = null
+            routedUntil = 0L
+            if (until != HudQuiet.ALWAYS) {
+                quietTimer = scope.launch {
+                    delay((until - now).coerceAtMost(7_200_000L))
+                    setQuietUntil(HudQuiet.OFF)
+                }
+            }
+        }
+    }
+
+    internal var darkTools = false
+        private set
+    private val _darkControls = MutableStateFlow<com.jsos.core.protocol.DarkControls?>(null)
+    internal val darkControls = _darkControls.asStateFlow()
+
     private val _manualDark = MutableStateFlow(false)
     internal val manualDark = _manualDark.asStateFlow()
 
+    private val _spokenDark = MutableStateFlow(false)
+    internal val spokenDark = _spokenDark.asStateFlow()
+
+    internal fun setSpokenDark(active: Boolean) =
+        applyManualDark(active, reportCurrent = true, spoken = true)
+
     internal fun setManualDark(active: Boolean) = applyManualDark(active, reportCurrent = false)
 
-    private fun applyManualDark(active: Boolean, reportCurrent: Boolean) {
-        val allowed = !active || HudPrefs.darkVoiceEnabled(this)
+    private fun applyManualDark(active: Boolean, reportCurrent: Boolean, spoken: Boolean = false) {
+        val allowed = !active || spoken || HudPrefs.darkVoiceEnabled(this) || darkTools
         val actual = manualDisplayReport(_manualDark.value, active, allowed, reportCurrent) ?: return
+        if (spoken || !actual) _spokenDark.value = actual && spoken
         if (_manualDark.value != actual) {
             _manualDark.value = actual
             if (actual) _replyWakeNotice.value = null
         }
+        if (!actual) _darkControls.value = null
         publishManualDark()
     }
 
@@ -160,10 +196,27 @@ class HudApplication : Application() {
         log("hud manual dark=$active sent=$sent")
     }
 
+    // A resumed activity can veto a change (pin, history, menu, live input).
+    internal var replyVisibility: (() -> Boolean)? = null
+    private var routedUntil = 0L
+
+    internal fun replyOwnsLaunch(): Boolean = SystemClock.elapsedRealtime() < routedUntil
+
+    private fun answerVisibility(id: String) {
+        if (quiet.value || id.length != 36 || manualDark.value || camera.presentation.value.dark ||
+            !HudPrefs.wakeOnStream(this) || link.state.value !is LinkState.Ready
+        ) return
+        val open = !camera.presentation.value.active && (replyVisibility?.invoke() ?: true)
+        val kind = if (open) HudInputKinds.REPLY_OPEN else HudInputKinds.REPLY_STAY
+        if (open) routedUntil = SystemClock.elapsedRealtime() + REPLY_WAKE_LIFETIME_MS
+        link.sendInput(kind, HudInputSources.HUD, noticeId = id)
+    }
+
     internal class ReplyWakeNotice(
         val label: String,
         val peer: LinkState.Ready,
         val expiresAt: Long,
+        val routed: Boolean,
     )
 
     private val replyWakeDisplay by lazy { HudWake(this, log) }
@@ -175,15 +228,15 @@ class HudApplication : Application() {
         if (!_replyWakeNotice.compareAndSet(notice, null)) return false
         return link.state.value === notice.peer &&
             SystemClock.elapsedRealtime() <= notice.expiresAt &&
-            !manualDark.value && HudPrefs.wakeOnStream(this) && !camera.presentation.value.dark
+            !quiet.value && !manualDark.value && HudPrefs.wakeOnStream(this) && !camera.presentation.value.dark
     }
 
-    private fun acceptReplyWakeNotice(value: String) {
-        if (manualDark.value) return
+    private fun acceptReplyWakeNotice(value: String, routed: Boolean = false) {
+        if (quiet.value || manualDark.value) return
         val ready = link.state.value as? LinkState.Ready ?: return
         val label = value.filterNot(Char::isISOControl).trim().take(REPLY_LABEL_CHARS)
         if (label.isEmpty() || !HudPrefs.wakeOnStream(this) || camera.presentation.value.dark) return
-        val notice = ReplyWakeNotice(label, ready, SystemClock.elapsedRealtime() + REPLY_WAKE_LIFETIME_MS)
+        val notice = ReplyWakeNotice(label, ready, SystemClock.elapsedRealtime() + REPLY_WAKE_LIFETIME_MS, routed)
         _replyWakeNotice.value = notice
         log("reply wake command received")
         replyWakeDisplay.nudge()
@@ -197,6 +250,7 @@ class HudApplication : Application() {
         super.onCreate()
         log("ring bridge recovery: ${RingAccessibilityRecovery.ensureEnabled(this)}")
         if (getProcessName() != packageName) return
+        setQuietUntil(HudPrefs.quietUntil(this))
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             link.cameraCommands.collect { camera.handle(it) }
         }
@@ -279,9 +333,17 @@ class HudApplication : Application() {
             link.state.collect { state ->
                 val ready = state as? LinkState.Ready
                 val localSession = if (ready != null) link.localSession else ""
+                _darkControls.value = null
+                if (ready != null) {
+                    darkTools = ready.peer.hudActionsV2
+                    if (!darkTools && !HudPrefs.darkVoiceEnabled(this@HudApplication) && !spokenDark.value) setManualDark(false)
+                }
                 ringMeasurements.bind(ready?.peer?.session.orEmpty(), localSession)
                 talkDisplay.bind(ready?.peer?.session.orEmpty(), localSession)
                 camera.onLinkChanged()
+                // Losing the controller must never strand a wearer with an invisible HUD.
+                if (ready == null) routedUntil = 0L
+                if (ready == null && spokenDark.value) setSpokenDark(false)
                 _replyWakeNotice.value?.takeIf { it.peer !== state }?.let { notice ->
                     _replyWakeNotice.compareAndSet(notice, null)
                 }
@@ -304,6 +366,14 @@ class HudApplication : Application() {
                     return
                 }
         when (command.kind) {
+            HudCommandKinds.DARK_CONTROLS -> {
+                val ready = link.state.value as? LinkState.Ready ?: return
+                if (!ready.peer.hudActionsV2 || !manualDark.value) return
+                val controls = runCatching {
+                    ProtocolJson.codec.decodeFromString(com.jsos.core.protocol.DarkControls.serializer(), command.value)
+                }.getOrNull() ?: return
+                if (controls.peer == link.localSession && controls.token.isNotBlank()) _darkControls.value = controls
+            }
             HudCommandKinds.MANUAL_DARK_SET -> {
                 val active = when (command.value) {
                     "on" -> true
@@ -322,7 +392,15 @@ class HudApplication : Application() {
             HudCommandKinds.RING_FORGET -> forgetRing(command.value)
             HudCommandKinds.RING_SETUP -> setUpRing()
             // These commands are owned by the activity and its currently displayed window.
-            HudCommandKinds.EXIT, HudCommandKinds.OPEN_APP, HudCommandKinds.BRIGHTNESS_STEP, HudCommandKinds.CHAT_PIN_SET -> Unit
+            HudCommandKinds.EXIT, HudCommandKinds.OPEN_APP, HudCommandKinds.BRIGHTNESS_STEP,
+            HudCommandKinds.VOICE_DARK_SET, HudCommandKinds.CHAT_PIN_SET -> Unit
+            HudCommandKinds.QUIET_UNTIL -> HudQuiet.decode(command.value, System.currentTimeMillis())?.let(::setQuietUntil)
+            HudCommandKinds.REPLY_CHECK -> answerVisibility(command.value)
+            HudCommandKinds.REPLY_ROUTED -> {
+                if (quiet.value) return
+                routedUntil = SystemClock.elapsedRealtime() + REPLY_WAKE_LIFETIME_MS
+                acceptReplyWakeNotice(command.value, routed = true)
+            }
             HudCommandKinds.REPLY_NOTICE -> acceptReplyWakeNotice(command.value)
             HudCommandKinds.UI_LANGUAGE -> {
                 val tag = UiLanguages.normalizedTag(command.value) ?: return
@@ -335,7 +413,7 @@ class HudApplication : Application() {
                 if (command.value != "on" && command.value != "off") return
                 val enabled = command.value == "on"
                 HudPrefs.setDarkVoiceEnabled(this, enabled)
-                if (!enabled) setManualDark(false)
+                if (!enabled && !spokenDark.value && !darkTools) setManualDark(false)
             }
             HudCommandKinds.WAKE_ON_STREAM -> {
                 HudPrefs.setWakeOnStream(this, command.value != "off")

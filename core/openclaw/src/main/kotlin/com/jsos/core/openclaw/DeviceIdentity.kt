@@ -49,10 +49,21 @@ class DeviceIdentity private constructor(
 
     val publicKeyBase64Url: String = Base64.getUrlEncoder().withoutPadding().encodeToString(publicKey.encoded)
 
-    /** Token issued by the gateway after pairing approval; null until then. */
-    var deviceToken: String?
-        get() = store.read(KEY_DEVICE_TOKEN)
-        set(value) = store.write(KEY_DEVICE_TOKEN, value)
+    /** The old unscoped value cannot safely be attributed to an endpoint or a person. */
+    internal fun personalLogin(config: GatewayConfig, role: String): PersonalLogin? {
+        val slot = config.personalLoginSlot ?: return null
+        require(slot.isNotBlank())
+        val scope = listOf(deviceId, role, config.webSocketUrl, slot, config.token)
+        val hash = MessageDigest.getInstance("SHA-256")
+        for (part in scope) {
+            val bytes = part.encodeToByteArray()
+            hash.update(bytes.size.toString().encodeToByteArray())
+            hash.update(':'.code.toByte())
+            hash.update(bytes)
+        }
+        val key = "personal_v1_" + Base64.getUrlEncoder().withoutPadding().encodeToString(hash.digest())
+        return PersonalLogin(store, key)
+    }
 
     /**
      * Signs the v2 auth payload: `v2|deviceId|clientId|clientMode|role|scopes|signedAtMs|token|nonce`.
@@ -99,11 +110,11 @@ class DeviceIdentity private constructor(
             store: IdentityStore,
             random: SecureRandom = SecureRandom(),
         ): DeviceIdentity {
-            val storedSeed =
-                store
-                    .read(
-                        KEY_PRIVATE_SEED,
-                    )?.let { runCatching { Base64.getDecoder().decode(it) }.getOrNull() }
+            val storedSeed = store.read(KEY_PRIVATE_SEED)?.let {
+                val decoded = runCatching { Base64.getDecoder().decode(it) }.getOrNull()
+                check(decoded?.size == 32) { "Stored identity is unreadable" }
+                decoded
+            }
             if (storedSeed != null && storedSeed.size == 32) {
                 val private = Ed25519PrivateKeyParameters(storedSeed, 0)
                 return DeviceIdentity(store, private, private.generatePublicKey())

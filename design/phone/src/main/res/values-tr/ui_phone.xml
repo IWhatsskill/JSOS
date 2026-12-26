@@ -237,4 +237,22 @@
     <string name="jsos_phone_hud_settings_summary">Uyandırma, parlaklık ve bildirimler</string>
     <string name="jsos_phone_appearance_settings_summary">Tema, dil ve HUD</string>
     <string name="jsos_phone_permissions_and_diagnostics">İzinler ve tanılama</string>
+    <string name="jsos_phone_steer_reply">Yanıtı yönlendir</string>
+    <string name="jsos_phone_stop_reply">Yanıtı durdur</string>
+    <string name="jsos_phone_follow_up_queued">Sırada</string>
+    <string name="jsos_phone_follow_up_processing">İşleniyor</string>
+    <string name="jsos_phone_follow_up_checking">Onay bekliyor</string>
+    <string name="jsos_phone_follow_up_failed">Tamamlanmadı</string>
+    <string name="jsos_phone_follow_up_answered">Yanıtlandı</string>
+    <string name="jsos_phone_quiet">Rahatsız etmeyin</string>
+    <string name="jsos_phone_quiet_off">Kapalı</string>
+    <string name="jsos_phone_quiet_half">30 dakika</string>
+    <string name="jsos_phone_quiet_one">1 saat</string>
+    <string name="jsos_phone_quiet_two">2 saat</string>
+    <string name="jsos_phone_quiet_always">Kapatılana kadar</string>
+    <string name="jsos_phone_quiet_until">%1$s saatine kadar</string>
+    <string name="jsos_phone_identity_locked">Telefonun kilidini açıp cihaz kimliğini tekrar okumayı deneyin.</string>
+    <string name="jsos_phone_repair_device">Yeniden eşleştir</string>
+    <string name="jsos_phone_repair_info">Core kimliği tekrar kontrol eder. Okunamazsa şifreli kaydı saklar ve yeni kimlik oluşturur. Ağ geçidinde telefonu tekrar onaylamanız gerekebilir. Ayarlar korunur.</string>
+    <string name="jsos_phone_repair_failed">Kimlik geri yüklenemedi. Telefonun kilidini açıp tekrar deneyin.</string>
 </resources>

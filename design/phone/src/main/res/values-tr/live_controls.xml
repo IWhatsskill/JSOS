@@ -1,0 +1,4 @@
+<resources>
+    <string name="pause_input">Ses iletimini duraklat</string>
+    <string name="resume_input">Ses iletimini sürdür</string>
+</resources>

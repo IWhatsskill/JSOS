@@ -51,15 +51,27 @@ class DeviceIdentityTest {
     fun `load restores the same identity from the store and a fresh key drops the token`() {
         val store = InMemoryIdentityStore()
         val first = DeviceIdentity.load(store)
-        first.deviceToken = "paired"
+        val config = GatewayConfig("wss://example.test", token = "shared", personalLoginSlot = "first")
+        fun login(id: DeviceIdentity, cfg: GatewayConfig = config) = requireNotNull(id.personalLogin(cfg, "operator"))
+        val hello = kotlinx.serialization.json.buildJsonObject {
+            put("role", kotlinx.serialization.json.JsonPrimitive("operator"))
+            put("method", kotlinx.serialization.json.JsonPrimitive("tailscale"))
+            put("recoveryScope", kotlinx.serialization.json.JsonPrimitive("owner"))
+            put("deviceToken", kotlinx.serialization.json.JsonPrimitive("paired"))
+        }
+        check(login(first).accept(hello))
 
         val restored = DeviceIdentity.load(store)
         assertEquals(first.deviceId, restored.deviceId)
-        assertEquals("paired", restored.deviceToken)
+        assertEquals("paired", login(restored).token)
+        assertNull(login(restored, config.copy(host = "wss://elsewhere.test")).token)
+        assertNull(login(restored, config.copy(personalLoginSlot = "second")).token)
+        assertNull(login(restored, config.copy(token = "changed")).token)
+        assertNull(restored.personalLogin(config.copy(personalLoginSlot = null), "operator"))
 
         store.write(DeviceIdentity.KEY_PRIVATE_SEED, null)
         val fresh = DeviceIdentity.load(store)
         assertNotEquals(first.deviceId, fresh.deviceId)
-        assertNull(fresh.deviceToken)
+        assertNull(login(fresh).token)
     }
 }

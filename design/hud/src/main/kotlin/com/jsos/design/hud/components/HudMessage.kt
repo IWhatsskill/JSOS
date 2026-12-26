@@ -16,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -46,7 +47,7 @@ fun HudMessage(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 3.dp, vertical = 1.5.dp),
         horizontalAlignment = if (message.own) Alignment.End else Alignment.Start,
     ) {
-        HudMessagePhotos(thumbnails)
+        HudMessagePhotos(thumbnails, incoming = !message.own)
         Row(
             modifier =
                 Modifier
@@ -72,20 +73,27 @@ fun HudMessage(
 }
 
 @Composable
-internal fun HudMessagePhotos(thumbnails: List<ImageBitmap>) {
+internal fun HudMessagePhotos(thumbnails: List<ImageBitmap>, incoming: Boolean = false) {
     val c = JsosHudTheme.colors
-    // 2.x: the photos sent with a message stand above it, small and green.
+    val width = when {
+        !incoming -> 36.dp
+        thumbnails.size == 1 -> 148.dp
+        thumbnails.size == 2 -> 108.dp
+        else -> 70.dp
+    }
+    val height = if (incoming) 82.dp else 27.dp
     if (thumbnails.isNotEmpty()) {
         Row(modifier = Modifier.padding(bottom = 3.dp), horizontalArrangement = Arrangement.spacedBy(4.5.dp)) {
             thumbnails.forEach { photo ->
                 Image(
                     photo,
                     contentDescription = null,
-                    contentScale = ContentScale.Crop,
+                    contentScale = if (incoming) ContentScale.Fit else ContentScale.Crop,
                     colorFilter = GreenOnly,
                     modifier =
                         Modifier
-                            .size(width = 36.dp, height = 27.dp)
+                            .size(width = width, height = height)
+                        .then(if (incoming) Modifier.testTag("hud-reply-image") else Modifier)
                             .border(1.5.dp, c.green.copy(alpha = 0.5f), RoundedCornerShape(1.5.dp)),
                 )
             }

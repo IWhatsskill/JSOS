@@ -20,6 +20,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
@@ -49,11 +50,14 @@ class ComposerInputTest {
         val ui = mutableStateOf(Samples.chat)
         var latest = ""
         var sends = 0
+        var steers = 0
+        var stops = 0
         var live = 0
         compose.setContent {
             JsosPhoneTheme {
                 ChatScreen(ui.value, onTalk = { live++ }, actions = ChatActions(
                     onComposerChange = { latest = it }, latestComposerText = { latest }, onSend = { sends++ },
+                    onSteer = { steers++ }, onStopReply = { stops++ },
                 ))
             }
         }
@@ -67,11 +71,18 @@ class ComposerInputTest {
         // The screen snapshot for the first keystroke arrives after the whole word was typed.
         compose.runOnIdle { ui.value = ui.value.copy(composerText = "H", sessionReady = false) }
         text.assertTextEquals("Hallo")
-        send.assertIsNotEnabled()
+        send.assertIsEnabled()
         voice.assertDoesNotExist()
-        compose.runOnIdle { ui.value = ui.value.copy(sessionReady = true, composerText = latest) }
+        compose.onNodeWithText("Steer reply").performClick()
+        compose.onNodeWithContentDescription("Stop reply").performClick()
         send.performClick()
-        compose.runOnIdle { assertEquals(1, sends); assertEquals(1, live) }
+        compose.runOnIdle {
+            assertEquals(1, sends)
+            assertEquals(1, steers)
+            assertEquals(1, stops)
+            assertEquals(1, live)
+            ui.value = ui.value.copy(sessionReady = true, composerText = latest)
+        }
         text.performTextClearance()
         text.performTextInput("   ")
         voice.assertExists()

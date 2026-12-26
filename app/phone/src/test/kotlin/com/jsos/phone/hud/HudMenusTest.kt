@@ -13,6 +13,52 @@ import org.junit.Test
 
 class HudMenusTest {
     @Test
+    fun workHistoryIsLastInTheNormalChatAndNeverChangesVoiceOrExtensionControls() {
+        for (mode in com.jsos.core.hud.document.HudWorkMode.entries) {
+            val state = HudMenuState(display = HudDisplay(workMode = mode))
+            val choices = HudMenus.rows(HudList.WORK_MODE, state)
+            assertEquals(4, choices.size)
+            assertEquals(choices[mode.ordinal], choices.single { it.mark == "*" })
+            val actions = HudMenus.chatTools(state, regularChat = true).map { it.action }
+            assertEquals(listOf(HudAction.CHAT_PIN, HudAction.OPEN_APPS, HudAction.PHOTO_ANALYSIS), actions.take(3))
+            assertEquals(mode != com.jsos.core.hud.document.HudWorkMode.OFF, actions.last() == HudAction.WORK_HISTORY)
+            assertTrue(HudMenus.chatTools(state, regularChat = true, voiceOnly = true).none { it.action == HudAction.WORK_HISTORY })
+            assertTrue(HudMenus.chatTools(state, handoff = true).none { it.action == HudAction.WORK_HISTORY })
+        }
+    }
+
+    @Test
+    fun quietIsAvailableInTheCarouselAndSettingsWithoutChangingTheUsualApps() {
+        val state = HudMenuState(quietUntil = 0L)
+        val apps = HudMenus.launcherEntries(state, emptyList())
+        assertEquals(HudAction.CHAT, apps.first().action)
+        assertEquals(HudAction.SESSIONS, apps[1].action)
+        assertEquals("quiet", apps.single { it.action == HudAction.QUIET }.icon)
+        assertEquals(listOf(HudAction.SIZE, HudAction.MORE, HudAction.EXIT), apps.takeLast(3).map { it.action })
+        val options = HudMenus.rows(HudList.QUIET, state)
+        assertEquals(listOf("0", "30", "60", "120", "-1"), options.map { it.value })
+        assertEquals("0", options.single { it.mark == "*" }.value)
+        val on = state.copy(quietUntil = Long.MAX_VALUE)
+        assertEquals("-1", HudMenus.rows(HudList.QUIET, on).single { it.mark == "*" }.value)
+        assertEquals("ON", HudMenus.rows(HudList.CHAT_SETTINGS, on).single { it.action == HudAction.QUIET }.valueLabel)
+    }
+
+    @Test
+    fun quietTimerUsesRemainingTimeEvenWhenClocksDiffer() {
+        val q = com.jsos.core.protocol.HudQuiet
+        for (duration in listOf(30, 60, 120)) {
+            val until = q.deadline(duration, 1000)
+            val rest = q.encode(until, 2500)
+            assertEquals(9000 + duration * 60_000L - 1500, q.decode(rest, 9000))
+            assertEquals("off", q.encode(until, until))
+        }
+        assertEquals(q.ALWAYS, q.decode("on", 10))
+        assertEquals(q.OFF, q.decode("off", 10))
+        assertEquals(null, q.decode("7200001", 10))
+        assertEquals(null, q.decode("-1", 10))
+    }
+
+    @Test
     fun `existing pages keep their order and EXIT follows on its own page`() {
         val state = HudMenuState()
         assertEquals(listOf("CAM", "MIC", "AR"), HudMenus.PAGES[0].map { HudMenus.box(it, state).label })
@@ -119,7 +165,7 @@ class HudMenusTest {
         assertEquals(HudAction.LANGUAGE, display.last().action)
         assertEquals("Middle", display.first().valueLabel)
         val chat = HudMenus.rows(HudList.CHAT_SETTINGS, state).associate { it.action to it.valueLabel }
-        assertEquals(mapOf(HudAction.OWN_MESSAGES to "OFF", HudAction.SEND_MODE to "AUTO"), chat)
+        assertEquals(mapOf(HudAction.OWN_MESSAGES to "OFF", HudAction.SEND_MODE to "AUTO", HudAction.WORK_MODE to "Brief"), chat)
         val audio = HudMenus.rows(HudList.AUDIO_SETTINGS, state).associate { it.action to it.valueLabel }
         assertEquals(mapOf(HudAction.TTS to "ON", HudAction.TTS_SOURCE to "OPENAI", HudAction.TTS_OUT to "PHONE",
             HudAction.DARK_HUD_VOICE to "OFF"), audio)

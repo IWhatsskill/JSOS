@@ -35,7 +35,8 @@ extensions.configure<ApplicationExtension> {
             versionNameSuffix = if (preview) "-v2test" else "-v2debug"
         }
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }

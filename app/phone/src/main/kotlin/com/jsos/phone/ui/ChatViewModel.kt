@@ -1,8 +1,11 @@
 package com.jsos.phone.ui
 
+import com.jsos.core.openclaw.presentedText
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.jsos.core.openclaw.AgentActivity
+import com.jsos.core.openclaw.ChatQueueMode
+import com.jsos.core.openclaw.answerIndex
 import com.jsos.core.openclaw.AgentCatalog
 import com.jsos.core.openclaw.ConnectionState
 import com.jsos.core.openclaw.OpenClawClient
@@ -69,7 +72,12 @@ class ChatViewModel(
     private val access = MutableStateFlow<AccessRead?>(null)
 
     // A pending send may only clear its original draft, even if a newer edit repeats the same words.
-    private class Draft(val text: String)
+    private class Draft(val text: String) {
+        val part = java.util.UUID.randomUUID().toString()
+    }
+
+    private data class Attempt(val parts: List<String>, val id: String = java.util.UUID.randomUUID().toString())
+    private val attempts = java.util.concurrent.ConcurrentHashMap<Conversation, Attempt>()
 
     private val drafts = MutableStateFlow<Map<Conversation, Draft>>(emptyMap())
     private val pendingSends = MutableStateFlow<Set<Conversation>>(emptySet())
@@ -128,6 +136,12 @@ class ChatViewModel(
 
     init {
         viewModelScope.launch {
+            combine(drafts, client.currentSessionKey, pendingSends) { text, _, sending ->
+                val key = currentConversation()
+                text[key]?.text?.isNotBlank() == true || key in sending
+            }.collect { runtime.phonePhotoDrafts.hasTextDraft = it }
+        }
+        viewModelScope.launch {
             client.currentSessionKey.collect { key ->
                 if (capture?.owner != client.currentChatOwner()) endCapture()
                 if (access.value?.owner != currentConversation()) access.value = null
@@ -180,6 +194,7 @@ class ChatViewModel(
     }
 
     override fun onCleared() {
+        runtime.phonePhotoDrafts.hasTextDraft = false
         endCapture()
     }
 
@@ -223,13 +238,20 @@ class ChatViewModel(
     fun send(
         gateway: String? = client.currentGatewayFingerprint,
         session: String? = client.currentSessionKey.value,
+        steer: Boolean = false,
     ) {
         val owner = Conversation(gateway, session)
-        if (owner != currentConversation()) return
-        if (client.connectionState.value !is ConnectionState.Connected || client.agentActivity.value != AgentActivity.Ready) return
+        if (owner != currentConversation() || client.connectionState.value !is ConnectionState.Connected) return
         val originalDraft = drafts.value[owner]
         val text = originalDraft?.text.orEmpty().trim()
         val attachedTo = owner.gateway?.let { gateway -> owner.session?.let { key -> AttachmentOwner(gateway, key) } }
+        val stop = text.equals("/stop", ignoreCase = true)
+        val stopRun = if (stop) client.stoppableRunId else null
+        val queueMode = when {
+            stop -> null
+            steer -> ChatQueueMode.Steer
+            else -> client.composerQueueMode()
+        }
         val command = text.startsWith("/")
         val selection = client.selectionStamp
         val preview = runtime.phoneDictationPreview
@@ -247,22 +269,32 @@ class ChatViewModel(
             pendingSends.update { it - owner }
             return
         }
+        val parts = listOfNotNull(originalDraft?.part) + photos.map { it.draftPart }
+        val attempt = attempts[owner]?.takeIf { it.parts == parts } ?: Attempt(parts).also { attempts[owner] = it }
         sendProblems.update { it - owner }
         var delivered = false
         val messageText = photos.photoMessageText(text)
         recognizing = null
         val localId = if (!command && turn != null && pendingWords != null) preview.sending(turn, pendingWords.text) else null
         if (localId == null) endCapture()
-        runtime.tts.stop()
+        if (!stop && queueMode != ChatQueueMode.FollowUp) runtime.tts.stop()
         viewModelScope.launch {
             val sent =
                 owner == currentConversation() &&
                     runCatching {
-                        if (command) client.sendSlashCommand(text, expectedGateway = owner.gateway, expectedSession = owner.session, expectedSelection = selection) else client.sendMessage(
+                        if (command) client.sendSlashCommand(
+                            text, expectedGateway = owner.gateway, expectedSession = owner.session,
+                            expectedSelection = selection, queueMode = queueMode, requestId = attempt.id,
+                            expectedStopRun = stopRun,
+                        ) else client.sendMessage(
                             messageText, photos.map { it.image }, expectedGateway = owner.gateway,
-                            expectedSession = owner.session ?: OpenClawClient.MAIN_SESSION, localMessageId = localId, expectedSelection = selection,
+                            expectedSession = owner.session ?: OpenClawClient.MAIN_SESSION, localMessageId = localId,
+                            expectedSelection = selection, queueMode = queueMode, requestId = attempt.id,
                         )
                     }.getOrDefault(false)
+            if (stop && sent && owner == currentConversation() && selection == client.selectionStamp &&
+                (client.stoppableRunId == null || client.stoppableRunId == stopRun)
+            ) runtime.tts.stop()
             delivered = sent
             if (!sent && turn != null && pendingWords != null && preview.owns(turn) &&
                 drafts.value[owner] === originalDraft && owner == currentConversation()
@@ -273,17 +305,42 @@ class ChatViewModel(
                 if (capture === turn) capture = null
             }
             if (sent) {
+                attempts.remove(owner, attempt)
                 drafts.update { if (it[owner] === originalDraft) it - owner else it }
                 if (photos.isNotEmpty() && owner == currentConversation()) runtime.notePhotos(messageText, photos.map { it.preview })
             }
         }.invokeOnCompletion {
             photoBatch?.let { runtime.phonePhotoDrafts.finish(it, delivered, runtime::restoreStagedPhotos) }
             if (!delivered) {
-                val reason = if (photos.isEmpty()) "Versand nicht bestätigt. Bitte Verlauf prüfen, bevor du erneut sendest."
-                else "Fotoversand nicht bestätigt. Die Bilder sind in diesem Chat wieder verfügbar."
+                val reason = when {
+                    stop -> runtime.displayText(com.jsos.phone.R.string.hint_stop_unknown, "Stopp nicht bestätigt.")
+                    photos.isEmpty() -> runtime.displayText(com.jsos.phone.R.string.hint_send_failure, "Versand nicht bestätigt. Bitte Verlauf prüfen, bevor du erneut sendest.")
+                    else -> runtime.displayText(com.jsos.phone.R.string.hint_photo_unsure, "Fotoversand nicht bestätigt. Die Bilder sind in diesem Chat wieder verfügbar.")
+                }
                 sendProblems.update { it + (owner to reason) }
             }
             pendingSends.update { it - owner }
+        }
+    }
+
+    private val pendingStops = mutableSetOf<Conversation>()
+
+    fun stopReply(gateway: String?, session: String?) {
+        val owner = Conversation(gateway, session)
+        if (owner != currentConversation() || !pendingStops.add(owner)) return
+        val selection = client.selectionStamp
+        val target = client.stoppableRunId
+        viewModelScope.launch {
+            try {
+                val stopped = client.stopCurrentRun(gateway, session, selection, target)
+                if (owner == currentConversation() && selection == client.selectionStamp) {
+                    if (stopped) {
+                        if (client.stoppableRunId == null || client.stoppableRunId == target) runtime.tts.stop()
+                    } else sendProblems.update { it + (owner to runtime.displayText(com.jsos.phone.R.string.hint_stop_unknown, "Stopp nicht bestätigt.")) }
+                }
+            } finally {
+                pendingStops.remove(owner)
+            }
         }
     }
 
@@ -513,18 +570,22 @@ class ChatViewModel(
         val agentChoices = agentsFor(link.sessions, selectedAgent, catalog)
         val agentName = agentChoices.firstOrNull { it.selected }?.name ?: sessionName
         val assistantLabel = agentName.uppercase()
+        val answer = feed.messages.answerIndex()
+        val missingImage = runtime.displayText(com.jsos.phone.R.string.reply_picture_unavailable, "Image unavailable")
         val bubbles =
             feed.messages.mapIndexed { index, message ->
                 val fromUser = message.role == Role.User
+                val writing = !fromUser && index == answer && feed.activity == AgentActivity.Writing
                 ChatBubble(
                     author = if (fromUser) Author.You else Author.Assistant,
                     label = (if (fromUser) "YOU" else assistantLabel) + if (message.voice) " · VOICE" else "",
-                    text = message.content,
+                    text = message.presentedText(missingImage, writing),
+                    delivery = message.followUp?.name,
+                hasReplyImages = message.images.isNotEmpty(),
                     id = message.id,
                     sentAtMillis = message.timestamp.takeIf { message.timestampKnown && it > 0L },
                     kind = if (fromUser && message.content.startsWith("/")) MessageKind.Command else MessageKind.Text,
-                    streaming =
-                        !fromUser && index == feed.messages.lastIndex && feed.activity == AgentActivity.Writing,
+                    streaming = writing,
                 )
             }
         val thinking =

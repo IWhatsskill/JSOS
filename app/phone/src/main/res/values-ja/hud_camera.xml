@@ -1,0 +1,21 @@
+<resources>
+    <string name="hint_connect_photo">メガネとチャットを接続</string>
+    <string name="hint_taking">撮影中</string>
+    <string name="hint_busy">カメラ使用中</string>
+    <string name="hint_capture_fail">撮影失敗</string>
+    <string name="hint_photo_changed">チャット変更で撮影中止</string>
+    <string name="hint_photo_fail">写真を未送信</string>
+    <string name="hint_sent">写真を分析に送信</string>
+    <string name="hint_ready">写真の準備完了</string>
+    <string name="hint_full">写真が上限です</string>
+    <string name="hint_requested">撮影を依頼しました</string>
+    <string name="hint_cam_off">カメラ未接続</string>
+    <string name="hint_hud_wait">HUD 準備中</string>
+    <string name="hint_card">先に質問に回答</string>
+    <string name="hint_brightness">明るさ</string>
+    <string name="hint_saved">復帰時に適用</string>
+    <string name="hint_applied">メガネに送信</string>
+    <string name="hint_missing">利用不可</string>
+    <string name="hint_pin">固定を依頼</string>
+    <string name="hint_unpin">固定解除を依頼</string>
+</resources>

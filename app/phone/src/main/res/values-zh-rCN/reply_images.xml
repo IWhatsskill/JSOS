@@ -1,0 +1,8 @@
+<resources>
+    <string name="reply_picture">图片 %1$d</string>
+    <string name="reply_picture_loading">正在加载图片…</string>
+    <string name="reply_picture_retry">图片不可用 · 重试</string>
+    <string name="reply_picture_close">关闭</string>
+    <string name="reply_picture_on_phone">图片 · Core</string>
+    <string name="reply_picture_unavailable">图片不可用</string>
+</resources>

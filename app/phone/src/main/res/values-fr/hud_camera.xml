@@ -1,0 +1,21 @@
+<resources>
+    <string name="hint_connect_photo">Connectez lunettes et chat</string>
+    <string name="hint_taking">Prise de vue…</string>
+    <string name="hint_busy">Caméra occupée</string>
+    <string name="hint_capture_fail">Échec de la photo</string>
+    <string name="hint_photo_changed">Photo annulée après changement</string>
+    <string name="hint_photo_fail">Photo non envoyée</string>
+    <string name="hint_sent">Photo envoyée pour analyse</string>
+    <string name="hint_ready">Photo prête</string>
+    <string name="hint_full">Photos au maximum</string>
+    <string name="hint_requested">Photo demandée</string>
+    <string name="hint_cam_off">Caméra déconnectée</string>
+    <string name="hint_hud_wait">HUD indisponible</string>
+    <string name="hint_card">Répondez d’abord</string>
+    <string name="hint_brightness">Luminosité</string>
+    <string name="hint_saved">Enregistré au réveil</string>
+    <string name="hint_applied">Envoyé aux lunettes</string>
+    <string name="hint_missing">Indisponible</string>
+    <string name="hint_pin">Épinglage demandé</string>
+    <string name="hint_unpin">Désépinglage demandé</string>
+</resources>

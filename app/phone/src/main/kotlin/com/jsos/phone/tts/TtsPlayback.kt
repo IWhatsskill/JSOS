@@ -1,6 +1,8 @@
 package com.jsos.phone.tts
 
+import com.jsos.core.openclaw.presentedText
 import com.jsos.core.openclaw.ChatEvent
+import com.jsos.core.openclaw.ConnectionState
 import com.jsos.core.openclaw.OpenClawClient
 import com.jsos.core.openclaw.Role
 import com.jsos.core.openclaw.TalkSession
@@ -18,11 +20,9 @@ import kotlinx.coroutines.launch
 data class HudQueuedReading(val source: HudReadingSource, val messageId: String? = null)
 
 /**
- * Reply mode SPEAK: reads finished replies to runs this device started aloud. Runs started by
- * other clients (terminal, Discord, another phone) stay silent, so working with the agent
- * elsewhere never turns the phone into a narrator. Replies that arrived as speech (Live Talk
- * transcripts) and anything during a live call are skipped; a new reply, a new input or a
- * stop cuts the current utterance. Markdown is flattened before speaking.
+ * Reply mode SPEAK reads newly finished replies from the selected chat in order.
+ * Spoken transcripts and Live Talk audio are handled by their own paths. An explicit stop
+ * cuts playback and discards pending automatic replies.
  */
 class TtsPlayback(
     private val client: OpenClawClient,
@@ -37,12 +37,25 @@ class TtsPlayback(
     private val route: (TtsOutput?) -> Unit = {},
     private val onReadingMotion: (SpeechMotionFrame?) -> Unit = {},
     private val log: (String) -> Unit = {},
+    private val quiet: () -> Boolean = { false },
 ) {
     private var userEnabled = enabledInitially
     private var forcedEnabled = false
     private val _enabled = MutableStateFlow(enabledInitially)
     val enabled: StateFlow<Boolean> = _enabled.asStateFlow()
 
+    private data class AutomaticReply(
+        val selection: String,
+        val reading: HudQueuedReading,
+        val text: String,
+        val observed: Boolean,
+        val localInsertion: Boolean,
+        val direct: Boolean,
+    )
+
+    private val pending = ArrayDeque<AutomaticReply>()
+    private val spokenIdentities = linkedSetOf<String>()
+    private var activeAutomaticReply: AutomaticReply? = null
     private var playbackGeneration = 0L
     private val _queuedReading = MutableStateFlow<HudQueuedReading?>(null)
     internal val queuedReading: StateFlow<HudQueuedReading?> = _queuedReading.asStateFlow()
@@ -62,12 +75,17 @@ class TtsPlayback(
     init {
         scope.launch {
             client.chatEvents.collect { event ->
-                if (event is ChatEvent.Message && !event.observed && event.message.role == Role.Assistant) {
-                    onMessage(event)
-                    processedReplies.tryEmit(event.message.id)
+                when (event) {
+                    is ChatEvent.Message -> if (event.message.role == Role.Assistant) {
+                        onMessage(event)
+                        if (!event.observed) processedReplies.tryEmit(event.message.id)
+                    }
+                    is ChatEvent.SessionChanged -> discardStaleReplies()
+                    else -> Unit
                 }
             }
         }
+        scope.launch { client.connectionState.collect { discardStaleReplies() } }
     }
 
     @Synchronized
@@ -118,12 +136,25 @@ class TtsPlayback(
             onDone(false)
             return
         }
+        pending.clear()
+        activeAutomaticReply = null
         play(out, source?.let { HudQueuedReading(it) }, text, voice, onDone)
+    }
+
+    /** One explicit request, without modifying automatic read-aloud or the configured output. */
+    @Synchronized
+    internal fun readOnceOnGlasses(source: HudReadingSource, text: String): Boolean {
+        if (text.isBlank() || talk.isActive) return false
+        stop()
+        play(TtsOutput.GLASSES, HudQueuedReading(source), text, null) {}
+        return true
     }
 
     /** Cuts the current utterance (new input, Live Talk start, user stop). */
     @Synchronized
     fun stop() {
+        pending.clear()
+        activeAutomaticReply = null
         val turn = ++playbackGeneration
         resetVisual(turn)
         val wasSpeaking = _speaking.value
@@ -140,17 +171,71 @@ class TtsPlayback(
     }
 
     @Synchronized
+    private fun discardStaleReplies() {
+        val selected = client.selectionStamp
+        val connected = client.connectionState.value is ConnectionState.Connected
+        pending.removeAll { it.selection != selected || (!connected && !it.localInsertion) }
+        val active = activeAutomaticReply
+        if (active != null && (active.selection != selected || (!connected && !active.localInsertion))) stop()
+    }
+
+    @Synchronized
     private fun onMessage(event: ChatEvent.Message) {
+        val selection = event.selectionStamp ?: return
+        val session = client.currentSessionKey.value ?: OpenClawClient.MAIN_SESSION
+        val gateway = if (event.localInsertion) "local" else client.currentGatewayFingerprint ?: return
         val message = event.message
-        if (!_enabled.value || message.role != Role.Assistant || message.voice || event.observed) return
-        if (talk.isActive) return
-        val text = MarkdownLite.plainText(message.content).take(MAX_CHARS)
+        if (!event.completed || message.voice || event.sessionKey?.let { it != session } == true ||
+            selection != client.selectionStamp ||
+            (!event.localInsertion && client.connectionState.value !is ConnectionState.Connected)
+        ) return
+        val prefix = "$gateway/$session/"
+        val ids = buildList {
+            add(prefix + "local:" + message.id)
+            event.replyRunId?.let { add(prefix + "run:" + it) }
+            message.gatewayMessageId?.let { add(prefix + "message:" + it) }
+        }
+        val seen = ids.any { it in spokenIdentities }
+        spokenIdentities.addAll(ids)
+        while (spokenIdentities.size > RECENT_IDENTITIES) spokenIdentities.remove(spokenIdentities.first())
+        if (seen || !_enabled.value || (event.observed && !userEnabled) || talk.isActive || output() == TtsOutput.OFF) return
+        val direct = !event.observed || client.directReply(session, event.replyRunId)
+        if (quiet() && !direct) return
+        val text = MarkdownLite.plainText(message.presentedText())
         if (text.isBlank()) return
+        val source = HudReadingSource.Chat(session)
+        pending.addLast(
+            AutomaticReply(selection, HudQueuedReading(source, message.id), text, event.observed, event.localInsertion, direct),
+        )
+        if (!_speaking.value) playNextAutomatic()
+    }
+
+    @Synchronized
+    internal fun quietChanged() {
+        if (!quiet()) return
+        pending.removeAll { !it.direct }
+        if (activeAutomaticReply?.direct != false) return
+        val keep = pending.toList()
+        stop()
+        pending.addAll(keep)
+        playNextAutomatic()
+    }
+
+    private fun playNextAutomatic(): Boolean {
         val out = output()
-        if (out == TtsOutput.OFF) return
-        log("tts speaking ${text.length} chars on ${out.name.lowercase()}")
-        val source = HudReadingSource.Chat(event.sessionKey ?: OpenClawClient.MAIN_SESSION)
-        play(out, HudQueuedReading(source, message.id), text)
+        if (!_enabled.value || talk.isActive || out == TtsOutput.OFF) {
+            pending.clear()
+            return false
+        }
+        val selected = client.selectionStamp
+        val connected = client.connectionState.value is ConnectionState.Connected
+        pending.removeAll { it.selection != selected || (!connected && !it.localInsertion) || (it.observed && !userEnabled) }
+        if (quiet()) pending.removeAll { !it.direct }
+        val next = pending.removeFirstOrNull() ?: return false
+        activeAutomaticReply = next
+        log("tts speaking ${next.text.length} chars on ${out.name.lowercase()}")
+        play(out, next.reading, next.text)
+        return true
     }
 
     private fun play(
@@ -163,25 +248,36 @@ class TtsPlayback(
         val turn = ++playbackGeneration
         resetVisual(turn, reading)
         _speaking.value = true
-        try {
-            route(out)
-            engine.speakTracked(text, voice, { frame ->
-                if (reading != null) synchronized(visualLock) {
-                    if (turn == visualTurn && (_readingSource.value != null || (!frame.reset && frame.level > 0.025f))) {
-                        onReadingMotion(frame.copy(generation = turn))
-                        _readingSource.value = reading.source
-                    }
+        val chunks = speechParts(text)
+        fun speakPart(index: Int) {
+            val finished = java.util.concurrent.atomic.AtomicBoolean()
+            fun complete(interrupted: Boolean): Unit = synchronized(this@TtsPlayback) {
+                if (!finished.compareAndSet(false, true)) return@synchronized
+                if (!interrupted && turn == playbackGeneration && index + 1 < chunks.size) {
+                    speakPart(index + 1)
+                } else {
+                    val read = !interrupted && turn == playbackGeneration
+                    finishReading(turn)
+                    onDone(read)
                 }
-            }) { interrupted ->
-                finishReading(turn)
-                onDone(!interrupted)
             }
-        } catch (failure: Exception) {
-            if (turn != playbackGeneration) throw failure
-            log("tts could not start: " + failure.javaClass.simpleName)
-            finishReading(turn)
-            onDone(false)
+            try {
+                if (index == 0) route(out)
+                engine.speakTracked(chunks[index], voice, { frame ->
+                    if (reading != null) synchronized(visualLock) {
+                        if (turn == visualTurn && (_readingSource.value != null || (!frame.reset && frame.level > 0.025f))) {
+                            onReadingMotion(frame.copy(generation = turn))
+                            _readingSource.value = reading.source
+                        }
+                    }
+                }) { complete(it) }
+            } catch (failure: Exception) {
+                if (finished.get()) throw failure
+                log("tts could not start: " + failure.javaClass.simpleName)
+                complete(true)
+            }
         }
+        speakPart(0)
     }
 
     private fun resetVisual(turn: Long, queued: HudQueuedReading? = null) = synchronized(visualLock) {
@@ -194,12 +290,38 @@ class TtsPlayback(
     @Synchronized
     private fun finishReading(turn: Long) {
         if (turn != playbackGeneration) return
+        activeAutomaticReply = null
+        if (playNextAutomatic()) return
         resetVisual(++playbackGeneration)
         route(null)
         _speaking.value = false
     }
 
     private companion object {
-        const val MAX_CHARS = 4_000
+        const val RECENT_IDENTITIES = 512
     }
+}
+
+/** Keep all text, including whitespace, and never split a UTF-16 surrogate pair. */
+internal fun speechParts(text: String, limit: Int = 3_900): List<String> {
+    require(limit >= 2)
+    if (text.length <= limit) return listOf(text)
+    val chunks = mutableListOf<String>()
+    var offset = 0
+    while (text.length - offset > limit) {
+        val window = text.substring(offset, offset + limit)
+        val half = limit / 2
+        val sentence = window.indexOfLast { it in ".!?。！？\n" }
+        val word = window.indexOfLast { it.isWhitespace() }
+        var end = offset + when {
+            sentence >= half -> sentence + 1
+            word >= half -> word + 1
+            else -> limit
+        }
+        if (text[end - 1].isHighSurrogate() && text[end].isLowSurrogate()) end--
+        chunks += text.substring(offset, end)
+        offset = end
+    }
+    chunks += text.substring(offset)
+    return chunks
 }

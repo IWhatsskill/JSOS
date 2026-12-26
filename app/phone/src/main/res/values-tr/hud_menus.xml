@@ -1,0 +1,22 @@
+<resources>
+    <string name="hint_new">+ Yeni</string>
+    <string name="hint_session">Yeni oturum</string>
+    <string name="hint_show">Oturumu göster</string>
+    <string name="hint_hidden">Gizlenenler</string>
+    <string name="hint_exit">JSOS’tan çık</string>
+    <string name="hint_again">Çıkmak için çift dokun</string>
+    <string name="hint_cancel">Diğer hareket iptal eder</string>
+    <string name="hint_list">Kaydır · Dokun · 2× geri</string>
+    <string name="hint_confirm">Kaydır oku · Dokun onayla</string>
+    <string name="hint_begin">Sohbet başlangıcı</string>
+    <string name="hint_handoff">Sohbeti paylaş</string>
+    <string name="hint_stop">Durdur</string>
+    <string name="hint_auto">Oto</string>
+    <string name="hint_ask">Sor</string>
+    <string name="hint_notify">Yeni mesaj</string>
+    <string name="hint_from_agent">Ajan</string>
+    <string name="hint_from_host">Sunucu</string>
+    <string name="hint_from_dir">Dizin</string>
+    <string name="hint_review_wait">Core’da incele</string>
+    <string name="hint_reply_error">Karar onaylanmadı</string>
+</resources>

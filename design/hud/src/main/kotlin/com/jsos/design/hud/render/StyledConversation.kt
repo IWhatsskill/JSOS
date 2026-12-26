@@ -90,7 +90,7 @@ private fun StyledMessage(message: Message, layout: String, current: Boolean) {
             .padding(start = if (focus && !current) 0.dp else 13.dp, end = 5.dp, top = 5.dp, bottom = 5.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        HudMessagePhotos(rememberThumbnails(message.thumbnails))
+        HudMessagePhotos(rememberThumbnails(message.thumbnails), incoming = !message.own)
         if (message.label.isNotBlank()) Text(
             text = message.label,
             style = body.copy(fontSize = body.fontSize * 1.18f, fontWeight = FontWeight.Medium),

@@ -8,6 +8,7 @@ import android.media.AudioTrack
 import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.NoiseSuppressor
+import com.jsos.core.openclaw.PcmBacklog
 import com.jsos.core.openclaw.TalkAudioInput
 import com.jsos.core.openclaw.TalkAudioOutput
 import com.jsos.core.openclaw.TalkSession
@@ -118,7 +119,9 @@ class AndroidTalkAudioOutput(
     private data class Chunk(val epoch: Long, val pcm: ByteArray)
 
     private class Playback {
-        val queue = LinkedBlockingQueue<Chunk>(QUEUE_CAPACITY)
+        val queue = LinkedBlockingQueue<Chunk>(PcmBacklog.MAX_PACKETS)
+        val backlog = PcmBacklog()
+        var dropped = 0L
         var track: AudioTrack? = null
         var worker: Thread? = null
         var writes = 0L
@@ -137,12 +140,20 @@ class AndroidTalkAudioOutput(
             playback.worker = thread(name = "jsos-talk-speaker") { play(playback) }
         }
     }
+    override fun hasPendingAudio(): Boolean = active?.backlog?.hasAudio == true
+
 
     override fun write(pcm: ByteArray) {
         if (pcm.size < 2) return
         synchronized(lock) {
             val playback = active ?: return
-            if (!playback.queue.offer(Chunk(motion.generation, pcm))) log("output queue full, chunk dropped")
+            val accepted = playback.backlog.offer(pcm.size, TalkSession.SAMPLE_RATE) {
+                playback.queue.offer(Chunk(motion.generation, pcm))
+            }
+            if (!accepted) {
+                playback.dropped++
+                if (playback.dropped == 1L || playback.dropped % 20L == 0L) log("talk audio overflow count=${playback.dropped}")
+            }
         }
     }
 
@@ -150,6 +161,7 @@ class AndroidTalkAudioOutput(
         synchronized(lock) {
             val playback = active ?: return
             playback.queue.clear()
+            playback.backlog.clear()
             // No blocking write can delay this boundary or complete onto the flushed track.
             val track = playback.track
             resetMotion(track?.playbackHeadPosition ?: 0)
@@ -165,6 +177,7 @@ class AndroidTalkAudioOutput(
             val playback = active ?: return
             active = null
             playback.queue.clear()
+            playback.backlog.clear()
             resetMotion()
             playback.track?.let {
                 runCatching { it.pause() }
@@ -230,6 +243,9 @@ class AndroidTalkAudioOutput(
                         if (offset >= size) pending = null
                     }
                 }
+                if (pending == null) synchronized(lock) {
+                    if (chunk.epoch == motion.generation) playback.backlog.consumed(chunk.pcm.size, TalkSession.SAMPLE_RATE)
+                }
             }
         } catch (_: InterruptedException) {
             // stop() retires this playback object before interrupting its worker.
@@ -267,7 +283,6 @@ class AndroidTalkAudioOutput(
     }
 
     private companion object {
-        const val QUEUE_CAPACITY = 32
         const val HEAD_POLL_MS = 12L
         const val IDLE_POLL_MS = 200L
         const val RETRY_MS = 4L

@@ -1,0 +1,7 @@
+<resources>
+    <string name="storage_unreadable">データを読み込めません</string>
+    <string name="storage_start">最初から開始</string>
+    <string name="storage_keep">元のデータを別に保存してやり直しますか？画像は端末に残ります。</string>
+    <string name="storage_confirm">保存して開始</string>
+    <string name="storage_retry">データが変更されたか利用できません。開き直してください。</string>
+</resources>

@@ -45,4 +45,5 @@
     <string name="hud_render_height_selected">Chat height · %1$s</string>
     <string name="hud_render_send_hint">Tap to send · Double tap to cancel</string>
     <string name="hud_render_settings_hint">Swipe to browse · Tap to select · Double tap to go back</string>
+    <string name="hud_render_route_active">Route active</string>
 </resources>

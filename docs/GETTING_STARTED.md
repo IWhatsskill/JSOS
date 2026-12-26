@@ -23,6 +23,50 @@ Ask your gateway agent a question from Core and open the same session in the HUD
 
 To keep the normal HUD chat listening between turns, open the chat tools and choose **Keep listening**. Select **Stop** in that menu when finished. Enable read-aloud in the HUD audio settings to hear replies.
 
+## While an answer is coming in
+
+Your gateway needs to support steering and queued input.
+
+- Type a correction and choose **Steer reply** to send it into the current turn. For example, “Make that Saturday morning.”
+- Tap the send arrow to ask a separate question after the current reply. **Queued** means the question is waiting. **Unconfirmed** means Core still needs a result from the gateway. Check the conversation before sending it again.
+- Use the square **Stop reply** button or type `/stop` on its own to interrupt the current reply. A separate queued question can still receive an answer.
+
+After reconnecting, Core checks the conversation for outstanding questions. If you scroll back, a question already in the chat should appear once, where you originally sent it.
+
+Core checks the open chat again when you return to it. If your connection drops, it tries to catch up once you reconnect. While you’re reading older replies, tap **New messages** to go straight to the latest one. If a reply still seems to be missing, use **Refresh chat**. You don’t need to send your question again.
+
+## Inspect a reply
+
+Tap **Tool activity** above a reply to see its steps. If there are more than five, tap **Show all calls**. Choose a step for **Input** and **Output**. An empty result can mean that the gateway didn’t send the output. Core shows the elapsed time when the gateway supplied enough timing data. Overlapping tool calls count once toward the total interval.
+
+On the glasses, open the chat tools and choose **Work history**. Swipe through the list and double-tap to return. Go to **Settings → Chat & notifications → Tool activity** to choose **Off**, **Icons only**, **Brief** or **Detailed**. Brief is the default. Detailed adds a call count to the activity indicator. Off hides the indicator and the work history shortcut. The original ring gestures stay the same.
+
+If your agent attaches a picture, tap its preview on the phone to enlarge it. Tap the picture again or choose **Close**. The HUD shows a smaller green preview in Rokid Chat and Open view. Core accepts up to four supported images per reply, up to 6 MiB each. A link to an external site remains text. If an image fails to load, use **Retry** in Core when available.
+
+## Take a break from alerts
+
+In Core, tap the moon in Chat or open **Settings → HUD Link → Do not disturb**. On the glasses, open **Settings → Chat & notifications → Do not disturb**. The check mark shows the current choice. Swipe to move the outline and tap to confirm. Choose **30 minutes**, **1 hour**, **2 hours**, or **Until turned off**. Choose **Off** to resume.
+
+Do not disturb controls JSOS interruptions on the glasses. It leaves the phone's Android notification settings alone. **Wake on stream** is a separate preference.
+
+## Hide the HUD by voice
+
+With Core connected and the normal HUD chat open, start dictation and say **“JSOS, dark mode on.”** Say **“JSOS, dark mode off”** to bring the chat back. The speech recognizer you selected stays available for this command while the display is hidden. With a cloud recognizer, audio may go to that provider and count toward usage.
+
+To hide the display with the ring, tap and immediately swipe forward. While the HUD is dark, swipe once to bring up **Show HUD**. Tap to show your chat again, or swipe through the other choices. The menu closes after five seconds of inactivity. A small dot indicates when the microphone is recording.
+
+**Keep listening** pauses when a question card needs an answer. If the glasses briefly lose their connection, the conversation can resume in the same chat within 30 seconds. When you switch chats, start listening again in the new one.
+
+During dictation, **“Voice on”** and **“Voice off”** change whether replies are read aloud. **Voice only** in the chat tools shows the animated face. Dark mode hides the display.
+
+If you're following a route, the next turn can stay visible when Home or the chat goes idle automatically. The first interaction wakes the rest of the HUD. Manually hiding the HUD also hides the route.
+
+## Update from a previous V2 beta
+
+Use matching, signed APKs from a single published release. Keep your apps installed. Update Core and HUD together, then update Watch if you use it. If Android refuses an update, check the installed package and signing certificate before going any further. Clearing app storage would remove your local settings.
+
+After updating, open a recent conversation, scroll back, and reopen it. Check that the newest answer stays at the bottom. If you have an outstanding question, wait for the gateway to confirm its state.
+
 ## Update from public JSOS 2.x
 
 For an in-place update, Android requires the same package name and a compatible signing key. Keep the existing app installed and check that Android accepts the new package as an update. Uninstalling the app or clearing its storage removes your local setup.

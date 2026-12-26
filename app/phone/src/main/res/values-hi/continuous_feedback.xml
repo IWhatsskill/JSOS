@@ -1,0 +1,10 @@
+<resources>
+    <string name="listen_stop">सुनना बंद</string>
+    <string name="listen_changed">चैट बदली</string>
+    <string name="listen_closed">HUD बंद</string>
+    <string name="listen_link">कनेक्शन टूटा</string>
+    <string name="listen_mic">माइक्रोफ़ोन उपलब्ध नहीं</string>
+    <string name="listen_draft">ड्राफ़्ट जाँचें</string>
+    <string name="listen_failed">अनुरोध विफल</string>
+    <string name="listen_audio">ऑडियो व्यस्त</string>
+</resources>

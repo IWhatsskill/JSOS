@@ -87,6 +87,11 @@ internal class R08BleController(
     private var receiverRegistered = false
     private var reconnectScheduled = false
     private var reconnectAttempt = 0
+    private var scanMisses = 0
+    private val bondDeadline = Runnable {
+        if (started && !pairingPaused() && gatt == null && !scanning) scheduleReconnect("bond_timeout")
+    }
+
 
     private val reconnect =
         Runnable {
@@ -153,7 +158,13 @@ internal class R08BleController(
                 }
                 if (!started || pairingPaused() || !isRing(device) || target != device) return
                 log("ring bond state=$state")
-                if (state == BluetoothDevice.BOND_BONDED) connect(device)
+                if (state == BluetoothDevice.BOND_BONDED) {
+                    handler.removeCallbacks(bondDeadline)
+                    connect(device)
+                } else if (state == BluetoothDevice.BOND_NONE) {
+                    handler.removeCallbacks(bondDeadline)
+                    scheduleReconnect("bond_failed")
+                }
             }
         }
 
@@ -166,6 +177,7 @@ internal class R08BleController(
                 val device = result.device
                 if (!started || !scanning || pairingPaused() || !isRing(device)) return
                 log("ring found ${safeName(device)}")
+                scanMisses = 0
                 cancelReconnect()
                 stopScan()
                 target = device
@@ -309,6 +321,8 @@ internal class R08BleController(
         }
         bondedOnly = false // an explicit Ring Tools connection may use the normal pairing flow
         cancelReconnect()
+        scanMisses = 0
+        handler.removeCallbacks(bondDeadline)
         reconnectAttempt = 0
         stopScan()
         closeGatt()
@@ -449,11 +463,14 @@ internal class R08BleController(
         }
         scanner = leScanner
         scanning = true
-        leScanner.startScan(
-            null,
-            ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(),
-            scanCallback,
-        )
+        try {
+            val mode = if (scanMisses >= 2) ScanSettings.SCAN_MODE_BALANCED else ScanSettings.SCAN_MODE_LOW_LATENCY
+            leScanner.startScan(null, ScanSettings.Builder().setScanMode(mode).build(), scanCallback)
+        } catch (_: RuntimeException) {
+            scanning = false
+            scheduleReconnect("scan_failed")
+            return
+        }
         handler.removeCallbacks(scanTimeout)
         handler.postDelayed(scanTimeout, SCAN_TIMEOUT_MS)
         log("ring scanning")
@@ -471,11 +488,15 @@ internal class R08BleController(
             scheduleReconnect("connect_permission_missing")
             return
         }
-        if (device.bondState == BluetoothDevice.BOND_NONE) {
-            log("ring creating bond")
-            if (!device.createBond()) connect(device)
-        } else {
-            connect(device)
+        handler.removeCallbacks(bondDeadline)
+        when (device.bondState) {
+            BluetoothDevice.BOND_BONDED -> connect(device)
+            BluetoothDevice.BOND_BONDING -> handler.postDelayed(bondDeadline, BOND_TIMEOUT_MS)
+            else -> {
+                if (runCatching { device.createBond() }.getOrDefault(false)) {
+                    handler.postDelayed(bondDeadline, BOND_TIMEOUT_MS)
+                } else scheduleReconnect("bond_rejected")
+            }
         }
     }
 
@@ -532,7 +553,10 @@ internal class R08BleController(
 
     private fun scheduleReconnect(reason: String) {
         if (!started || reconnectScheduled || pairingPaused()) return
-        val delayMs = RECONNECT_DELAYS_MS[reconnectAttempt.coerceAtMost(RECONNECT_DELAYS_MS.lastIndex)]
+        val delayMs = if (reason.startsWith("scan_") || reason.startsWith("bond_")) {
+            scanMisses = (scanMisses + 1).coerceAtMost(5)
+            longArrayOf(5_000L, 15_000L, 30_000L, 60_000L, 120_000L)[scanMisses - 1]
+        } else RECONNECT_DELAYS_MS[reconnectAttempt.coerceAtMost(RECONNECT_DELAYS_MS.lastIndex)]
         reconnectScheduled = true
         handler.postDelayed(reconnect, delayMs)
         log("ring reconnect in $delayMs ms ($reason)")
@@ -544,6 +568,8 @@ internal class R08BleController(
     }
 
     private fun resetReconnectBackoff() {
+        scanMisses = 0
+        handler.removeCallbacks(bondDeadline)
         cancelReconnect()
         reconnectAttempt = 0
     }
@@ -716,6 +742,7 @@ internal class R08BleController(
 
         private val CONTROL_NOTIFY: UUID = UUID.fromString("6e400003-b5a3-f393-e0a9-e50e24dcca9e")
         val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
+        const val BOND_TIMEOUT_MS = 30_000L
         const val SCAN_TIMEOUT_MS = 25_000L
         const val KEEPALIVE_MS = 18_000L
         const val GATT_CONNECT_TIMEOUT_MS = 18_000L

@@ -13,6 +13,17 @@ class PaletteContrastTest {
     private val c = JsosPhoneLightColors
 
     @Test
+    fun `Absolutely uses warm charcoal and legible terracotta controls`() {
+        val theme = PhoneColorWorld.Absolutely.colors
+        org.junit.Assert.assertEquals(Color(0xFF30302E), theme.screenTop)
+        org.junit.Assert.assertEquals(Color(0xFFD97757), theme.accent)
+        assertContrast("accent text on selection", theme.accentInk, theme.accentSoft, 4.5)
+        assertContrast("message on bubble", theme.text, theme.cardDark, 4.5)
+        assertContrast("action on composer", theme.accent, theme.cardAlt, 3.0)
+        assertContrast("action on screen", theme.accent, theme.screenTop, 3.0)
+    }
+
+    @Test
     fun `all phone worlds use readable text controls and status ink`() {
         PhoneColorWorld.entries.forEach { world ->
             val colors = world.colors

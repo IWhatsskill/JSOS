@@ -1,0 +1,22 @@
+<resources>
+    <string name="hint_queue">Sıra okunamıyor. Yeniden göndermeden sohbeti kontrol et.</string>
+    <string name="hint_phone_voice">Telefon sesi kullanılıyor</string>
+    <string name="hint_ring_search">R08 aranıyor. Yakında tut.</string>
+    <string name="hint_ring_drop">R08 eşleşmesi kaldırılıyor…</string>
+    <string name="hint_ring_fail">Kaldırma doğrulanmadı</string>
+    <string name="hint_ring_done">R08 kaldırıldı</string>
+    <string name="hint_dark_need">Önce ses kontrolünü aç</string>
+    <string name="hint_dark_ack">Yüzükle kontrol et</string>
+    <string name="hint_mic_check">Ses durdu. Mikrofonu kontrol et.</string>
+    <string name="hint_unavailable">Burada kullanılamıyor</string>
+    <string name="hint_connect">Önce sohbete bağlan</string>
+    <string name="hint_mic_busy">Önce mikrofonu durdur</string>
+    <string name="hint_draft">Taslağı gönder veya temizle</string>
+    <string name="hint_stop_menu">Dinleniyor. Menüden durdur.</string>
+    <string name="hint_allow_mic">Core’da mikrofon izni ver</string>
+    <string name="hint_speech_missing">Ses tanıma kullanılamıyor</string>
+    <string name="hint_speech_fail">Dikte başarısız</string>
+    <string name="hint_send_retry">Gönderilemedi. Sohbeti kontrol et.</string>
+    <string name="hint_live_fail">Live Talk başarısız</string>
+    <string name="hint_audio_link">Gözlük sesini kontrol et</string>
+</resources>

@@ -18,6 +18,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import com.jsos.phone.JsosApplication
 import com.jsos.phone.MainActivity
 import com.jsos.phone.data.hasPreciseLocation
@@ -36,7 +37,7 @@ import kotlinx.coroutines.launch
  * Keeps Core alive while the phone is locked or JSOS is in the background. The gateway socket,
  * the glasses and watch links and a Live Talk started from the temple key all live in this
  * process, and without a foreground service Android reclaims it. Ported from JSOS 2.x
- * (`GlassesConnectionService`), including its partial wake lock for the life of the service.
+ * process. Keep a partial wake lock only while JSOS is doing active work.
  *
  * The microphone type is added only while the permission is granted and JSOS is in front:
  * Android refuses it from the background, and a service that got it in front keeps the
@@ -45,6 +46,37 @@ import kotlinx.coroutines.launch
 class CoreService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var status: Job? = null
+    private var network: android.net.ConnectivityManager.NetworkCallback? = null
+    private var bluetooth: android.content.BroadcastReceiver? = null
+
+    private fun listenForRecovery(core: CoreContainer) {
+        val callback = object : android.net.ConnectivityManager.NetworkCallback() {
+            private var previous: android.net.Network? = null
+            override fun onAvailable(current: android.net.Network) {
+                if (previous != null && previous != current) scope.launch {
+                    if (!core.talk.isActive) core.client.onNetworkAvailable()
+                }
+                previous = current
+            }
+
+        }
+        runCatching { getSystemService(android.net.ConnectivityManager::class.java).registerDefaultNetworkCallback(callback) }
+            .onSuccess { network = callback }
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                if (intent.action == android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED &&
+                    intent.getIntExtra(android.bluetooth.BluetoothAdapter.EXTRA_STATE, -1) == android.bluetooth.BluetoothAdapter.STATE_ON
+                ) core.glasses.bluetoothReady()
+            }
+        }
+        runCatching {
+            ContextCompat.registerReceiver(
+                this, receiver, android.content.IntentFilter(android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED),
+                ContextCompat.RECEIVER_EXPORTED,
+            )
+        }.onSuccess { bluetooth = receiver }
+    }
+
     private var wakeLock: PowerManager.WakeLock? = null
     private var line = ""
 
@@ -69,12 +101,24 @@ class CoreService : Service() {
         // Building Core here also brings it back when Android restarts the service on its own.
         val core = (application as JsosApplication).core
         line = CoreServiceState.statusLine(core.client.connectionState.value, core.hudLink.value, core.talk.state.value)
-        if (!goForeground(location = hasPreciseLocation() || (core.hud.weatherEnabled.value && hasApproximateLocation(this)))) {
+        val startedAtBoot = intent?.action == Intent.ACTION_BOOT_COMPLETED
+        val ready = if (startedAtBoot) enterForeground(microphone = false)
+        else goForeground(location = hasPreciseLocation() || (core.hud.weatherEnabled.value && hasApproximateLocation(this)))
+        if (!ready) {
             stopSelf()
             return START_NOT_STICKY
         }
-        holdWakeLock()
+        getSharedPreferences("core_service", MODE_PRIVATE).edit { putBoolean("previously_started", true) }
         if (status == null) {
+            scope.launch {
+                core.needsCpu.collect { active ->
+                    if (active) holdWakeLock() else {
+                        wakeLock?.takeIf { it.isHeld }?.release()
+                        wakeLock = null
+                    }
+                }
+            }
+            listenForRecovery(core)
             status =
                 scope.launch {
                     combine(core.client.connectionState, core.hudLink, core.talk.state, CoreServiceState::statusLine)
@@ -86,6 +130,8 @@ class CoreService : Service() {
     }
 
     override fun onDestroy() {
+        bluetooth?.let { runCatching { unregisterReceiver(it) } }
+        network?.let { runCatching { getSystemService(android.net.ConnectivityManager::class.java).unregisterNetworkCallback(it) } }
         if (status != null) (application as JsosApplication).core.measurements.select(null)
         locationReady = false
         scope.cancel()
@@ -162,7 +208,7 @@ class CoreService : Service() {
             .build()
     }
 
-    // Held for the life of the service, as in JSOS 2.x, and released in onDestroy.
+    // The last active task and onDestroy both release the lock.
     @SuppressLint("WakelockTimeout")
     private fun holdWakeLock() {
         if (wakeLock != null) return
@@ -187,5 +233,18 @@ class CoreService : Service() {
         fun start(context: Context) {
             ContextCompat.startForegroundService(context, Intent(context, CoreService::class.java))
         }
+    }
+}
+
+/** Resume only an installation whose user has already brought Core up explicitly. */
+class CoreBootReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
+        if (!context.getSharedPreferences("core_service", Context.MODE_PRIVATE).getBoolean("previously_started", false)) return
+        runCatching {
+            ContextCompat.startForegroundService(
+                context, Intent(context, CoreService::class.java).setAction(Intent.ACTION_BOOT_COMPLETED),
+            )
+        }.onFailure { Log.w("JsosCore", "Automatic start unavailable") }
     }
 }

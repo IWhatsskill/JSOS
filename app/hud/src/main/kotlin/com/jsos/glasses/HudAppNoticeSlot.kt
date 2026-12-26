@@ -35,21 +35,37 @@ internal class HudAppNoticeSlot(
     private var timer: Job? = null
     private var exitTimer: Job? = null
     private val consumed = linkedMapOf<String, Long>()
+    private var started: HudAppNoticeBody? = null
+
+    /** Called at the first ring event, before single/double tap disambiguation. */
+    fun beginGesture(id: String) {
+        started = current?.takeIf { it.id == id && isActionable(id) }
+    }
+
+    fun cancelGesture() { started = null }
+
+    fun canFinish(id: String): Boolean {
+        val original = started ?: return false
+        return original.id == id && original.remainingMs(now()) > 0L && original.windowId == current?.windowId &&
+            current?.actionable == true && id !in consumed
+    }
 
     fun accept(packet: HudAppNoticePacket) {
         if (!packet.matches(owner, peer)) return
         val notice = packet.notice
         if (notice.removed) {
+            if (notice.id == started?.id) cancelGesture()
             if (notice.clearsAll || current?.id == notice.id) clear()
             return
         }
         val received = now()
         val remaining = notice.remainingMs(received)
         consumed.entries.removeAll { it.value <= received }
-        if (remaining == 0L || current == notice || notice.id in consumed) return
+        if (remaining == 0L || current?.id == notice.id || notice.id in consumed || started?.id == notice.id) return
         if (!notice.actionable && current?.let { it.actionable && it.remainingMs(received) > 0 } == true) return
         timer?.cancel()
         clearExit()
+        if (notice.windowId != started?.windowId) cancelGesture()
         current = notice
         publish(notice)
         timer = scope.launch {
@@ -63,12 +79,14 @@ internal class HudAppNoticeSlot(
 
     /** Detach the action synchronously. An exiting card is only paint and cannot take input. */
     fun consume(id: String, slideAway: Boolean) {
-        val notice = current?.takeIf { it.id == id } ?: return
+        val notice = current?.takeIf { it.id == id } ?: started?.takeIf { canFinish(id) } ?: return
         val received = now()
         val remaining = notice.remainingMs(received)
         if (!notice.actionable || remaining == 0L) return
         consumed[id] = received + remaining
         if (consumed.size > 32) consumed.remove(consumed.keys.first())
+        cancelGesture()
+        if (notice !== current) return
         clear()
         val scale = scope.coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
         if (slideAway && scale > 0f) {
@@ -81,6 +99,7 @@ internal class HudAppNoticeSlot(
     }
 
     fun clear() {
+        cancelGesture()
         timer?.cancel()
         timer = null
         clearExit()

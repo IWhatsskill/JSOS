@@ -1,0 +1,7 @@
+<resources>
+    <string name="storage_unreadable">تعذرت قراءة البيانات</string>
+    <string name="storage_start">البدء من جديد</string>
+    <string name="storage_keep">هل تريد حفظ الأصل منفصلًا والبدء من جديد؟ ستبقى الصور على الجهاز.</string>
+    <string name="storage_confirm">حفظ وبدء</string>
+    <string name="storage_retry">تغيرت البيانات أو تعذر الوصول إليها. أعد فتح الصفحة.</string>
+</resources>

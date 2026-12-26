@@ -4,10 +4,10 @@ import android.content.Context
 import android.media.AudioDeviceInfo
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.vector.ImageVector
-import com.jsos.core.openclaw.OpenClawClient
-import com.jsos.core.openclaw.SessionInfo
 import com.jsos.core.hud.document.HudChatHeader
 import com.jsos.core.hud.document.HudCompanionPhase
+import com.jsos.core.openclaw.OpenClawClient
+import com.jsos.core.openclaw.SessionInfo
 import com.jsos.core.protocol.HudMediaFrame
 import com.jsos.core.protocol.HudMediaStatus
 import com.jsos.design.phone.components.JsosTab
@@ -22,6 +22,8 @@ import java.util.ServiceLoader
  * once, after its own start, and hands it the [ExtensionHost].
  */
 interface CoreExtension {
+    fun voiceOptions(): List<VoiceOptionSwitch> = emptyList()
+
     /** Short stable name for the log. */
     val id: String
 
@@ -37,7 +39,10 @@ interface CoreExtension {
     fun hasSettingsForMigration(context: Context): Boolean = false
 
     /** Validate and durably apply an identical payload on each retry before Core starts. */
-    fun importSettingsFromMigration(context: Context, payload: String) = Unit
+    fun importSettingsFromMigration(
+        context: Context,
+        payload: String,
+    ) = Unit
 
     /** Screens this extension adds to the phone app; asked once after [start]. */
     fun screens(): List<ExtensionScreen> = emptyList()
@@ -60,13 +65,22 @@ interface CoreExtension {
     fun handleLiveCommand(text: String): Boolean = false
 
     /** [fromGlasses] identifies a glasses-initiated live turn, not merely a connected headset. */
-    fun handleLiveCommand(text: String, fromGlasses: Boolean): Boolean = handleLiveCommand(text)
+    fun handleLiveCommand(
+        text: String,
+        fromGlasses: Boolean,
+    ): Boolean = handleLiveCommand(text)
 
     /** Only explicitly addressed local navigation, before an open HUD app receives a dictated message. */
-    fun handleHudAppCommand(text: String, withPhotos: Boolean): Boolean = false
+    fun handleHudAppCommand(
+        text: String,
+        withPhotos: Boolean,
+    ): Boolean = false
 
     /** What this extension adds to Core's gateway connection (a login proxy in front of a gateway); null for nothing. */
     fun gatewayAccess(): ExtensionGatewayAccess? = null
+
+    /** Available before extension start, so the first connection uses the selected login. */
+    fun personalLoginSlot(context: Context, webSocketUrl: String): String? = null
 
     /** An optional local naming style for chat presentation. */
     fun chatNames(): ExtensionChatNames? = null
@@ -148,7 +162,11 @@ interface ExtensionGatewayAccess {
     ) = Unit
 
     /** Selection that owned the actual refused socket, including across asynchronous delivery. */
-    fun onRejected(originUrl: String, httpCode: Int, selection: Long) = onRejected(originUrl, httpCode)
+    fun onRejected(
+        originUrl: String,
+        httpCode: Int,
+        selection: Long,
+    ) = onRejected(originUrl, httpCode)
 }
 
 /**
@@ -170,14 +188,20 @@ class ExtensionScreen(
     val icon: ImageVector,
     val settingsLabel: (@Composable () -> String)? = null,
     val showInTools: Boolean = true,
+    val priority: Int = 100,
+    val summary: (@Composable () -> String?)? = null,
     val content: @Composable (ExtensionNavigation) -> Unit,
 )
 
 /** How an extension screen leaves: to one of the app's tabs, or back to its previous screen. */
 class ExtensionNavigation(
     val onTab: (JsosTab) -> Unit,
+    val settings: Boolean,
+    val openSettings: () -> Unit = {},
     val close: () -> Unit,
-)
+) {
+    constructor(onTab: (JsosTab) -> Unit, close: () -> Unit) : this(onTab, false, close = close)
+}
 
 /**
  * What Core offers an extension. It grows with the features that need it and only ever exposes
@@ -222,6 +246,9 @@ interface ExtensionGlasses {
 
     /** Show the source of a newly completed answer on the connected HUD. */
     fun incomingReply(displayName: String) {}
+
+    /** Local identity only. Never put room or slot identifiers in the glasses notice. */
+    fun incomingReply(displayName: String, appId: String, conversation: Any) = incomingReply(displayName)
 
     /** A photo from the glasses camera (JPEG), or why not. */
     fun takePhoto(
@@ -290,20 +317,37 @@ interface ExtensionLiveAudio {
 
 /** What Core does on its own anyway, for an extension's commands; each answers with a short word for the wearer. */
 interface ExtensionControls {
+    /** Asks the wearer for a local choice without routing labels through a chat. */
+    fun chooseOnGlasses(title: String, labels: List<String>, onSelected: (Int) -> Unit): Boolean = false
+
     /** Captures the visible glasses app window. Obtain and check this predicate on Main. */
     fun currentGlassesView(appId: String): (() -> Boolean)? = null
 
     /** One utterance for the visible glasses app. [onLevel] receives its microphone samples on Main. */
-    suspend fun dictateOnGlasses(appId: String, onLevel: (Float) -> Unit = {}): ExtensionDictationResult =
-        ExtensionDictationResult.Unavailable("Brillendiktat nicht verfügbar.")
+    suspend fun dictateOnGlasses(
+        appId: String,
+        onLevel: (Float) -> Unit = {},
+    ): ExtensionDictationResult = ExtensionDictationResult.Unavailable("Brillendiktat nicht verfügbar.")
 
     fun takeGlassesPhoto(): Pair<Boolean, String> = false to "Brillenkamera nicht verfügbar."
+
     fun changeGlassesBrightness(step: Int): Pair<Boolean, String> = false to "Helligkeit nicht verfügbar."
+
     fun openGlassesApp(name: String): Pair<Boolean, String> = false to "Brillen-App nicht verfügbar."
+
     fun openGlassesSession(name: String): Pair<Boolean, String> = false to "Sitzung nicht verfügbar."
-    fun selectGlassesAppSlot(appName: String, slotName: String): Pair<Boolean, String> = false to "Slot nicht verfügbar."
+
+    fun selectGlassesAppSlot(
+        appName: String,
+        slotName: String,
+    ): Pair<Boolean, String> = false to "Slot nicht verfügbar."
+
     fun setVisibleGlassesChatPin(pinned: Boolean): Pair<Boolean, String> = false to "Keine sichtbare Chatkarte."
-    fun setGlassesAppLive(id: String, on: Boolean): Pair<Boolean, String> = false to "Live-Ansicht nicht verfügbar."
+
+    fun setGlassesAppLive(
+        id: String,
+        on: Boolean,
+    ): Pair<Boolean, String> = false to "Live-Ansicht nicht verfügbar."
 
     /** Dispatch a confirmed wearer utterance through the same bounded local vocabulary as Core Live Talk. */
     fun runAddressedLiveCommand(text: String): Boolean = false
@@ -344,9 +388,15 @@ interface ExtensionControls {
 }
 
 sealed interface ExtensionDictationResult {
-    data class Text(val text: String) : ExtensionDictationResult
+    data class Text(
+        val text: String,
+    ) : ExtensionDictationResult
+
     data object Empty : ExtensionDictationResult
-    data class Unavailable(val reason: String) : ExtensionDictationResult
+
+    data class Unavailable(
+        val reason: String,
+    ) : ExtensionDictationResult
 }
 
 data class ExtensionGateway(
@@ -356,6 +406,9 @@ data class ExtensionGateway(
 
 /** The phone's reading voice for an extension: the provider the user chose, TTS OUT, the reply mode. */
 interface ExtensionSpeech {
+    /** Additional room participants and ambient progress speech respect the phone's quiet period. */
+    val quietUntil: StateFlow<Long> get() = kotlinx.coroutines.flow.MutableStateFlow(0L)
+
     /** True while replies are read aloud (reply mode SPEAK). */
     val enabled: StateFlow<Boolean>
 
@@ -413,7 +466,11 @@ interface ExtensionHudApp {
     /** Identity of the selected conversation for direct photo analysis. Null means unsupported. */
     val photoAnalysisContext: Any? get() = null
 
-    /** A fresh draft for sending a supported source chat to JARVIS. */
+    /** Changes with the selected conversation, including a re-selection of the same room. */
+    val replyContext: Any? get() = null
+    val hasPhoneDraft: Boolean get() = false
+
+    /** A fresh draft for sending a supported source chat to the default agent. */
     fun createChatHandoff(): ChatHandoff? = null
 
     val supportsChatHandoff: Boolean get() = false
@@ -511,3 +568,9 @@ object CoreExtensions {
     fun load(loader: ClassLoader = CoreExtension::class.java.classLoader!!): List<CoreExtension> =
         ServiceLoader.load(CoreExtension::class.java, loader).toList().sortedBy { it.id }
 }
+
+class VoiceOptionSwitch(
+    val title: String,
+    val enabled: kotlinx.coroutines.flow.StateFlow<Boolean>,
+    val update: (Boolean) -> Unit,
+)

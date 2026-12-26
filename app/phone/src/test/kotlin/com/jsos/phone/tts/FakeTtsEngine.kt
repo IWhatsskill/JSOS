@@ -46,7 +46,8 @@ class FakeTtsEngine : TtsEngine {
     override fun release() = stop()
 
     fun finish() {
-        onDone?.invoke(false)
+        val completed = onDone
         onDone = null
+        completed?.invoke(false)
     }
 }

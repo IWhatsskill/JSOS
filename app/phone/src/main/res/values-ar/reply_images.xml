@@ -1,0 +1,8 @@
+<resources>
+    <string name="reply_picture">صورة %1$d</string>
+    <string name="reply_picture_loading">جارٍ تحميل الصورة…</string>
+    <string name="reply_picture_retry">الصورة غير متاحة · إعادة المحاولة</string>
+    <string name="reply_picture_close">إغلاق</string>
+    <string name="reply_picture_on_phone">صورة · Core</string>
+    <string name="reply_picture_unavailable">الصورة غير متاحة</string>
+</resources>

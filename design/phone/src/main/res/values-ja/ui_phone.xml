@@ -237,4 +237,22 @@
     <string name="jsos_phone_hud_settings_summary">ウェイク、明るさ、通知</string>
     <string name="jsos_phone_appearance_settings_summary">テーマ、言語、HUD</string>
     <string name="jsos_phone_permissions_and_diagnostics">権限と診断</string>
+    <string name="jsos_phone_steer_reply">応答を調整</string>
+    <string name="jsos_phone_stop_reply">応答を停止</string>
+    <string name="jsos_phone_follow_up_queued">順番待ち</string>
+    <string name="jsos_phone_follow_up_processing">処理中</string>
+    <string name="jsos_phone_follow_up_checking">未確認</string>
+    <string name="jsos_phone_follow_up_failed">未完了</string>
+    <string name="jsos_phone_follow_up_answered">回答済み</string>
+    <string name="jsos_phone_quiet">通知をオフ</string>
+    <string name="jsos_phone_quiet_off">オフ</string>
+    <string name="jsos_phone_quiet_half">30 分</string>
+    <string name="jsos_phone_quiet_one">1 時間</string>
+    <string name="jsos_phone_quiet_two">2 時間</string>
+    <string name="jsos_phone_quiet_always">手動で解除するまで</string>
+    <string name="jsos_phone_quiet_until">%1$s まで</string>
+    <string name="jsos_phone_identity_locked">スマートフォンのロックを解除して、端末 ID の読み取りを再試行してください。</string>
+    <string name="jsos_phone_repair_device">再ペアリング</string>
+    <string name="jsos_phone_repair_info">Core が ID を再確認します。読み取れない場合は暗号化された旧 ID を保管し、新しい ID を作成します。ゲートウェイで再承認が必要になる場合があります。設定は保持されます。</string>
+    <string name="jsos_phone_repair_failed">復元できません。ロックを解除して再試行してください。</string>
 </resources>

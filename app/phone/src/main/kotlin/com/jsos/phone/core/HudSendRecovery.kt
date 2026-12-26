@@ -6,6 +6,8 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /** An unacknowledged HUD message. It never leaves memory or changes recipient. */
 internal data class HudSendDraft(val owner: AttachmentOwner, val text: String, val photos: List<StagedPhoto>) {
+    /** Stable for retries. Data-class copy on edit deliberately gets a new id. */
+    val requestId: String = java.util.UUID.randomUUID().toString()
     fun input() = StagedInput(
         photos = photos.size, text = text,
         thumbnails = photos.map { it.preview }.takeIf { list -> list.all { it.isNotEmpty() } }.orEmpty(),

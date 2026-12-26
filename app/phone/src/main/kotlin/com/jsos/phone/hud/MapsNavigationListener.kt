@@ -33,6 +33,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.distinctUntilChanged
 
+/** Route presence is independent of whether Maps currently provides a usable maneuver. */
+data class MapsRoute(val active: Boolean = false, val step: HudNavigation? = null)
+
 /** Live Google Maps guidance, in process memory for the duration of a current navigation notification. */
 class MapsNavigationListener : NotificationListenerService() {
     private val main = Handler(Looper.getMainLooper())
@@ -72,7 +75,7 @@ class MapsNavigationListener : NotificationListenerService() {
     }
 
     /** Android, not a local replay or post age alone, decides whether the route still exists. */
-    private fun verifyActive() {
+    private fun verifyActive(removedKey: String? = null) {
         if (boundListener !== this) return
         val active = try {
             activeNotifications
@@ -85,7 +88,7 @@ class MapsNavigationListener : NotificationListenerService() {
             clearGuidance("listener_unavailable")
             return
         }
-        val maps = active.filter { it.packageName == MAPS }
+        val maps = active.filter { it.packageName == MAPS && it.key != removedKey }
         val route = maps.asSequence().filter { it.notification.isNavigationNotice() }.maxByOrNull { it.postTime }
         if (route != null) updateGuidance(route)
         else clearGuidance(if (maps.isEmpty()) "no_active_maps" else "maps_filtered")
@@ -126,7 +129,7 @@ class MapsNavigationListener : NotificationListenerService() {
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         if (boundListener !== this) return
-        if (sbn.packageName == MAPS && sbn.key == currentKey) clearGuidance("route_removed")
+        if (sbn.packageName == MAPS && sbn.key == currentKey) verifyActive(removedKey = sbn.key)
         relay.remove(sbn.key)
     }
 
@@ -167,10 +170,10 @@ class MapsNavigationListener : NotificationListenerService() {
         )
         currentKey = sbn.key
         report(if (step == null) "active_without_step" else "active_step")
-        val timed = step?.let { TimedStep(it, SystemClock.elapsedRealtime() + MAX_AGE_MS) }
+        val timed = TimedStep(step, SystemClock.elapsedRealtime() + MAX_AGE_MS)
         mutableGuidance.value = timed
         // ELAPSED_REALTIME includes deep sleep. This process-bound listener never wakes the phone.
-        if (timed != null) alarms.setExact(AlarmManager.ELAPSED_REALTIME, timed.expiresAt, "jsos-navigation", expiry, main)
+        if (step != null) alarms.setExact(AlarmManager.ELAPSED_REALTIME, timed.expiresAt, "jsos-navigation", expiry, main)
     }
 
     private fun clearGuidance(reason: String) {
@@ -186,18 +189,23 @@ class MapsNavigationListener : NotificationListenerService() {
 
         internal const val MAPS = "com.google.android.apps.maps"
         internal const val MAX_AGE_MS = 3 * 60_000L
-        private data class TimedStep(val step: HudNavigation, val expiresAt: Long)
+        private data class TimedStep(val step: HudNavigation?, val expiresAt: Long)
         private val mutableGuidance = MutableStateFlow<TimedStep?>(null)
 
         private var boundListener: MapsNavigationListener? = null // owned only on the main looper
 
-        @OptIn(ExperimentalCoroutinesApi::class)
         fun whileConnected(connected: Flow<Boolean>): Flow<HudNavigation?> =
+            routesWhileConnected(connected).map { it.step }.distinctUntilChanged()
+
+        @OptIn(ExperimentalCoroutinesApi::class)
+        internal fun routesWhileConnected(connected: Flow<Boolean>): Flow<MapsRoute> =
             connected.distinctUntilChanged().flatMapLatest { ready ->
-                if (!ready) flowOf<HudNavigation?>(null) else flow<HudNavigation?> {
+                if (!ready) flowOf(MapsRoute()) else flow {
                     withContext(Dispatchers.Main.immediate) { boundListener?.verifyActive() }
                     emitAll(mutableGuidance.map { timed ->
-                        timed?.takeIf { SystemClock.elapsedRealtime() < it.expiresAt }?.step
+                        MapsRoute(active = timed != null, step = timed?.takeIf {
+                            SystemClock.elapsedRealtime() < it.expiresAt
+                        }?.step)
                     })
                 }
             }.distinctUntilChanged()

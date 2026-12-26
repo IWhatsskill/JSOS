@@ -45,4 +45,5 @@
     <string name="hud_render_height_selected">聊天高度 · %1$s</string>
     <string name="hud_render_send_hint">轻触发送 · 双击取消</string>
     <string name="hud_render_settings_hint">滑动浏览 · 单击选择 · 双击返回</string>
+    <string name="hud_render_route_active">导航进行中</string>
 </resources>

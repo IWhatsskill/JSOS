@@ -1,0 +1,29 @@
+<resources>
+    <string name="tool_activity">도구 활동</string>
+    <string name="tool_all">호출 %1$d개 모두 보기</string>
+    <string name="tool_input">입력</string>
+    <string name="tool_output">결과</string>
+    <string name="tool_no_output">출력 없음</string>
+    <string name="tool_running">실행 중</string>
+    <string name="tool_finished">종료</string>
+    <string name="tool_failed">실패</string>
+    <string name="tool_skipped">건너뜀</string>
+    <string name="tool_blocked">차단</string>
+    <string name="tool_stopped">중지</string>
+    <string name="tool_unknown">미확인</string>
+    <string name="tool_history">작업 기록</string>
+    <string name="tool_none">호출 없음</string>
+    <string name="tool_off">끄기</string>
+    <string name="tool_icons">아이콘만</string>
+    <string name="tool_brief">간략히</string>
+    <string name="tool_detailed">자세히</string>
+    <string name="tool_command">명령</string>
+    <string name="tool_read">파일 읽기</string>
+    <string name="tool_edit">파일 수정</string>
+    <string name="tool_search">검색</string>
+    <string name="tool_fetch">가져오기</string>
+    <string name="tool_task">작업</string>
+    <string name="tool_wait">대기</string>
+    <string name="tool_elapsed">작업 시간</string>
+    <string name="tool_span">도구</string>
+</resources>

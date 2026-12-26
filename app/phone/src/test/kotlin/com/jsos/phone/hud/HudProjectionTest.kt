@@ -19,13 +19,13 @@ import com.jsos.core.hud.document.ViewSize
 import com.jsos.core.openclaw.ApprovalKind
 import com.jsos.core.openclaw.ConnectionState
 import com.jsos.core.openclaw.FakeGateway
-import com.jsos.core.openclaw.SessionInfo
 import com.jsos.core.openclaw.Methods
 import com.jsos.core.openclaw.OpenClawClient
 import com.jsos.core.openclaw.PendingApproval
 import com.jsos.core.openclaw.Role
-import com.jsos.extension.phone.ExtensionHudEntry
+import com.jsos.core.openclaw.SessionInfo
 import com.jsos.extension.phone.ExtensionHudApp
+import com.jsos.extension.phone.ExtensionHudEntry
 import com.jsos.extension.phone.ExtensionHudView
 import com.jsos.phone.core.AttachmentOwner
 import com.jsos.phone.core.GatewaySettings
@@ -48,10 +48,12 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -59,14 +61,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import java.util.concurrent.CopyOnWriteArrayList
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 
 class HudProjectionTest {
     @get:Rule
     val main = MainDispatcherRule()
 
     private val gateway = FakeGateway()
+
     // CoreContainer serializes HUD projection on Main.immediate; keep real time and the same ordering here.
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
     private val client = testClient(scope)
@@ -176,11 +177,55 @@ class HudProjectionTest {
         }
 
     @Test
+    fun incomingImageKeepsBothParagraphsWithoutTheLocalFileDirective() = runBlocking<Unit> {
+        val mode = MutableStateFlow(HudDisplay(layout = HudLayouts.ROKID_CHAT))
+        val chat = HudProjection(
+            client,
+            runtime.hudLink.map { (it as? HudLinkState.Ready)?.peerSession },
+            menu = flowOf(HudMenuState()),
+            display = mode,
+            photoNotes = photoNotesFlow,
+            send = sent::add,
+            scope = scope,
+            debounceMs = 20,
+        )
+        gateway.history = listOf(kotlinx.serialization.json.Json.parseToJsonElement(
+            """{"role":"assistant","id":"img","content":[{"type":"text","text":"Before.\n\nMEDIA:/example/sample.png\n\nAfter."},{"type":"image","artifactId":"sample"}]}""",
+        ) as kotlinx.serialization.json.JsonObject)
+        runtime.saveSettings(GatewaySettings.forGateway(gateway))
+        runtime.connect()
+        val row = withTimeout(5_000) {
+            client.messages.first { items -> items.any { it.images.isNotEmpty() } }.first { it.images.isNotEmpty() }
+        }
+        photoNotesFlow.value = mapOf(row.id to listOf("AAAA"))
+        chat.start()
+        runtime.hudLink.value = HudLinkState.Ready(CarrierKind.HI_ROKID, "3.0.0-dev")
+        for (layout in listOf(HudLayouts.ROKID_CHAT, HudLayouts.GLANCE)) {
+            mode.value = mode.value.copy(layout = layout)
+            val doc = awaitDocument { it.view.layout == layout && messagesOf(it).any { m -> m.thumbnails.isNotEmpty() } }
+            val image = messagesOf(doc).single { it.thumbnails.isNotEmpty() }
+            assertEquals("Before.\n\nAfter.", image.text)
+            assertEquals(listOf("AAAA"), image.thumbnails)
+        }
+        photoNotesFlow.value = mapOf(row.id to emptyList())
+        val failed = awaitDocument { messagesOf(it).any { m -> m.text.contains("Image unavailable") } }
+        assertTrue(messagesOf(failed).none { it.text.contains("MEDIA:") })
+    }
+
+    @Test
     fun `frame and free view keep three backend paragraphs and the older transcript`() =
         runBlocking<Unit> {
             val chosen = MutableStateFlow(HudDisplay(layout = HudLayouts.ROKID_CHAT))
-            val chat = HudProjection(client, runtime.hudLink.map { (it as? HudLinkState.Ready)?.peerSession },
-                menu = flowOf(HudMenuState()), display = chosen, send = sent::add, scope = scope, debounceMs = 20)
+            val chat =
+                HudProjection(
+                    client,
+                    runtime.hudLink.map { (it as? HudLinkState.Ready)?.peerSession },
+                    menu = flowOf(HudMenuState()),
+                    display = chosen,
+                    send = sent::add,
+                    scope = scope,
+                    debounceMs = 20,
+                )
             val answer = "**First paragraph.**\n\nSecond paragraph.\n\nThird paragraph."
             client.appendLocalMessage(Role.Assistant, "Earlier reply", voice = false)
             client.appendLocalMessage(Role.Assistant, answer, voice = false)
@@ -190,8 +235,10 @@ class HudProjectionTest {
                 chosen.value = chosen.value.copy(layout = mode)
                 val document = awaitDocument { it.view.layout == mode && messagesOf(it).size == 2 }
                 assertTrue(document.view.focusLatestReply)
-                assertEquals(listOf("Earlier reply", "First paragraph.\n\nSecond paragraph.\n\nThird paragraph."),
-                    messagesOf(document).map(Message::text))
+                assertEquals(
+                    listOf("Earlier reply", "First paragraph.\n\nSecond paragraph.\n\nThird paragraph."),
+                    messagesOf(document).map(Message::text),
+                )
             }
         }
 
@@ -308,21 +355,25 @@ class HudProjectionTest {
             val dictation = MutableStateFlow(HudDictation())
             val menuState = MutableStateFlow(HudMenuState(talkVisualLabel = "Face", talkVisualEnabled = true))
             client.appendLocalMessage(Role.Assistant, "Answer in the chat", voice = false)
-            val surface = HudProjection(
-                client = client,
-                peer = flowOf("glasses"),
-                menu = menuState,
-                reading = reading,
-                dictation = dictation,
-                send = sent::add,
-                scope = scope,
-                debounceMs = 10,
-            )
+            val surface =
+                HudProjection(
+                    client = client,
+                    peer = flowOf("glasses"),
+                    menu = menuState,
+                    reading = reading,
+                    dictation = dictation,
+                    send = sent::add,
+                    scope = scope,
+                    debounceMs = 10,
+                )
             surface.start()
             val initial = awaitDocument { messagesOf(it).any { m -> m.text == "Answer in the chat" } }
             assertTrue(!(initial.root as Panel).talkVisual)
 
-            suspend fun after(previous: HudDocument, visible: Boolean) = awaitDocument {
+            suspend fun after(
+                previous: HudDocument,
+                visible: Boolean,
+            ) = awaitDocument {
                 it.revision > previous.revision && (it.root as Panel).talkVisual == visible
             }
             val key = client.currentSessionKey.value ?: OpenClawClient.MAIN_SESSION
@@ -356,12 +407,18 @@ class HudProjectionTest {
             withTimeout(5_000) { client.connectionState.first { it is ConnectionState.Connected } }
             runtime.tts.setEnabled(true)
             val notice = MutableStateFlow<String?>(null)
-            val surface = HudProjection(
-                client = client, peer = flowOf("glasses"), reading = runtime.tts.readingSource,
-                queuedReading = runtime.tts.queuedReading, notice = notice,
-                menu = flowOf(HudMenuState(speaking = true, talkVisualEnabled = true, talkVisualLabel = "Face")),
-                send = sent::add, scope = scope, debounceMs = 10,
-            )
+            val surface =
+                HudProjection(
+                    client = client,
+                    peer = flowOf("glasses"),
+                    reading = runtime.tts.readingSource,
+                    queuedReading = runtime.tts.queuedReading,
+                    notice = notice,
+                    menu = flowOf(HudMenuState(speaking = true, talkVisualEnabled = true, talkVisualLabel = "Face")),
+                    send = sent::add,
+                    scope = scope,
+                    debounceMs = 10,
+                )
             surface.start()
             assertTrue(client.sendMessage("Count"))
             gateway.awaitRequest(Methods.CHAT_SEND)
@@ -388,7 +445,11 @@ class HudProjectionTest {
             assertTrue((audible.root as Panel).talkVisual)
             assertTrue(messagesOf(audible).none { it.text == "Answer in full" })
             runtime.tts.stop()
-            val chat = awaitDocument { it.revision > audible.revision && messagesOf(it).any { m -> m.text == "Answer in full" } }
+            val chat =
+                awaitDocument {
+                    it.revision > audible.revision &&
+                        messagesOf(it).any { m -> m.text == "Answer in full" }
+                }
             assertTrue(!(chat.root as Panel).readingVisual)
             assertTrue(!(chat.root as Panel).talkVisual)
         }
@@ -397,24 +458,34 @@ class HudProjectionTest {
     fun `only the extension that owns the audible reply can show its face`() =
         runBlocking<Unit> {
             val reading = MutableStateFlow<HudReadingSource?>(HudReadingSource.Extension("room"))
-            val room = object : ExtensionHudApp {
-                override val id = "room"
-                override val label = "ROOM"
-                override val icon = "list"
-                override val view = MutableStateFlow(ExtensionHudView(title = "ROOM"))
-                override fun onAction(action: String, value: String) = Unit
-                override fun onSend(text: String, photos: List<ByteArray>) = false
-            }
-            val surface = HudProjection(
-                client = client,
-                peer = flowOf("glasses"),
-                menu = flowOf(HudMenuState(talkVisualLabel = "Face", talkVisualEnabled = true)),
-                apps = flowOf(listOf(room)),
-                reading = reading,
-                send = sent::add,
-                scope = scope,
-                debounceMs = 10,
-            )
+            val room =
+                object : ExtensionHudApp {
+                    override val id = "room"
+                    override val label = "ROOM"
+                    override val icon = "list"
+                    override val view = MutableStateFlow(ExtensionHudView(title = "ROOM"))
+
+                    override fun onAction(
+                        action: String,
+                        value: String,
+                    ) = Unit
+
+                    override fun onSend(
+                        text: String,
+                        photos: List<ByteArray>,
+                    ) = false
+                }
+            val surface =
+                HudProjection(
+                    client = client,
+                    peer = flowOf("glasses"),
+                    menu = flowOf(HudMenuState(talkVisualLabel = "Face", talkVisualEnabled = true)),
+                    apps = flowOf(listOf(room)),
+                    reading = reading,
+                    send = sent::add,
+                    scope = scope,
+                    debounceMs = 10,
+                )
             surface.start()
             val chat = awaitDocument { true }
             assertTrue(!(chat.root as Panel).talkVisual)
@@ -574,16 +645,28 @@ class HudProjectionTest {
             runtime.connect()
             withTimeout(5_000) { client.connectionState.first { it is ConnectionState.Connected } }
             val chosen = MutableStateFlow(HudDisplay(layout = "rokid_chat"))
-            val surface = HudProjection(
-                client = client, peer = flowOf("glasses"), menu = flowOf(HudMenuState()),
-                display = chosen, send = sent::add, scope = scope, debounceMs = 10,
-            )
+            val surface =
+                HudProjection(
+                    client = client,
+                    peer = flowOf("glasses"),
+                    menu = flowOf(HudMenuState()),
+                    display = chosen,
+                    send = sent::add,
+                    scope = scope,
+                    debounceMs = 10,
+                )
             surface.start()
             assertTrue(client.sendMessage("Count"))
             gateway.awaitRequest(Methods.CHAT_SEND)
             val draft = "Start " + "word ".repeat(170) + "first ending"
             gateway.pushChatEvent("run-1", "delta", draft)
-            val first = awaitDocument { messagesOf(it).any { row -> row.text == draft && row.tier == MessageKind.STREAMING } }
+            val first =
+                awaitDocument {
+                    messagesOf(it).any { row ->
+                        row.text == draft &&
+                            row.tier == MessageKind.STREAMING
+                    }
+                }
             chosen.value = HudDisplay(layout = HudLayouts.GLANCE)
             val floating = awaitDocument { it.revision > first.revision && it.view.layout == HudLayouts.GLANCE }
             assertEquals(first.view.windowId, floating.view.windowId)
@@ -594,332 +677,527 @@ class HudProjectionTest {
             chosen.value = HudDisplay(layout = "rokid_chat")
             val full = draft + " more words".repeat(450) + " final ending"
             gateway.pushChatEvent("run-1", "delta", full)
-            val long = awaitDocument { it.view.layout == "rokid_chat" && messagesOf(it).any { row -> row.text.endsWith("final ending") && row.tier == MessageKind.STREAMING } }
+            val long =
+                awaitDocument {
+                    it.view.layout == "rokid_chat" &&
+                        messagesOf(it).any { row ->
+                            row.text.endsWith("final ending") &&
+                                row.tier == MessageKind.STREAMING
+                        }
+                }
             val tail = messagesOf(long).last().text
             assertTrue(tail.startsWith("…"))
             assertTrue(tail.length <= com.jsos.core.hud.document.HudDocumentLimits.MAX_TEXT_CHARS)
             gateway.pushChatEvent("run-1", "final", full)
-            awaitDocument { it.revision > long.revision && messagesOf(it).any { row -> row.text == tail && row.tier == MessageKind.RECENT } }
+            val finished =
+                awaitDocument {
+                    it.revision > long.revision &&
+                        messagesOf(it).any { row ->
+                            row.text.endsWith("final ending") && row.tier == MessageKind.RECENT
+                        }
+                }
+            val parts = messagesOf(finished).filter { !it.own && it.tier == MessageKind.RECENT }
+            assertTrue(parts.size > 1)
+            assertEquals(full, parts.joinToString("") { it.text })
         }
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    @Test fun firstDocumentIncludesPickerUpdatesQueuedDuringConnection() = runTest {
-        val sessions = MutableStateFlow(emptyList<SessionInfo>())
-        val hidden = setOf("agent:main:main", "agent:helper:main")
-        val pickerAtSend = mutableListOf<List<String>>()
-        lateinit var surface: HudProjection
-        surface = HudProjection(client, flowOf("glasses"), menu = flowOf(HudMenuState()),
-            hidden = flowOf(hidden), displayedSessions = sessions, send = {
-                pickerAtSend.add(surface.rows(HudList.SESSIONS).map { row -> row.label })
-            }, scope = backgroundScope, debounceMs = 80)
-        surface.start()
-        runCurrent() // First link snapshot lacks sessions. No real-time wall-clock assumptions.
-        sessions.value = listOf(SessionInfo("agent:main:main"), SessionInfo("agent:helper:main"),
-            SessionInfo("agent:lab:main"))
-        runCurrent()
-        advanceTimeBy(80); runCurrent()
-        assertEquals("SHOW HIDDEN (2)", pickerAtSend.first().last())
-        assertEquals(hidden, surface.rows(HudList.HIDDEN_SESSIONS).map { it.value }.toSet())
-    }
-
-    @Test fun spokenPinUsesOnlyTheDeliveredFreeCardOfTheCurrentSession() = runBlocking<Unit> {
-        runtime.saveSettings(GatewaySettings.forGateway(gateway))
-        runtime.connect()
-        withTimeout(5_000) { client.connectionState.first { it is ConnectionState.Connected } }
-        val draft = MutableStateFlow(HudDictation())
-        val photos = MutableStateFlow(emptyList<String>())
-        val surface = HudProjection(client, flowOf("hud"), menu = flowOf(HudMenuState()), staged = photos,
-            dictation = draft, display = flowOf(HudDisplay(layout = HudLayouts.GLANCE)), send = sent::add, scope = scope, debounceMs = 20)
-        surface.start()
-        client.appendLocalMessage(Role.User, "Example")
-        val chat = awaitDocument { messagesOf(it).any { m -> m.text == "Example" } }
-        withTimeout(5_000) { while (surface.visiblePinWindow("hud") != chat.view.windowId) delay(5) }
-        assertNull(surface.visiblePinWindow("other-peer"))
-        draft.value = HudDictation(listening = true)
-        val listening = awaitDocument { it.revision > chat.revision && (it.root as Panel).children.any { node ->
-            node is com.jsos.core.hud.document.StagedInput && node.text.isEmpty() && node.listening
-        } }
-        assertEquals(chat.view.windowId, listening.view.windowId)
-        assertEquals(listening.view.windowId, surface.visiblePinWindow("hud"))
-        draft.value = HudDictation("Anpinnen")
-        surface.focusSend(draft.value)
-        val dictated = awaitDocument { it.revision > chat.revision && (it.root as Panel).children.any { node ->
-            node is com.jsos.core.hud.document.StagedInput && node.text == "Anpinnen"
-        } }
-        assertEquals(chat.view.windowId, dictated.view.windowId)
-        assertEquals(dictated.view.windowId, surface.visiblePinWindow("hud"))
-        photos.value = listOf("")
-        val withPhoto = awaitDocument { it.revision > dictated.revision && (it.root as Panel).children.any { node ->
-            node is com.jsos.core.hud.document.StagedInput && node.photos == 1
-        } }
-        assertNull(surface.visiblePinWindow("hud"))
-        photos.value = emptyList()
-        draft.value = HudDictation()
-        awaitDocument { it.revision > withPhoto.revision && (it.root as Panel).children.none { node ->
-            node is com.jsos.core.hud.document.StagedInput
-        } }
-        surface.openMenu()
-        assertNull(surface.visiblePinWindow("hud"))
-        surface.toContent()
-        assertEquals(chat.view.windowId, surface.visiblePinWindow("hud"))
-        client.switchSession("agent:work:unseen", loadHistory = false)
-        assertNull(surface.visiblePinWindow("hud"))
-    }
-
-    @Test fun readingGenerationOwnsItsMeterEvenWhenTheAvatarIsOff() = runBlocking<Unit> {
-        val chat = HudReadingSource.Chat(OpenClawClient.MAIN_SESSION)
-        val reading = MutableStateFlow<HudReadingSource?>(chat)
-        val playout = MutableStateFlow(HudPlayoutTurns())
-        var amplitude = .2f
-        val surface = HudProjection(client, flowOf("hud"), menu = flowOf(HudMenuState(talkVisualEnabled = false)),
-            display = flowOf(HudDisplay(layout = HudLayouts.ROKID_CHAT)), reading = reading, playout = playout,
-            outputLevel = { _, src, gen -> if (src == chat && gen == playout.value.reading) amplitude else 0f },
-            send = sent::add, scope = scope, debounceMs = 5)
-        surface.start()
-        val withoutAudio = awaitDocument { it.view.companion == HudCompanionPhase.SPEAKING }
-        assertEquals(0L, withoutAudio.view.speakerTurn)
-        playout.value = HudPlayoutTurns(reading = 11L)
-        val first = awaitDocument { it.view.speakerTurn > 0L }
-        assertEquals(0L, first.view.microphoneTurn)
-        assertEquals(.2f, surface.liveAudioSample(first.view.speakerTurn, 101L)?.level)
-        amplitude = .8f
-        assertEquals(.8f, surface.liveAudioSample(first.view.speakerTurn, 102L)?.level)
-        playout.value = HudPlayoutTurns(reading = 12L)
-        val second = awaitDocument { it.view.speakerTurn > 0 && it.view.speakerTurn != first.view.speakerTurn }
-        assertEquals(null, surface.liveAudioSample(first.view.speakerTurn, 105))
-        assertEquals(.8f, surface.liveAudioSample(second.view.speakerTurn, 105)?.level)
-        reading.value = HudReadingSource.Chat("other-session")
-        awaitDocument { it.revision > second.revision && it.view.speakerTurn == 0L }
-        assertEquals(null, surface.liveAudioSample(second.view.speakerTurn, 106))
-    }
-
-    @Test fun voiceViewKeepsTheSamePlayoutTurnAndRestoresTheUpdatedTranscript() = runBlocking<Unit> {
-        gateway.history = listOf(FakeGateway.historyMessage("assistant", "Before switching", 1))
-        runtime.saveSettings(GatewaySettings.forGateway(gateway))
-        runtime.connect()
-        withTimeout(5_000) { client.messages.first { it.any { row -> row.content == "Before switching" } } }
-        val chat = HudReadingSource.Chat(checkNotNull(client.currentSessionKey.value))
-        val reading = MutableStateFlow<HudReadingSource?>(chat)
-        val surface = HudProjection(client, flowOf("hud"),
-            menu = flowOf(HudMenuState(photoAnalysisAvailable = true, continuousListening = true)),
-            display = flowOf(HudDisplay(layout = HudLayouts.ROKID_CHAT, menuStyle = HudMenuStyles.JARVIS)),
-            reading = reading, playout = flowOf(HudPlayoutTurns(reading = 11L)),
-            outputLevel = { _, src, gen -> if (src == chat && gen == 11L) .6f else 0f },
-            send = sent::add, scope = scope, debounceMs = 5)
-        surface.start()
-        awaitDocument { it.view.segmentedLauncher }
-        surface.showChat()
-        val before = awaitDocument { it.view.speakerTurn > 0L && messagesOf(it).any { m -> m.text == "Before switching" } }
-        surface.openBelowMenu()
-        surface.toggleVoiceView()
-        val head = awaitDocument { it.view.voiceOnly && it.view.speakerTurn == before.view.speakerTurn }
-        assertEquals(before.view.windowId, head.view.windowId)
-        assertEquals(.6f, surface.liveAudioSample(head.view.speakerTurn, 101L)?.level)
-
-        client.appendLocalMessage(Role.Assistant, "While in voice mode")
-        awaitDocument { it.view.voiceOnly && messagesOf(it).any { m -> m.text == "While in voice mode" } }
-        surface.openBelowMenu()
-        surface.toggleVoiceView()
-        val panel = awaitDocument { it.revision > head.revision && !it.view.voiceOnly &&
-            it.view.speakerTurn == before.view.speakerTurn && messagesOf(it).any { m -> m.text == "While in voice mode" } }
-        assertTrue(messagesOf(panel).any { it.text == "Before switching" })
-        assertEquals(head.view.windowId, panel.view.windowId)
-        assertTrue(panel.view.continuousListening)
-    }
-
-    @Test fun headerUsesOnlyTheVisibleConversationAndRefreshesTheAgentName() = runBlocking<Unit> {
-        gateway.mainSessionKey = "agent:review:main"
-        gateway.sessions = listOf(buildJsonObject {
-            put("key", gateway.mainSessionKey); put("displayName", "A conversation title")
-            put("modelRef", "mock/example-model"); put("thinkingLevel", "medium")
-        })
-        runtime.saveSettings(GatewaySettings.forGateway(gateway))
-        runtime.connect()
-        withTimeout(5_000) { client.modelOptions.first { it.currentRef == "mock/example-model" } }
-        val ext = object : ExtensionHudApp {
-            override val id = "room"
-            override val label = "ROOM"
-            override val icon = "speak"
-            override val view = MutableStateFlow(ExtensionHudView(title = "ROOM"))
-            override fun onAction(action: String, value: String) = Unit
-            override fun onSend(text: String, photos: List<ByteArray>) = false
+    @Test
+    fun firstDocumentIncludesPickerUpdatesQueuedDuringConnection() =
+        runTest {
+            val sessions = MutableStateFlow(emptyList<SessionInfo>())
+            val hidden = setOf("agent:main:main", "agent:helper:main")
+            val pickerAtSend = mutableListOf<List<String>>()
+            lateinit var surface: HudProjection
+            surface =
+                HudProjection(
+                    client,
+                    flowOf("glasses"),
+                    menu = flowOf(HudMenuState()),
+                    hidden = flowOf(hidden),
+                    displayedSessions = sessions,
+                    send = {
+                        pickerAtSend.add(surface.rows(HudList.SESSIONS).map { row -> row.label })
+                    },
+                    scope = backgroundScope,
+                    debounceMs = 80,
+                )
+            surface.start()
+            runCurrent() // First link snapshot lacks sessions. No real-time wall-clock assumptions.
+            sessions.value =
+                listOf(
+                    SessionInfo("agent:main:main"),
+                    SessionInfo("agent:helper:main"),
+                    SessionInfo("agent:lab:main"),
+                )
+            runCurrent()
+            advanceTimeBy(80)
+            runCurrent()
+            assertEquals("SHOW HIDDEN (2)", pickerAtSend.first().last())
+            assertEquals(hidden, surface.rows(HudList.HIDDEN_SESSIONS).map { it.value }.toSet())
         }
-        val surface = HudProjection(client, flowOf("hud"), menu = flowOf(HudMenuState()),
-            display = flowOf(HudDisplay(layout = HudLayouts.ROKID_CHAT)), apps = flowOf(listOf(ext)),
-            send = sent::add, scope = scope, debounceMs = 5)
-        surface.start()
-        val first = awaitDocument { it.view.chatHeader?.model == "example-model" }
-        assertEquals("MED", first.view.chatHeader?.thinking)
-        assertTrue(first.view.chatHeader?.agent.equals("review", ignoreCase = true))
-        client.listAgents()
-        val named = awaitDocument { it.view.chatHeader?.agent == "Review" }
-        surface.openApp(ext.id)
-        val unknown = awaitDocument { it.revision > named.revision && stripOf(it).meta.contains("ROOM") }
-        assertNull(unknown.view.chatHeader)
-        val own = HudChatHeader("Extension agent", "Extension model", "LOW")
-        ext.view.value = ext.view.value.copy(chatHeader = own)
-        val confirmed = awaitDocument { it.view.chatHeader == own }
-        assertEquals(unknown.view.windowId, confirmed.view.windowId)
-        surface.openList(HudList.OPTIONS)
-        val list = awaitDocument { it.revision > confirmed.revision && it.root.let { node -> (node as Panel).children.any { child -> child is ListPanel } } }
-        assertNull(list.view.chatHeader)
-    }
 
-    @Test fun differentSnapshotAlreadyPresentAtSubscriptionIsNotDropped() = runBlocking<Unit> {
-        val window = object : ExtensionHudApp {
-            override val id = "room"
-            override val label = "ROOM"
-            override val icon = "speak"
-            override val view = MutableStateFlow(ExtensionHudView(title = "ROOM",
-                entries = listOf(ExtensionHudEntry("answer", "First"))))
-            override fun onAction(action: String, value: String) = Unit
-            override fun onSend(text: String, photos: List<ByteArray>) = false
+    @Test fun spokenPinUsesOnlyTheDeliveredFreeCardOfTheCurrentSession() =
+        runBlocking<Unit> {
+            runtime.saveSettings(GatewaySettings.forGateway(gateway))
+            runtime.connect()
+            withTimeout(5_000) { client.connectionState.first { it is ConnectionState.Connected } }
+            val draft = MutableStateFlow(HudDictation())
+            val photos = MutableStateFlow(emptyList<String>())
+            val surface =
+                HudProjection(
+                    client,
+                    flowOf("hud"),
+                    menu = flowOf(HudMenuState()),
+                    staged = photos,
+                    dictation = draft,
+                    display = flowOf(HudDisplay(layout = HudLayouts.GLANCE)),
+                    send = sent::add,
+                    scope = scope,
+                    debounceMs = 20,
+                )
+            surface.start()
+            client.appendLocalMessage(Role.User, "Example")
+            val chat = awaitDocument { messagesOf(it).any { m -> m.text == "Example" } }
+            withTimeout(5_000) { while (surface.visiblePinWindow("hud") != chat.view.windowId) delay(5) }
+            assertNull(surface.visiblePinWindow("other-peer"))
+            draft.value = HudDictation(listening = true)
+            val listening =
+                awaitDocument {
+                    it.revision > chat.revision &&
+                        (it.root as Panel).children.any { node ->
+                            node is com.jsos.core.hud.document.StagedInput && node.text.isEmpty() && node.listening
+                        }
+                }
+            assertEquals(chat.view.windowId, listening.view.windowId)
+            assertEquals(listening.view.windowId, surface.visiblePinWindow("hud"))
+            draft.value = HudDictation("Anpinnen")
+            surface.focusSend(draft.value)
+            val dictated =
+                awaitDocument {
+                    it.revision > chat.revision &&
+                        (it.root as Panel).children.any { node ->
+                            node is com.jsos.core.hud.document.StagedInput && node.text == "Anpinnen"
+                        }
+                }
+            assertEquals(chat.view.windowId, dictated.view.windowId)
+            assertEquals(dictated.view.windowId, surface.visiblePinWindow("hud"))
+            photos.value = listOf("")
+            val withPhoto =
+                awaitDocument {
+                    it.revision > dictated.revision &&
+                        (it.root as Panel).children.any { node ->
+                            node is com.jsos.core.hud.document.StagedInput && node.photos == 1
+                        }
+                }
+            assertNull(surface.visiblePinWindow("hud"))
+            photos.value = emptyList()
+            draft.value = HudDictation()
+            awaitDocument {
+                it.revision > withPhoto.revision &&
+                    (it.root as Panel).children.none { node ->
+                        node is com.jsos.core.hud.document.StagedInput
+                    }
+            }
+            surface.openMenu()
+            assertNull(surface.visiblePinWindow("hud"))
+            surface.toContent()
+            assertEquals(chat.view.windowId, surface.visiblePinWindow("hud"))
+            client.switchSession("agent:work:unseen", loadHistory = false)
+            assertNull(surface.visiblePinWindow("hud"))
         }
-        val surface = HudProjection(client, flowOf("hud"), menu = flowOf(HudMenuState()),
-            display = flowOf(HudDisplay(layout = HudLayouts.ROKID_CHAT)), apps = flowOf(listOf(window)),
-            send = { doc ->
-                sent.add(doc)
-                if (messagesOf(doc).any { it.text == "First" }) window.view.value = window.view.value.copy(
-                    entries = listOf(ExtensionHudEntry("answer", "Changed during first send")),
-                    companion = HudCompanionPhase.SPEAKING)
-                true
-            }, scope = scope, debounceMs = 30)
-        surface.start()
-        awaitDocument { true }
-        surface.openApp(window.id)
-        val first = awaitDocument { messagesOf(it).any { row -> row.text == "First" } }
-        val second = awaitDocument { messagesOf(it).any { row -> row.text == "Changed during first send" } }
-        assertEquals(first.windowKey, second.windowKey)
-        assertEquals(HudCompanionPhase.SPEAKING, second.view.companion)
-    }
+
+    @Test fun readingGenerationOwnsItsMeterEvenWhenTheAvatarIsOff() =
+        runBlocking<Unit> {
+            val chat = HudReadingSource.Chat(OpenClawClient.MAIN_SESSION)
+            val reading = MutableStateFlow<HudReadingSource?>(chat)
+            val playout = MutableStateFlow(HudPlayoutTurns())
+            var amplitude = .2f
+            val surface =
+                HudProjection(
+                    client,
+                    flowOf("hud"),
+                    menu = flowOf(HudMenuState(talkVisualEnabled = false)),
+                    display = flowOf(HudDisplay(layout = HudLayouts.ROKID_CHAT)),
+                    reading = reading,
+                    playout = playout,
+                    outputLevel = { _, src, gen -> if (src == chat && gen == playout.value.reading) amplitude else 0f },
+                    send = sent::add,
+                    scope = scope,
+                    debounceMs = 5,
+                )
+            surface.start()
+            val withoutAudio = awaitDocument { it.view.companion == HudCompanionPhase.SPEAKING }
+            assertEquals(0L, withoutAudio.view.speakerTurn)
+            playout.value = HudPlayoutTurns(reading = 11L)
+            val first = awaitDocument { it.view.speakerTurn > 0L }
+            assertEquals(0L, first.view.microphoneTurn)
+            assertEquals(.2f, surface.liveAudioSample(first.view.speakerTurn, 101L)?.level)
+            amplitude = .8f
+            assertEquals(.8f, surface.liveAudioSample(first.view.speakerTurn, 102L)?.level)
+            playout.value = HudPlayoutTurns(reading = 12L)
+            val second = awaitDocument { it.view.speakerTurn > 0 && it.view.speakerTurn != first.view.speakerTurn }
+            assertEquals(null, surface.liveAudioSample(first.view.speakerTurn, 105))
+            assertEquals(.8f, surface.liveAudioSample(second.view.speakerTurn, 105)?.level)
+            reading.value = HudReadingSource.Chat("other-session")
+            awaitDocument { it.revision > second.revision && it.view.speakerTurn == 0L }
+            assertEquals(null, surface.liveAudioSample(second.view.speakerTurn, 106))
+        }
+
+    @Test fun voiceViewKeepsTheSamePlayoutTurnAndRestoresTheUpdatedTranscript() =
+        runBlocking<Unit> {
+            gateway.history = listOf(FakeGateway.historyMessage("assistant", "Before switching", 1))
+            runtime.saveSettings(GatewaySettings.forGateway(gateway))
+            runtime.connect()
+            withTimeout(5_000) { client.messages.first { it.any { row -> row.content == "Before switching" } } }
+            val chat = HudReadingSource.Chat(checkNotNull(client.currentSessionKey.value))
+            val reading = MutableStateFlow<HudReadingSource?>(chat)
+            val surface =
+                HudProjection(
+                    client,
+                    flowOf("hud"),
+                    menu = flowOf(HudMenuState(photoAnalysisAvailable = true, continuousListening = true)),
+                    display = flowOf(HudDisplay(layout = HudLayouts.ROKID_CHAT, menuStyle = HudMenuStyles.ARC)),
+                    reading = reading,
+                    playout = flowOf(HudPlayoutTurns(reading = 11L)),
+                    outputLevel = { _, src, gen -> if (src == chat && gen == 11L) .6f else 0f },
+                    send = sent::add,
+                    scope = scope,
+                    debounceMs = 5,
+                )
+            surface.start()
+            awaitDocument { it.view.segmentedLauncher }
+            surface.showChat()
+            val before =
+                awaitDocument {
+                    it.view.speakerTurn > 0L &&
+                        messagesOf(it).any { m -> m.text == "Before switching" }
+                }
+            surface.openBelowMenu()
+            surface.toggleVoiceView()
+            val head = awaitDocument { it.view.voiceOnly && it.view.speakerTurn == before.view.speakerTurn }
+            assertEquals(before.view.windowId, head.view.windowId)
+            assertEquals(.6f, surface.liveAudioSample(head.view.speakerTurn, 101L)?.level)
+
+            client.appendLocalMessage(Role.Assistant, "While in voice mode")
+            awaitDocument { it.view.voiceOnly && messagesOf(it).any { m -> m.text == "While in voice mode" } }
+            surface.openBelowMenu()
+            surface.toggleVoiceView()
+            val panel =
+                awaitDocument {
+                    it.revision > head.revision &&
+                        !it.view.voiceOnly &&
+                        it.view.speakerTurn == before.view.speakerTurn &&
+                        messagesOf(it).any { m -> m.text == "While in voice mode" }
+                }
+            assertTrue(messagesOf(panel).any { it.text == "Before switching" })
+            assertEquals(head.view.windowId, panel.view.windowId)
+            assertTrue(panel.view.continuousListening)
+        }
+
+    @Test fun headerUsesOnlyTheVisibleConversationAndRefreshesTheAgentName() =
+        runBlocking<Unit> {
+            gateway.mainSessionKey = "agent:review:main"
+            gateway.sessions =
+                listOf(
+                    buildJsonObject {
+                        put("key", gateway.mainSessionKey)
+                        put("displayName", "A conversation title")
+                        put("modelRef", "mock/example-model")
+                        put("thinkingLevel", "medium")
+                    },
+                )
+            runtime.saveSettings(GatewaySettings.forGateway(gateway))
+            runtime.connect()
+            withTimeout(5_000) { client.modelOptions.first { it.currentRef == "mock/example-model" } }
+            val ext =
+                object : ExtensionHudApp {
+                    override val id = "room"
+                    override val label = "ROOM"
+                    override val icon = "speak"
+                    override val view = MutableStateFlow(ExtensionHudView(title = "ROOM"))
+
+                    override fun onAction(
+                        action: String,
+                        value: String,
+                    ) = Unit
+
+                    override fun onSend(
+                        text: String,
+                        photos: List<ByteArray>,
+                    ) = false
+                }
+            val surface =
+                HudProjection(
+                    client,
+                    flowOf("hud"),
+                    menu = flowOf(HudMenuState()),
+                    display = flowOf(HudDisplay(layout = HudLayouts.ROKID_CHAT)),
+                    apps = flowOf(listOf(ext)),
+                    send = sent::add,
+                    scope = scope,
+                    debounceMs = 5,
+                )
+            surface.start()
+            val first = awaitDocument { it.view.chatHeader?.model == "example-model" }
+            assertEquals("MED", first.view.chatHeader?.thinking)
+            assertTrue(
+                first.view.chatHeader
+                    ?.agent
+                    .equals("review", ignoreCase = true),
+            )
+            client.listAgents()
+            val named = awaitDocument { it.view.chatHeader?.agent == "Review" }
+            surface.openApp(ext.id)
+            val unknown = awaitDocument { it.revision > named.revision && stripOf(it).meta.contains("ROOM") }
+            assertNull(unknown.view.chatHeader)
+            val own = HudChatHeader("Extension agent", "Extension model", "LOW")
+            ext.view.value = ext.view.value.copy(chatHeader = own)
+            val confirmed = awaitDocument { it.view.chatHeader == own }
+            assertEquals(unknown.view.windowId, confirmed.view.windowId)
+            surface.openList(HudList.OPTIONS)
+            val list =
+                awaitDocument {
+                    it.revision > confirmed.revision &&
+                        it.root.let { node -> (node as Panel).children.any { child -> child is ListPanel } }
+                }
+            assertNull(list.view.chatHeader)
+        }
+
+    @Test fun differentSnapshotAlreadyPresentAtSubscriptionIsNotDropped() =
+        runBlocking<Unit> {
+            val window =
+                object : ExtensionHudApp {
+                    override val id = "room"
+                    override val label = "ROOM"
+                    override val icon = "speak"
+                    override val view =
+                        MutableStateFlow(
+                            ExtensionHudView(
+                                title = "ROOM",
+                                entries = listOf(ExtensionHudEntry("answer", "First")),
+                            ),
+                        )
+
+                    override fun onAction(
+                        action: String,
+                        value: String,
+                    ) = Unit
+
+                    override fun onSend(
+                        text: String,
+                        photos: List<ByteArray>,
+                    ) = false
+                }
+            val surface =
+                HudProjection(
+                    client,
+                    flowOf("hud"),
+                    menu = flowOf(HudMenuState()),
+                    display = flowOf(HudDisplay(layout = HudLayouts.ROKID_CHAT)),
+                    apps = flowOf(listOf(window)),
+                    send = { doc ->
+                        sent.add(doc)
+                        if (messagesOf(doc).any { it.text == "First" }) {
+                            window.view.value =
+                                window.view.value.copy(
+                                    entries = listOf(ExtensionHudEntry("answer", "Changed during first send")),
+                                    companion = HudCompanionPhase.SPEAKING,
+                                )
+                        }
+                        true
+                    },
+                    scope = scope,
+                    debounceMs = 30,
+                )
+            surface.start()
+            awaitDocument { true }
+            surface.openApp(window.id)
+            val first = awaitDocument { messagesOf(it).any { row -> row.text == "First" } }
+            val second = awaitDocument { messagesOf(it).any { row -> row.text == "Changed during first send" } }
+            assertEquals(first.windowKey, second.windowKey)
+            assertEquals(HudCompanionPhase.SPEAKING, second.view.companion)
+        }
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    @Test fun extensionDictationTracksOnlyTheCurrentAppWindowAndPeer() = runTest {
-        val room = object : ExtensionHudApp {
-            override val id = "room"
-            override val label = "ROOM"
-            override val icon = "speak"
-            override val view = MutableStateFlow(ExtensionHudView(title = "ROOM"))
-            override fun onAction(action: String, value: String) = Unit
-            override fun onSend(text: String, photos: List<ByteArray>) = false
+    @Test
+    fun extensionDictationTracksOnlyTheCurrentAppWindowAndPeer() =
+        runTest {
+            val room =
+                object : ExtensionHudApp {
+                    override val id = "room"
+                    override val label = "ROOM"
+                    override val icon = "speak"
+                    override val view = MutableStateFlow(ExtensionHudView(title = "ROOM"))
+
+                    override fun onAction(
+                        action: String,
+                        value: String,
+                    ) = Unit
+
+                    override fun onSend(
+                        text: String,
+                        photos: List<ByteArray>,
+                    ) = false
+                }
+            val peer = MutableStateFlow<String?>("glasses")
+            val documents = mutableListOf<HudDocument>()
+            val surface =
+                HudProjection(
+                    client,
+                    peer,
+                    menu = flowOf(HudMenuState()),
+                    apps = flowOf(listOf(room)),
+                    send = documents::add,
+                    scope = backgroundScope,
+                    debounceMs = 5,
+                )
+            surface.start()
+            runCurrent()
+            advanceTimeBy(5)
+            runCurrent()
+            assertNull(surface.extensionDictationWindow(room.id, "glasses"))
+
+            surface.openApp(room.id)
+            val firstWindow = documents.last().view.windowId
+            assertTrue(firstWindow > 0)
+            assertEquals(firstWindow, surface.extensionDictationWindow(room.id, "glasses"))
+            surface.openMenu()
+            assertEquals(firstWindow, surface.extensionDictationWindow(room.id, "glasses"))
+            assertNull(surface.extensionDictationWindow("another-app", "glasses"))
+
+            surface.closeApp()
+            assertNull(surface.extensionDictationWindow(room.id, "glasses"))
+            surface.openApp(room.id)
+            val reopenedWindow = documents.last().view.windowId
+            assertTrue(reopenedWindow > firstWindow)
+            assertEquals(reopenedWindow, surface.extensionDictationWindow(room.id, "glasses"))
+
+            peer.value = "replacement-glasses"
+            runCurrent()
+            advanceTimeBy(5)
+            runCurrent()
+            assertNull(surface.extensionDictationWindow(room.id, "glasses"))
+            assertEquals(
+                documents.last().view.windowId,
+                surface.extensionDictationWindow(room.id, "replacement-glasses"),
+            )
         }
-        val peer = MutableStateFlow<String?>("glasses")
-        val documents = mutableListOf<HudDocument>()
-        val surface = HudProjection(
-            client, peer, menu = flowOf(HudMenuState()), apps = flowOf(listOf(room)),
-            send = documents::add, scope = backgroundScope, debounceMs = 5,
-        )
-        surface.start()
-        runCurrent()
-        advanceTimeBy(5)
-        runCurrent()
-        assertNull(surface.extensionDictationWindow(room.id, "glasses"))
 
-        surface.openApp(room.id)
-        val firstWindow = documents.last().view.windowId
-        assertTrue(firstWindow > 0)
-        assertEquals(firstWindow, surface.extensionDictationWindow(room.id, "glasses"))
-        surface.openMenu()
-        assertEquals(firstWindow, surface.extensionDictationWindow(room.id, "glasses"))
-        assertNull(surface.extensionDictationWindow("another-app", "glasses"))
+    @Test fun extensionInputBargeInAndStopStayInTheSameCard() =
+        runBlocking<Unit> {
+            val room =
+                object : ExtensionHudApp {
+                    override val id = "e"
+                    override val label = "ROOM"
+                    override val icon = "speak"
+                    override val view = MutableStateFlow(ExtensionHudView(title = "ROOM"))
+                    override val microphoneLevel = MutableStateFlow(0.7f)
+                    override val speakerLevel = MutableStateFlow(0.3f)
 
-        surface.closeApp()
-        assertNull(surface.extensionDictationWindow(room.id, "glasses"))
-        surface.openApp(room.id)
-        val reopenedWindow = documents.last().view.windowId
-        assertTrue(reopenedWindow > firstWindow)
-        assertEquals(reopenedWindow, surface.extensionDictationWindow(room.id, "glasses"))
+                    override fun onAction(
+                        action: String,
+                        value: String,
+                    ) = Unit
 
-        peer.value = "replacement-glasses"
-        runCurrent()
-        advanceTimeBy(5)
-        runCurrent()
-        assertNull(surface.extensionDictationWindow(room.id, "glasses"))
-        assertEquals(documents.last().view.windowId, surface.extensionDictationWindow(room.id, "replacement-glasses"))
-    }
-
-    @Test fun extensionInputBargeInAndStopStayInTheSameCard() = runBlocking<Unit> {
-        val room = object : ExtensionHudApp {
-            override val id = "e"
-            override val label = "ROOM"
-            override val icon = "speak"
-            override val view = MutableStateFlow(ExtensionHudView(title = "ROOM"))
-            override val microphoneLevel = MutableStateFlow(0.7f)
-            override val speakerLevel = MutableStateFlow(0.3f)
-            override fun onAction(action: String, value: String) = Unit
-            override fun onSend(text: String, photos: List<ByteArray>) = false
+                    override fun onSend(
+                        text: String,
+                        photos: List<ByteArray>,
+                    ) = false
+                }
+            val surface =
+                HudProjection(
+                    client,
+                    flowOf("hud"),
+                    menu = flowOf(HudMenuState()),
+                    display = flowOf(HudDisplay(layout = HudLayouts.ROKID_CHAT)),
+                    apps = flowOf(listOf(room)),
+                    send = sent::add,
+                    scope = scope,
+                    debounceMs = 100,
+                )
+            surface.start()
+            awaitDocument { it.view.companion == HudCompanionPhase.IDLE }
+            surface.openApp(room.id)
+            val idle = awaitDocument { stripOf(it).meta.contains("ROOM") }
+            room.view.value = room.view.value.copy(companion = HudCompanionPhase.SPEAKING)
+            val speech = awaitDocument { it.view.companion == HudCompanionPhase.SPEAKING }
+            assertTrue(speech.view.speakerTurn > 0L)
+            assertEquals(0L, speech.view.microphoneTurn)
+            assertEquals(0.3f, surface.liveAudioSample(speech.view.speakerTurn, 41L)?.level)
+            room.speakerLevel.value = 0f
+            assertEquals(0f, surface.liveAudioSample(speech.view.speakerTurn, 42L)?.level)
+            room.view.value = room.view.value.copy(companion = HudCompanionPhase.LISTENING)
+            val cut =
+                awaitDocument { it.revision > speech.revision && it.view.companion == HudCompanionPhase.LISTENING }
+            assertTrue(cut.view.microphoneTurn > 0)
+            assertEquals(0L, cut.view.speakerTurn)
+            assertTrue(cut.view.microphoneTurn != speech.view.speakerTurn)
+            assertEquals(null, surface.liveAudioSample(speech.view.speakerTurn, 43L))
+            assertEquals(.7f, surface.liveAudioSample(cut.view.microphoneTurn, 42L)?.level)
+            room.view.value = room.view.value.copy(companion = HudCompanionPhase.IDLE)
+            val stop = awaitDocument { it.revision > cut.revision && it.view.companion == HudCompanionPhase.IDLE }
+            assertTrue(listOf(speech, cut, stop).all { it.view.windowId == idle.view.windowId })
+            assertEquals(0L, stop.view.microphoneTurn)
+            assertEquals(null, surface.liveAudioSample(cut.view.microphoneTurn, 44L))
         }
-        val surface = HudProjection(client, flowOf("hud"), menu = flowOf(HudMenuState()),
-            display = flowOf(HudDisplay(layout = HudLayouts.ROKID_CHAT)), apps = flowOf(listOf(room)),
-            send = sent::add, scope = scope, debounceMs = 100)
-        surface.start()
-        awaitDocument { it.view.companion == HudCompanionPhase.IDLE }
-        surface.openApp(room.id)
-        val idle = awaitDocument { stripOf(it).meta.contains("ROOM") }
-        room.view.value = room.view.value.copy(companion = HudCompanionPhase.SPEAKING)
-        val speech = awaitDocument { it.view.companion == HudCompanionPhase.SPEAKING }
-        assertTrue(speech.view.speakerTurn > 0L)
-        assertEquals(0L, speech.view.microphoneTurn)
-        assertEquals(0.3f, surface.liveAudioSample(speech.view.speakerTurn, 41L)?.level)
-        room.speakerLevel.value = 0f
-        assertEquals(0f, surface.liveAudioSample(speech.view.speakerTurn, 42L)?.level)
-        room.view.value = room.view.value.copy(companion = HudCompanionPhase.LISTENING)
-        val cut = awaitDocument { it.revision > speech.revision && it.view.companion == HudCompanionPhase.LISTENING }
-        assertTrue(cut.view.microphoneTurn > 0)
-        assertEquals(0L, cut.view.speakerTurn)
-        assertTrue(cut.view.microphoneTurn != speech.view.speakerTurn)
-        assertEquals(null, surface.liveAudioSample(speech.view.speakerTurn, 43L))
-        assertEquals(.7f, surface.liveAudioSample(cut.view.microphoneTurn, 42L)?.level)
-        room.view.value = room.view.value.copy(companion = HudCompanionPhase.IDLE)
-        val stop = awaitDocument { it.revision > cut.revision && it.view.companion == HudCompanionPhase.IDLE }
-        assertTrue(listOf(speech, cut, stop).all { it.view.windowId == idle.view.windowId })
-        assertEquals(0L, stop.view.microphoneTurn)
-        assertEquals(null, surface.liveAudioSample(cut.view.microphoneTurn, 44L))
-    }
 
     @Test
-    fun `microphone before first words belongs only to the same visible chat and turn`() = runBlocking<Unit> {
-        runtime.saveSettings(GatewaySettings.forGateway(gateway))
-        runtime.connect()
-        withTimeout(5_000) { client.connectionState.first { it is ConnectionState.Connected } }
-        val owner = AttachmentOwner(checkNotNull(client.currentGatewayFingerprint), client.currentSessionKey.value ?: OpenClawClient.MAIN_SESSION)
-        val turns = MutableStateFlow<MeterTurn?>(null)
-        val chosen = MutableStateFlow(HudDisplay(layout = HudLayouts.ROKID_CHAT))
-        val surface = HudProjection(client, peer = flowOf("glasses"), menu = flowOf(HudMenuState()),
-            display = chosen, microphoneTurns = turns,
-            send = sent::add, scope = scope, debounceMs = 10)
-        surface.start()
-        val idle = awaitDocument { it.view.layout == HudLayouts.ROKID_CHAT }
-        turns.value = MeterTurn(7, owner, "phone")
-        val listening = awaitDocument { it.revision > idle.revision && it.view.microphoneTurn == 7L }
-        assertEquals(HudCompanionPhase.LISTENING, listening.view.companion)
-        assertTrue(surface.showsMeter("glasses", 7))
-        assertTrue(!surface.showsMeter("previousHud", 7))
-        chosen.value = chosen.value.copy(layout = HudLayouts.GLANCE)
-        val floating = awaitDocument { it.revision > listening.revision && it.view.layout == HudLayouts.GLANCE }
-        assertEquals(listening.view.windowId, floating.view.windowId)
-        assertEquals(HudCompanionPhase.LISTENING, floating.view.companion)
-        assertEquals(7L, floating.view.microphoneTurn)
-        assertEquals(0L, floating.view.speakerTurn)
-        assertTrue(floating.view.chatHeightControl)
-        assertTrue(listening.view.chatHeader != null)
-        assertEquals(listening.view.chatHeader, floating.view.chatHeader)
-        turns.value = MeterTurn(8, owner.copy(session = "another-session"), "phone")
-        val other = awaitDocument { it.revision > listening.revision && it.view.microphoneTurn == 0L }
-        turns.value = MeterTurn(9, owner, "phone")
-        assertEquals(HudCompanionPhase.IDLE, other.view.companion)
-        val current = awaitDocument { it.revision > other.revision && it.view.microphoneTurn == 9L }
-        surface.openMenu()
-        val controls = awaitDocument { it.revision > current.revision && it.view.microphoneTurn == 9L }
-        assertEquals(HudCompanionPhase.LISTENING, controls.view.companion)
-        surface.openList(HudList.OPTIONS)
-        val menu = awaitDocument { it.revision > controls.revision && it.view.microphoneTurn == 0L }
-        assertEquals(null, menu.view.companion)
-        assertTrue(!surface.showsMeter("glasses", 9))
-        turns.value = null
-        surface.toContent()
-        awaitDocument { it.revision > menu.revision && it.view.microphoneTurn == 0L }
-    }
+    fun `microphone before first words belongs only to the same visible chat and turn`() =
+        runBlocking<Unit> {
+            runtime.saveSettings(GatewaySettings.forGateway(gateway))
+            runtime.connect()
+            withTimeout(5_000) { client.connectionState.first { it is ConnectionState.Connected } }
+            val owner =
+                AttachmentOwner(
+                    checkNotNull(client.currentGatewayFingerprint),
+                    client.currentSessionKey.value ?: OpenClawClient.MAIN_SESSION,
+                )
+            val turns = MutableStateFlow<MeterTurn?>(null)
+            val chosen = MutableStateFlow(HudDisplay(layout = HudLayouts.ROKID_CHAT))
+            val surface =
+                HudProjection(
+                    client,
+                    peer = flowOf("glasses"),
+                    menu = flowOf(HudMenuState()),
+                    display = chosen,
+                    microphoneTurns = turns,
+                    send = sent::add,
+                    scope = scope,
+                    debounceMs = 10,
+                )
+            surface.start()
+            val idle = awaitDocument { it.view.layout == HudLayouts.ROKID_CHAT }
+            turns.value = MeterTurn(7, owner, "phone")
+            val listening = awaitDocument { it.revision > idle.revision && it.view.microphoneTurn == 7L }
+            assertEquals(HudCompanionPhase.LISTENING, listening.view.companion)
+            assertTrue(surface.showsMeter("glasses", 7))
+            assertTrue(!surface.showsMeter("previousHud", 7))
+            chosen.value = chosen.value.copy(layout = HudLayouts.GLANCE)
+            val floating = awaitDocument { it.revision > listening.revision && it.view.layout == HudLayouts.GLANCE }
+            assertEquals(listening.view.windowId, floating.view.windowId)
+            assertEquals(HudCompanionPhase.LISTENING, floating.view.companion)
+            assertEquals(7L, floating.view.microphoneTurn)
+            assertEquals(0L, floating.view.speakerTurn)
+            assertTrue(floating.view.chatHeightControl)
+            assertTrue(listening.view.chatHeader != null)
+            assertEquals(listening.view.chatHeader, floating.view.chatHeader)
+            turns.value = MeterTurn(8, owner.copy(session = "another-session"), "phone")
+            val other = awaitDocument { it.revision > listening.revision && it.view.microphoneTurn == 0L }
+            turns.value = MeterTurn(9, owner, "phone")
+            assertEquals(HudCompanionPhase.IDLE, other.view.companion)
+            val current = awaitDocument { it.revision > other.revision && it.view.microphoneTurn == 9L }
+            surface.openMenu()
+            val controls = awaitDocument { it.revision > current.revision && it.view.microphoneTurn == 9L }
+            assertEquals(HudCompanionPhase.LISTENING, controls.view.companion)
+            surface.openList(HudList.OPTIONS)
+            val menu = awaitDocument { it.revision > controls.revision && it.view.microphoneTurn == 0L }
+            assertEquals(null, menu.view.companion)
+            assertTrue(!surface.showsMeter("glasses", 9))
+            turns.value = null
+            surface.toContent()
+            awaitDocument { it.revision > menu.revision && it.view.microphoneTurn == 0L }
+        }
 
     @Test
     fun `phone speech belongs only to its open Rokid card and never creates glass send controls`() =
@@ -931,8 +1209,17 @@ class HudProjectionTest {
             val owner = AttachmentOwner(checkNotNull(client.currentGatewayFingerprint), key)
             val phone = MutableStateFlow<HudPhoneDictationLine?>(null)
             val chosen = MutableStateFlow(HudDisplay(layout = "rokid_chat"))
-            val surface = HudProjection(client = client, peer = flowOf("glasses"), menu = flowOf(HudMenuState()),
-                display = chosen, phoneDictation = phone, send = sent::add, scope = scope, debounceMs = 10)
+            val surface =
+                HudProjection(
+                    client = client,
+                    peer = flowOf("glasses"),
+                    menu = flowOf(HudMenuState()),
+                    display = chosen,
+                    phoneDictation = phone,
+                    send = sent::add,
+                    scope = scope,
+                    debounceMs = 10,
+                )
             surface.start()
             awaitDocument { it.view.layout == "rokid_chat" }
             phone.value = HudPhoneDictationLine(owner, "Spoken example", true)
@@ -942,31 +1229,60 @@ class HudProjectionTest {
             assertTrue(messagesOf(floating).any { it.text == "Spoken example" && it.own })
             assertEquals(partial.view.windowId, floating.view.windowId)
             assertTrue((partial.root as Panel).children.none { it is com.jsos.core.hud.document.StagedInput })
-            assertTrue(surface.build(client.linkNow().copy(sessionKey = "other"), client.feedNow()).children
-                .filterIsInstance<Message>().none { it.text == "Spoken example" })
-            assertTrue(surface.build(client.linkNow().copy(gatewayFingerprint = "other"), client.feedNow()).children
-                .filterIsInstance<Message>().none { it.text == "Spoken example" })
+            assertTrue(
+                surface
+                    .build(client.linkNow().copy(sessionKey = "other"), client.feedNow())
+                    .children
+                    .filterIsInstance<Message>()
+                    .none { it.text == "Spoken example" },
+            )
+            assertTrue(
+                surface
+                    .build(client.linkNow().copy(gatewayFingerprint = "other"), client.feedNow())
+                    .children
+                    .filterIsInstance<Message>()
+                    .none { it.text == "Spoken example" },
+            )
 
             chosen.value = HudDisplay()
             val classic = awaitDocument { it.revision > partial.revision && it.view.layout == "classic" }
             assertTrue(messagesOf(classic).none { it.text == "Spoken example" })
             chosen.value = HudDisplay(layout = "rokid_chat")
             phone.value = HudPhoneDictationLine(owner, "Spoken example", false)
-            val completed = awaitDocument { it.revision > classic.revision && messagesOf(it).any { row ->
-                row.text == "Spoken example" && row.tier == MessageKind.RECENT } }
+            val completed =
+                awaitDocument {
+                    it.revision > classic.revision &&
+                        messagesOf(it).any { row ->
+                            row.text == "Spoken example" && row.tier == MessageKind.RECENT
+                        }
+                }
             // The identical earlier message is real. Only a matching send ID consumes the preview.
             val id = "dictation-local-echo"
             phone.value = HudPhoneDictationLine(owner, "Spoken example", false, localMessageId = id)
             client.appendLocalMessage(Role.User, "Spoken example", voice = true)
-            fun visibleQuestions() = surface.build(client.linkNow(), client.feedNow()).children
-                .filterIsInstance<Message>().count { it.text == "Spoken example" }
+
+            fun visibleQuestions() =
+                surface
+                    .build(client.linkNow(), client.feedNow())
+                    .children
+                    .filterIsInstance<Message>()
+                    .count { it.text == "Spoken example" }
             assertEquals(2, visibleQuestions())
             assertTrue(client.sendMessage("Spoken example", voice = true, localMessageId = id))
-            assertEquals(id, client.messages.value.last { it.role == Role.User }.id)
+            assertEquals(
+                id,
+                client.messages.value
+                    .last { it.role == Role.User }
+                    .id,
+            )
             assertEquals(2, visibleQuestions())
             phone.value = null
             gateway.pushChatEvent("run-1", "final", "Delivered")
-            val committed = awaitDocument { it.revision > completed.revision && messagesOf(it).any { row -> row.text == "Delivered" } }
+            val committed =
+                awaitDocument {
+                    it.revision > completed.revision &&
+                        messagesOf(it).any { row -> row.text == "Delivered" }
+                }
             assertEquals(2, messagesOf(committed).count { it.text == "Spoken example" })
         }
 
@@ -977,10 +1293,20 @@ class HudProjectionTest {
             runtime.connect()
             withTimeout(5_000) { client.connectionState.first { it is ConnectionState.Connected } }
             runtime.tts.setEnabled(true)
-            val menu = MutableStateFlow(HudMenuState(speaking = true, talkVisualEnabled = false, talkVisualLabel = "Face"))
-            val surface = HudProjection(client = client, peer = flowOf("glasses"), menu = menu,
-                display = flowOf(HudDisplay(layout = "rokid_chat")), reading = runtime.tts.readingSource,
-                queuedReading = runtime.tts.queuedReading, send = sent::add, scope = scope, debounceMs = 10)
+            val menu =
+                MutableStateFlow(HudMenuState(speaking = true, talkVisualEnabled = false, talkVisualLabel = "Face"))
+            val surface =
+                HudProjection(
+                    client = client,
+                    peer = flowOf("glasses"),
+                    menu = menu,
+                    display = flowOf(HudDisplay(layout = "rokid_chat")),
+                    reading = runtime.tts.readingSource,
+                    queuedReading = runtime.tts.queuedReading,
+                    send = sent::add,
+                    scope = scope,
+                    debounceMs = 10,
+                )
             surface.start()
             assertTrue(client.sendMessage("A spoken question", voice = true))
             gateway.awaitRequest(Methods.CHAT_SEND)
@@ -993,12 +1319,25 @@ class HudProjectionTest {
             assertTrue(!read.talkVisual && !read.readingVisual)
             val mouth = awaitDocument { it.revision > text.revision && it.view.companion == HudCompanionPhase.SPEAKING }
             assertEquals(text.view.windowId, mouth.view.windowId)
-            assertEquals(listOf("A spoken question", "An audible reply"), read.children.filterIsInstance<Message>().takeLast(2).map { it.text })
+            assertEquals(
+                listOf(
+                    "A spoken question",
+                    "An audible reply",
+                ),
+                read.children.filterIsInstance<Message>().takeLast(2).map {
+                    it.text
+                },
+            )
             menu.value = menu.value.copy(talkVisualEnabled = true)
             val face = awaitDocument { it.revision > text.revision && (it.root as Panel).readingVisual }
             assertTrue((face.root as Panel).talkVisual)
             runtime.ttsEngine.finish()
-            val back = awaitDocument { it.revision > face.revision && !(it.root as Panel).readingVisual && messagesOf(it).any { row -> row.text == "An audible reply" } }
+            val back =
+                awaitDocument {
+                    it.revision > face.revision &&
+                        !(it.root as Panel).readingVisual &&
+                        messagesOf(it).any { row -> row.text == "An audible reply" }
+                }
             assertEquals(listOf("A spoken question", "An audible reply"), messagesOf(back).takeLast(2).map { it.text })
             assertEquals(HudCompanionPhase.IDLE, back.view.companion)
         }
@@ -1009,10 +1348,16 @@ class HudProjectionTest {
             val peer = MutableStateFlow<String?>(null)
             val chosen = MutableStateFlow(HudDisplay())
             val messages = CopyOnWriteArrayList<HudDocument>()
-            val surface = HudProjection(
-                client = client, peer = peer, menu = flowOf(HudMenuState()),
-                display = chosen, send = messages::add, scope = scope, debounceMs = 10,
-            )
+            val surface =
+                HudProjection(
+                    client = client,
+                    peer = peer,
+                    menu = flowOf(HudMenuState()),
+                    display = chosen,
+                    send = messages::add,
+                    scope = scope,
+                    debounceMs = 10,
+                )
             client.appendLocalMessage(Role.Assistant, "Same conversation", voice = false)
             surface.start()
             chosen.value = chosen.value.copy(layout = "focus")
@@ -1074,5 +1419,149 @@ class HudProjectionTest {
             val first = awaitDocument { true }
             assertTrue((first.root as Panel).children.none { it is ListPanel })
             assertEquals(Pulse.READY, stripOf(first).pulse)
+        }
+
+    @Test fun followUpCannotClipTheLastAssistantAnswer() =
+        runBlocking<Unit> {
+            runtime.saveSettings(GatewaySettings.forGateway(gateway))
+            runtime.connect()
+            withTimeout(5_000) { client.connectionState.first { it is ConnectionState.Connected } }
+            client.loadHistory()
+            val chosen = MutableStateFlow(HudDisplay(layout = HudLayouts.ROKID_CHAT))
+            val surface =
+                HudProjection(
+                    client,
+                    flowOf("glasses"),
+                    menu = flowOf(HudMenuState()),
+                    display = chosen,
+                    send = sent::add,
+                    scope = scope,
+                    debounceMs = 10,
+                )
+            surface.start()
+            assertTrue(client.sendMessage("Count"))
+            gateway.pushChatEvent("run-1", "delta", "First")
+            awaitDocument { messagesOf(it).any { row -> row.text == "First" } }
+            assertTrue(
+                client.sendMessage(
+                    "Next",
+                    localMessageId = null,
+                    queueMode = com.jsos.core.openclaw.ChatQueueMode.FollowUp,
+                ),
+            )
+            val body =
+                "first paragraph\n\n" + "middle ".repeat(1700).trimEnd() + "\n\nhttps://example.org/check final mark"
+            gateway.pushChatEvent("run-1", "delta", "First still growing")
+            awaitDocument {
+                messagesOf(it).any { row ->
+                    row.text == "First still growing" &&
+                        row.tier == MessageKind.STREAMING
+                }
+            }
+            gateway.pushChatEvent("run-1", "final", body)
+            val doc =
+                awaitDocument {
+                    messagesOf(it).any { row ->
+                        row.text.endsWith("final mark") &&
+                            row.tier == MessageKind.RECENT
+                    }
+                }
+            assertEquals(
+                body,
+                messagesOf(doc).filter { !it.own && it.tier == MessageKind.RECENT }.joinToString("") { it.text },
+            )
+            chosen.value = HudDisplay(layout = HudLayouts.GLANCE)
+            val free = awaitDocument { it.view.layout == HudLayouts.GLANCE }
+            assertEquals(
+                body,
+                messagesOf(free).filter { !it.own && it.tier == MessageKind.RECENT }.joinToString("") { it.text },
+            )
+        }
+
+    // Match Core's single dispatcher. A sender can expose the document before publish()
+    // commits olderReplyPage. A ring action on a second thread can then skip a page.
+    @Test fun followUpHistoryRetainsOlderAnswerAndRingCanReadBothDirections() =
+        runBlocking<Unit>(scope.coroutineContext.minusKey(kotlinx.coroutines.Job)) {
+            val long = "Grüße aus dem Café 🌍 und zurück.\n\n".repeat(2200) + "END A"
+            val latest = "B".repeat(6000) + "END B"
+            gateway.history =
+                listOf(
+                    FakeGateway.historyMessage("assistant", long, 11),
+                    FakeGateway.historyMessage("user", "Second", 12),
+                    FakeGateway.historyMessage("assistant", latest, 13),
+                )
+            runtime.saveSettings(GatewaySettings.forGateway(gateway))
+            runtime.connect()
+            withTimeout(5_000) { client.connectionState.first { it is ConnectionState.Connected } }
+            client.loadHistory()
+            val surface =
+                HudProjection(
+                    client,
+                    flowOf("glasses"),
+                    menu = flowOf(HudMenuState()),
+                    display = flowOf(HudDisplay(layout = HudLayouts.GLANCE)),
+                    send = sent::add,
+                    scope = scope,
+                    debounceMs = 10,
+                )
+            surface.start()
+            val first = awaitDocument { messagesOf(it).any { row -> row.text.endsWith("END B") } }
+            // Older history may first have to be admitted into the phone's conversation window.
+            var doc = first
+
+            fun body(frame: HudDocument) = messagesOf(frame).filter { !it.own }.joinToString("") { it.text }
+            var result = body(doc)
+            for (i in 0 until 12) {
+                if (result.length >= long.length + latest.length) break
+                val previous = doc
+                assertTrue(surface.older())
+                doc = awaitDocument { it.revision > previous.revision && body(it) != body(previous) }
+                val part = body(doc)
+                result = if (part.endsWith(result)) part else part + result
+            }
+            assertEquals(long.length + latest.length, result.length)
+            assertEquals(long + latest, result)
+            assertTrue(surface.newer())
+            assertTrue(surface.newest() || body(sent.last()).endsWith("END B"))
+            assertTrue(body(sent.last()).endsWith("END B"))
+        }
+
+    @Test fun spokenShowChatLeavesTheHeadWithoutChangingSessionOrListening() =
+        runBlocking<Unit> {
+            gateway.history = listOf(FakeGateway.historyMessage("assistant", "Before switching", 1))
+            runtime.saveSettings(GatewaySettings.forGateway(gateway))
+            runtime.connect()
+            withTimeout(5_000) { client.messages.first { it.any { row -> row.content == "Before switching" } } }
+            val selection = client.selectionStamp
+            val surface =
+                HudProjection(
+                    client,
+                    flowOf("hud"),
+                    menu = flowOf(HudMenuState(photoAnalysisAvailable = true, continuousListening = true)),
+                    display = flowOf(HudDisplay(layout = HudLayouts.GLANCE, menuStyle = HudMenuStyles.ARC)),
+                    send = sent::add,
+                    scope = scope,
+                    debounceMs = 5,
+                )
+            surface.start()
+            awaitDocument { it.view.segmentedLauncher }
+            surface.showChat()
+            surface.openBelowMenu()
+            surface.toggleVoiceView()
+            val head = awaitDocument { it.view.voiceOnly }
+            client.appendLocalMessage(Role.Assistant, "Updated answer")
+            awaitDocument { it.view.voiceOnly && messagesOf(it).any { row -> row.text == "Updated answer" } }
+            surface.revealChatPanel()
+            val restored =
+                awaitDocument {
+                    it.revision > head.revision &&
+                        !it.view.voiceOnly &&
+                        messagesOf(it).any { row -> row.text == "Updated answer" }
+                }
+            assertEquals(HudLayouts.GLANCE, restored.view.layout)
+            assertEquals(head.view.windowId, restored.view.windowId)
+            assertEquals(selection, client.selectionStamp)
+            assertTrue(restored.view.continuousListening)
+            assertTrue(gateway.chatSends.isEmpty())
         }
 }

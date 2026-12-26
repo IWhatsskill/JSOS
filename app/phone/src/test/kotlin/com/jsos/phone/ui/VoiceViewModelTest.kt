@@ -95,17 +95,17 @@ class VoiceViewModelTest {
             withTimeout(5_000) { vm.state.first { it.engineStatus == "READY" } }
             gateway.acknowledgeChatSend = false
             assertTrue(vm.listenOnce())
-            runtime.speech.deliver(SpeechResult.Text("Hallo Jarvis"))
+            runtime.speech.deliver(SpeechResult.Text("Hallo JSOS"))
             val request = gateway.awaitRequest(Methods.CHAT_SEND)
             val line = checkNotNull(runtime.phoneDictationPreview.state.value)
             val echoId = checkNotNull(line.localMessageId)
-            assertEquals("Hallo Jarvis", line.text)
+            assertEquals("Hallo JSOS", line.text)
             assertFalse(line.listening)
             assertTrue(client.messages.value.none { it.id == echoId })
             val requestId = request.getValue("id").jsonPrimitive.content
             gateway.pushRaw("""{"type":"res","id":"$requestId","ok":true,"payload":{"runId":"run-1"}}""")
             withTimeout(5_000) { runtime.phoneDictationPreview.state.first { it == null } }
-            assertEquals("Hallo Jarvis", client.messages.value.single { it.id == echoId }.content)
+            assertEquals("Hallo JSOS", client.messages.value.single { it.id == echoId }.content)
         }
 
     @Test
@@ -126,6 +126,11 @@ class VoiceViewModelTest {
             assertEquals(null, runtime.phoneDictationPreview.state.value)
             runtime.speech.deliver(SpeechResult.Text("take photo"))
             assertEquals(null, runtime.phoneDictationPreview.state.value)
+            val stage = checkNotNull(runtime.pendingGlassesResult)
+            assertTrue(client.messages.value.isEmpty())
+            client.disconnect()
+            assertFalse(stage(com.jsos.phone.core.StagedPhoto(com.jsos.core.openclaw.ImageAttachment("YQ==", "probe.jpg"))))
+            assertTrue(runtime.phonePhotoDrafts.photos.value.isEmpty())
         }
 
     @Test

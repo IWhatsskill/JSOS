@@ -42,6 +42,9 @@ class FakeTalkAudioOutput : TalkAudioOutput {
     val starts = AtomicInteger(0)
     val stops = AtomicInteger(0)
 
+    @Volatile var buffered = false
+    override fun hasPendingAudio() = buffered
+
     override fun start() {
         starts.incrementAndGet()
     }
@@ -51,6 +54,7 @@ class FakeTalkAudioOutput : TalkAudioOutput {
     }
 
     override fun clear() {
+        buffered = false
         clears.incrementAndGet()
     }
 

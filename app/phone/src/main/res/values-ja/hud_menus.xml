@@ -1,0 +1,22 @@
+<resources>
+    <string name="hint_new">+ 新規</string>
+    <string name="hint_session">新しいセッション</string>
+    <string name="hint_show">セッションを表示</string>
+    <string name="hint_hidden">非表示を表示</string>
+    <string name="hint_exit">JSOS を終了</string>
+    <string name="hint_again">ダブルタップで終了</string>
+    <string name="hint_cancel">他の操作でキャンセル</string>
+    <string name="hint_list">スワイプ・タップ・2回で戻る</string>
+    <string name="hint_confirm">スワイプで読む・タップで確定</string>
+    <string name="hint_begin">会話の開始</string>
+    <string name="hint_handoff">チャットを共有</string>
+    <string name="hint_stop">停止</string>
+    <string name="hint_auto">自動</string>
+    <string name="hint_ask">確認</string>
+    <string name="hint_notify">新しい通知</string>
+    <string name="hint_from_agent">エージェント</string>
+    <string name="hint_from_host">ホスト</string>
+    <string name="hint_from_dir">フォルダ</string>
+    <string name="hint_review_wait">Core で確認</string>
+    <string name="hint_reply_error">未確認の決定</string>
+</resources>

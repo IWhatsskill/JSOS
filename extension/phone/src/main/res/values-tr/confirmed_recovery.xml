@@ -1,0 +1,7 @@
+<resources>
+    <string name="storage_unreadable">Depolama okunamıyor</string>
+    <string name="storage_start">Baştan başla</string>
+    <string name="storage_keep">Önceki veriler saklansın ve yeniden başlansın mı? Görüntüler cihazda kalır.</string>
+    <string name="storage_confirm">Sakla ve başla</string>
+    <string name="storage_retry">Veriler değişti veya kullanılamıyor. Sayfayı yeniden aç.</string>
+</resources>

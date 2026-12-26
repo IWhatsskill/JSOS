@@ -55,6 +55,8 @@ internal class HudDictationCapture(private val speech: SpeechRecognition, privat
         else speech.listenWithLevel(language, receiveLevel, partial, finished)
     }
 
+    fun finishDraft(): Boolean = speech.finishDraft()
+
     fun stop() {
         generation.incrementAndGet()
         meter.end(meterTurn.getAndSet(null))

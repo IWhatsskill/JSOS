@@ -1,0 +1,4 @@
+<resources>
+    <string name="pause_input">음성 전송 일시중지</string>
+    <string name="resume_input">음성 전송 재개</string>
+</resources>

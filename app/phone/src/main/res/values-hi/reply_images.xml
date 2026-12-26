@@ -1,0 +1,8 @@
+<resources>
+    <string name="reply_picture">चित्र %1$d</string>
+    <string name="reply_picture_loading">चित्र लोड हो रहा है…</string>
+    <string name="reply_picture_retry">चित्र उपलब्ध नहीं है · फिर कोशिश करें</string>
+    <string name="reply_picture_close">बंद करें</string>
+    <string name="reply_picture_on_phone">चित्र · Core</string>
+    <string name="reply_picture_unavailable">चित्र उपलब्ध नहीं है</string>
+</resources>

@@ -84,7 +84,23 @@ private fun PhoneThemeContent(
         LocalPhoneWorld provides world,
         LocalSelectPhoneWorld provides onSelectWorld,
     ) {
-        MaterialTheme(colorScheme = scheme, typography = Typography(), content = content)
+        MaterialTheme(
+            colorScheme = scheme,
+            typography =
+                Typography(
+                    bodyLarge = typography.body,
+                    bodyMedium = typography.body,
+                    bodySmall = typography.bodySmall,
+                    titleLarge = typography.brand,
+                    titleMedium = typography.cardTitle,
+                    labelLarge = typography.button,
+                ),
+        ) {
+            CompositionLocalProvider(
+                androidx.compose.material3.LocalContentColor provides colors.text,
+                content = content,
+            )
+        }
     }
 }
 

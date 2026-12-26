@@ -86,6 +86,7 @@ data class HelloBody(
     val watchPulse: Boolean = false,
     val ringMetrics: Boolean = false,
     val microphoneLevel: Boolean = false,
+    val hudActionsV2: Boolean = false,
 ) {
     fun accepts(other: HelloBody): Boolean = other.protocol.major == protocol.major
 }

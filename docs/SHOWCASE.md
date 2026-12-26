@@ -8,6 +8,32 @@ The gallery uses native Android UI renders with demo data. The agent and model n
 
 ![The same release review session in JSOS Core, HUD, and Watch](images/v2-hero.webp)
 
+## Change a plan mid-reply
+
+The walking route is still coming in. The train question is queued for later. The text in the composer adds a time limit to the walk when you tap **Steer reply**.
+
+<img src="../design/phone/src/test/roborazzi/com.jsos.design.phone.screens.ChatScreenScreenshotTest.steerDuringReply.png" alt="Core showing separate Steer reply and Stop reply controls and a queued question" width="320">
+
+On the glasses, a check mark means that setting is in effect. Here, alerts are still on. The ring has moved the outline to **1 hour**. One tap will start the quiet period.
+
+<img src="../design/hud/src/test/roborazzi/com.jsos.design.hud.render.HudDocumentRendererTest.rendersQuietHours.png" alt="Do not disturb with Off checked and 1 hour highlighted on the HUD" width="420">
+
+[Try the controls](GETTING_STARTED.md#while-an-answer-is-coming-in)
+
+## Read a chart on the go
+
+Here the agent checked a week of rides. Tap **Tool activity** in Core to see which command produced the chart. The skipped step is marked separately. The glasses show the chart in green, with the answer underneath it.
+
+<table>
+<tr>
+<td align="center"><img src="images/v2-tool-activity.png" alt="The expanded tool activity and weekly chart in Core" width="265"></td>
+<td align="center"><img src="images/v2-image-reply.png" alt="A weekly ride chart and its caption in Rokid Chat" width="310"></td>
+<td align="center"><img src="images/v2-image-open.png" alt="The chart and caption in Open view without a frame" width="310"></td>
+</tr>
+</table>
+
+[How to open a picture or inspect a tool call](GETTING_STARTED.md#inspect-a-reply)
+
 ## Compare Core color themes
 
 In **Core → Settings → Appearance**, use **Color theme** to choose **Absolutely**, **Polarlicht**, **Aprikose**, or **Kobalt**. Absolutely is the default dark theme with a warm accent. Polarlicht uses teal, Aprikose uses a light warm palette, and Kobalt pairs a deep blue base with lime accents. Each screenshot shows the same chat.

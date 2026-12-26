@@ -1,0 +1,22 @@
+<resources>
+    <string name="hint_queue">تعذرت قراءة القائمة. راجع المحادثة قبل الإرسال مجددًا.</string>
+    <string name="hint_phone_voice">يُستخدم صوت الهاتف</string>
+    <string name="hint_ring_search">جارٍ البحث عن R08. أبقه قريبًا.</string>
+    <string name="hint_ring_drop">جارٍ إلغاء اقتران R08</string>
+    <string name="hint_ring_fail">لم يتأكد إلغاء الاقتران</string>
+    <string name="hint_ring_done">تم إلغاء اقتران R08</string>
+    <string name="hint_dark_need">فعّل التحكم الصوتي أولًا</string>
+    <string name="hint_dark_ack">تحقق باستخدام الخاتم</string>
+    <string name="hint_mic_check">الصوت متوقف. تحقق من الميكروفون.</string>
+    <string name="hint_unavailable">غير متاح هنا</string>
+    <string name="hint_connect">اتصل بالمحادثة أولًا</string>
+    <string name="hint_mic_busy">أوقف الميكروفون أولًا</string>
+    <string name="hint_draft">أرسل المسودة أو امسحها</string>
+    <string name="hint_stop_menu">الاستماع نشط. أوقفه من القائمة.</string>
+    <string name="hint_allow_mic">اسمح بالميكروفون في Core</string>
+    <string name="hint_speech_missing">التعرف الصوتي غير متاح</string>
+    <string name="hint_speech_fail">فشل الإملاء</string>
+    <string name="hint_send_retry">فشل الإرسال. راجع المحادثة.</string>
+    <string name="hint_live_fail">تعذر تشغيل Live Talk</string>
+    <string name="hint_audio_link">تحقق من صوت النظارة</string>
+</resources>

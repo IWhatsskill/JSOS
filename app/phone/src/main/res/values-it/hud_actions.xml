@@ -1,0 +1,20 @@
+<resources>
+    <string name="hint_retry_draft">Salva o svuota la bozza prima di riprovare.</string>
+    <string name="hint_sending">Invio. Bozza conservata.</string>
+    <string name="hint_send_saved">Riprova nella chat originale.</string>
+    <string name="hint_app_name">Indica l’app</string>
+    <string name="hint_slot">Indica app e profilo</string>
+    <string name="hint_name_conflict">Più app corrispondono</string>
+    <string name="hint_app_start">Avvio richiesto</string>
+    <string name="hint_no_panel">Nessuna chat visibile</string>
+    <string name="hint_end_read">Lettura terminata</string>
+    <string name="hint_closed">JSOS chiuso</string>
+    <string name="hint_live_on">Live Talk attivo</string>
+    <string name="hint_live_off">Live Talk disattivo</string>
+    <string name="hint_no_sessions">Nessuna sessione</string>
+    <string name="hint_no_models">Nessun modello</string>
+    <string name="hint_gateway">Gateway cambiato</string>
+    <string name="hint_changed">Connessione o chat cambiata</string>
+    <string name="hint_saved_error">Salvato, in attesa</string>
+    <string name="hint_photo_unstaged">Chat cambiata o limite di foto</string>
+</resources>

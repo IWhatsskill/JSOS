@@ -1,0 +1,22 @@
+<resources>
+    <string name="hint_new">+ 新建</string>
+    <string name="hint_session">新会话</string>
+    <string name="hint_show">显示会话</string>
+    <string name="hint_hidden">显示隐藏项</string>
+    <string name="hint_exit">退出 JSOS</string>
+    <string name="hint_again">双击退出</string>
+    <string name="hint_cancel">其他操作取消</string>
+    <string name="hint_list">滑动 · 点按 · 双击返回</string>
+    <string name="hint_confirm">滑动阅读 · 点击确认</string>
+    <string name="hint_begin">对话开始</string>
+    <string name="hint_handoff">分享聊天</string>
+    <string name="hint_stop">停止</string>
+    <string name="hint_auto">自动</string>
+    <string name="hint_ask">询问</string>
+    <string name="hint_notify">新消息</string>
+    <string name="hint_from_agent">智能体</string>
+    <string name="hint_from_host">主机</string>
+    <string name="hint_from_dir">目录</string>
+    <string name="hint_review_wait">在 Core 中查看</string>
+    <string name="hint_reply_error">未确认决定</string>
+</resources>

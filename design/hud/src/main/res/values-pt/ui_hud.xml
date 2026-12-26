@@ -45,4 +45,5 @@
     <string name="hud_render_height_selected">Altura do chat · %1$s</string>
     <string name="hud_render_send_hint">Toque para enviar · Toque duplo para cancelar</string>
     <string name="hud_render_settings_hint">Deslize · Toque · Toque duas vezes para voltar</string>
+    <string name="hud_render_route_active">Rota ativa</string>
 </resources>

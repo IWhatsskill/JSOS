@@ -17,6 +17,23 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class HudDisplayStoreTest {
     @Test
+    fun workModeSurvivesReopeningAndInvalidSettingsAreSafe() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = context.getSharedPreferences("jsos_hud", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        val store = HudDisplayStore(context)
+        val before = store.display.copy(showOwn = false, position = ViewPosition.BOTTOM)
+        assertEquals(com.jsos.core.hud.document.HudWorkMode.BRIEF, before.workMode)
+        for (mode in com.jsos.core.hud.document.HudWorkMode.entries) {
+            val next = before.copy(workMode = mode)
+            store.display = next
+            assertEquals(next, HudDisplayStore(context).display)
+        }
+        prefs.edit().putString("work_mode", "future-mode").commit()
+        assertEquals(before, store.display)
+    }
+
+    @Test
     fun onlyAMissingSizeDefaultsToCompactAndSavedSizesArePreservedAtEveryHeight() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val prefs = context.getSharedPreferences("jsos_hud", Context.MODE_PRIVATE)

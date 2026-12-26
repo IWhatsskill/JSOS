@@ -21,6 +21,7 @@ import com.jsos.transport.rokid.DiscoveredGlasses
 import com.jsos.transport.rokid.HiRokidAuthorization
 import com.jsos.transport.rokid.HudLinkState
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -68,6 +69,7 @@ class SettingsViewModel(
         val wake: Boolean = true,
         val brightness: Int = 0,
         val darkHudVoice: Boolean = false,
+        val quietUntil: Long = 0L,
     )
 
     /** 2.x's retry line: which attempt and in how many seconds, ticking while one waits. */
@@ -94,15 +96,30 @@ class SettingsViewModel(
         combine(
             combine(runtime.hudLink, runtime.hud.keys, keysEdit, ::Triple),
             combine(runtime.hud.carrier, runtime.hud.devices, runtime.hud.scanning, ::Triple),
-            deployState,
+            combine(deployState, runtime.hud.quietUntil, ::Pair),
             combine(runtime.hud.wakeOnStream, runtime.hud.brightness, runtime.hud.darkHudVoice, ::Triple),
-        ) { (link, keys, edit), (carrier, devices, scanning), busy, (wake, brightness, darkHudVoice) ->
-            HudSnapshot(link, keys, edit, carrier, devices, scanning, busy, wake, brightness, darkHudVoice)
+        ) { (link, keys, edit), (carrier, devices, scanning), (busy, until), (wake, brightness, darkHudVoice) ->
+            HudSnapshot(link, keys, edit, carrier, devices, scanning, busy, wake, brightness, darkHudVoice, until)
         }
+
+    private val recoveryFailed = MutableStateFlow(false)
+    private var recovering = false
+
+    fun recoverDevice() {
+        if (recovering || runtime.identityReadFailures.value < 2) return
+        recovering = true
+        viewModelScope.launch {
+            try {
+                recoveryFailed.value = !runtime.recoverDeviceIdentity()
+            } finally {
+                recovering = false
+            }
+        }
+    }
 
     val state: StateFlow<SettingsUiState> =
         combine(
-            runtime.client.connectionState,
+            combine(runtime.client.connectionState, runtime.identityReadFailures, recoveryFailed, ::Triple),
             runtime.settings,
             combine(draft, retryLine, runtime.client.sessionListProblem, ::Triple),
             runtime.tts.enabled,
@@ -112,7 +129,7 @@ class SettingsViewModel(
             viewModelScope,
             SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
             settingsState(
-                runtime.client.connectionState.value,
+                Triple(runtime.client.connectionState.value, runtime.identityReadFailures.value, false),
                 runtime.settings.value,
                 Triple(draft.value, null, runtime.client.sessionListProblem.value),
                 runtime.tts.enabled.value,
@@ -127,6 +144,7 @@ class SettingsViewModel(
                     runtime.hud.wakeOnStream.value,
                     runtime.hud.brightness.value,
                     runtime.hud.darkHudVoice.value,
+                runtime.hud.quietUntil.value,
                 ),
             ),
         )
@@ -175,7 +193,7 @@ class SettingsViewModel(
     fun setLanguage(id: String) {
         if (LANGUAGES.none { it.first == id }) return
         val current = runtime.settings.value
-        if (current.locale != id) runtime.saveSettings(current.copy(locale = id))
+        if (current.locale != id) runtime.setRecognitionLocale(id)
     }
 
     private fun rows(stored: GatewaySettings): List<SettingsRowState> {
@@ -273,12 +291,13 @@ class SettingsViewModel(
     fun cancelInstallHud() = runtime.hud.cancelInstallHud()
 
     private fun settingsState(
-        connection: ConnectionState,
+        link: Triple<ConnectionState, Int, Boolean>,
         stored: GatewaySettings,
         editAndRetry: Triple<GatewaySettings?, String?, String?>,
         speak: Boolean,
         hud: HudSnapshot,
     ): SettingsUiState {
+        val (connection, failures, failed) = link
         val (edit, retry, listProblem) = editAndRetry
         val form = edit ?: stored
         val (status, tone) = statusChip(connection, stored.isConfigured)
@@ -301,6 +320,8 @@ class SettingsViewModel(
                     token = form.token,
                     status = status,
                     tone = tone,
+                    identityFailures = if (connected == null) failures else 0,
+                    identityRepairFailed = failed && failures > 0,
                     deviceId = runtime.deviceId.take(DEVICE_ID_CHARS),
                     transport = transport,
                     connected = connected != null,
@@ -355,6 +376,7 @@ class SettingsViewModel(
             deploying = hud.deployment.running,
             deploymentMessage = hud.deployment.message,
             wakeOnStream = hud.wake,
+            quietUntil = hud.quietUntil,
             darkHudVoice = hud.darkHudVoice,
             // Only the direct link can set the brightness (2.x did it through the CXR SDK).
             brightness = hud.brightness.takeIf { hud.carrier == CarrierKind.DIRECT },

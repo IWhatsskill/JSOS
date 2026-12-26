@@ -1,0 +1,21 @@
+<resources>
+    <string name="hint_connect_photo">اربط النظارة والمحادثة</string>
+    <string name="hint_taking">جارٍ التصوير</string>
+    <string name="hint_busy">الكاميرا مشغولة</string>
+    <string name="hint_capture_fail">تعذر التصوير</string>
+    <string name="hint_photo_changed">أُلغيت الصورة لتغير المحادثة</string>
+    <string name="hint_photo_fail">لم تُرسل الصورة</string>
+    <string name="hint_sent">تم إرسال الصورة للتحليل</string>
+    <string name="hint_ready">الصورة جاهزة</string>
+    <string name="hint_full">حافظة الصور ممتلئة</string>
+    <string name="hint_requested">طُلبت صورة</string>
+    <string name="hint_cam_off">الكاميرا غير متصلة</string>
+    <string name="hint_hud_wait">الشاشة غير جاهزة</string>
+    <string name="hint_card">أجب عن السؤال أولًا</string>
+    <string name="hint_brightness">السطوع</string>
+    <string name="hint_saved">حُفظ عند التنشيط</string>
+    <string name="hint_applied">أُرسل إلى النظارة</string>
+    <string name="hint_missing">غير متاح</string>
+    <string name="hint_pin">طُلب التثبيت</string>
+    <string name="hint_unpin">طُلب إلغاء التثبيت</string>
+</resources>

@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.os.BatteryManager
 import android.os.Bundle
 import android.os.PowerManager
+import android.provider.Settings
 import android.os.SystemClock
 import android.util.Log
 import android.view.InputDevice
@@ -107,6 +108,15 @@ class HudActivity : ComponentActivity() {
     private var woke by mutableStateOf(false)
     private var wakeLabel by mutableStateOf<String?>(null)
     private var ringSleeping by mutableStateOf(false)
+    private val darkMenu by lazy { DarkCarousel(lifecycleScope) }
+    private var navigationSleeping by mutableStateOf(false)
+    private val navigationIdle by lazy {
+        HudNavigationIdle(
+            lifecycleScope,
+            timeoutMs = { Settings.System.getLong(contentResolver, Settings.System.SCREEN_OFF_TIMEOUT, 10_000L) },
+            present = { navigationSleeping = it },
+        )
+    }
     private var visualResumed by mutableStateOf(false)
     private var wokeTimer: Job? = null
     private val pinState by lazy { ViewModelProvider(this)[HudChatPinState::class.java] }
@@ -236,7 +246,8 @@ class HudActivity : ComponentActivity() {
         RingTaps(lifecycleScope, windowMs = RING_TAP_WINDOW_MS, onSequenceStart = {
             ringPrompt = renderedPrompt
             ringWindow = visibleRingWindow()
-            ringAppNotice = renderedAppNotice
+            ringAppNotice?.slot?.cancelGesture()
+            ringAppNotice = renderedAppNotice?.also { it.slot.beginGesture(it.id) }
             ringChatPhoto = displayedChatPhoto
             ringHeightTarget = displayedHeightTarget
             ringHeightMode = heightEditor.mode
@@ -273,13 +284,33 @@ class HudActivity : ComponentActivity() {
         if (closing) return
         val kind = gesture.toInputKind(source)
         if (hudApp.manualDark.value) {
+            if (hudApp.darkTools && !camera.presentation.value.active) {
+                when (gesture) {
+                    Gesture.SWIPE_FORWARD, Gesture.SWIPE_BACKWARD -> {
+                        darkMenu.swipe(gesture == Gesture.SWIPE_FORWARD)
+                        return
+                    }
+                    Gesture.TAP -> {
+                        val controls = hudApp.darkControls.value.takeIf { link.state.value is LinkState.Ready }
+                        darkMenu.tap(controls) { hudApp.setManualDark(false) }?.let {
+                            link.sendInput(HudInputKinds.DARK_CHOICE, HudInputSources.HUD, darkChoice = it)
+                        }
+                        return
+                    }
+                    else -> darkMenu.close()
+                }
+            }
             if (kind == HudInputKinds.VOICE || (source == HudInputSources.RING && kind == HudInputKinds.BACK)) {
                 val sent = link.sendInput(HudInputKinds.DARK_VOICE, source)
                 log("hud dark voice sent=$sent")
             }
             return
         }
-        if (revealHud()) return
+        if (revealHud()) {
+            keepScreenOn(document?.isLive() == true)
+            return
+        }
+        if (navigationIdle.onInput()) return
         val shown = document ?: LinkStatusDocument.build(link.state.value, BuildConfig.VERSION_NAME)
         val scopedList = shown.card ?: shown.handoffPanel
         if (scopedList != null && (link.state.value as? LinkState.Ready)?.peer?.scopedPromptInput == false) {
@@ -430,11 +461,11 @@ class HudActivity : ComponentActivity() {
         ready: LinkState.Ready?,
         action: String,
     ) {
-        if (target != renderedAppNotice || target.windowId != shown.view.windowId ||
+        if (target.slot !== renderedAppNotice?.slot || target.windowId != shown.view.windowId ||
             ready?.peer?.session != target.owner || link.localSession != target.peer ||
             !showsActionableAppNotice(shown) || !power.isInteractive || !visualResumed ||
             camera.presentation.value.active || heightEditor.mode != ChatHeightMode.CHAT ||
-            !target.slot.isActionable(target.id)
+            !target.slot.canFinish(target.id)
         ) return
         if (link.sendInput(action, HudInputSources.RING, noticeId = target.id)) {
             target.slot.consume(target.id, slideAway = action == HudInputKinds.APP_NOTICE_DISMISS)
@@ -455,11 +486,22 @@ class HudActivity : ComponentActivity() {
         val started = ringWindow ?: return
         if (started != visibleRingWindow()) {
             ring.cancel()
+            ringAppNotice?.slot?.cancelGesture()
+            ringAppNotice = null
             ringWindow = null
         }
     }
 
     private fun onRing(gesture: RingGesture) {
+        try {
+            finishRing(gesture)
+        } finally {
+            ringAppNotice?.slot?.cancelGesture()
+            ringAppNotice = null
+        }
+    }
+
+    private fun finishRing(gesture: RingGesture) {
         if (closing || !visualResumed || ringWindow != visibleRingWindow()) return
         when (gesture) {
             RingGesture.SWIPE_FORWARD -> report(Gesture.SWIPE_FORWARD, HudInputSources.RING, ringPrompt)
@@ -480,7 +522,7 @@ class HudActivity : ComponentActivity() {
 
     private fun enterRingSleep() {
         heightEditor.cancel()
-        if (HudPrefs.darkVoiceEnabled(this)) {
+        if (hudApp.darkTools || hudApp.spokenDark.value || HudPrefs.darkVoiceEnabled(this)) {
             ringSleeping = false
             hudApp.setManualDark(!hudApp.manualDark.value)
         } else {
@@ -494,6 +536,7 @@ class HudActivity : ComponentActivity() {
         wokeTimer?.cancel()
         woke = false
         wakeLabel = null
+        keepScreenOn(document?.isLive() == true)
     }
 
     private fun runTapAction(
@@ -682,7 +725,7 @@ class HudActivity : ComponentActivity() {
         keepScreenOn(incoming.isLive())
         // Reply notifications come from the live gateway event. Rendering snapshots (including
         // weather, route, history and recovery) has no power side effect.
-        if (newCard) {
+        if (newCard && !hudApp.quiet.value) {
             ringSleeping = false
             camera.reveal()
             val wasDark = !power.isInteractive
@@ -794,7 +837,7 @@ class HudActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null && intent.isLauncherEntry()) chatLaunch.request()
+        if (savedInstanceState == null && intent.isLauncherEntry() && !hudApp.replyOwnsLaunch()) chatLaunch.request()
         ContextCompat.registerReceiver(
             this,
             deviceEvents,
@@ -809,6 +852,7 @@ class HudActivity : ComponentActivity() {
         lifecycleScope.launch {
             var wasDark = hudApp.manualDark.value
             hudApp.manualDark.collect { dark ->
+                darkMenu.close()
                 if (dark) {
                     heightEditor.cancel()
                     updateChatPin(false)
@@ -830,6 +874,7 @@ class HudActivity : ComponentActivity() {
         // A reconnected Core numbers its documents from one again; follow its session.
         lifecycleScope.launch {
             link.state.collect { state ->
+                darkMenu.close()
                 val session = (state as? LinkState.Ready)?.peer?.session
                 if (session != displayedHeightTarget?.peer) heightEditor.show(null)
                 if (session != null) gate.onPeer(session)
@@ -848,7 +893,7 @@ class HudActivity : ComponentActivity() {
                 base = null
                 unanswered.clear()
                 keepScreenOn(false)
-                if (!hudApp.manualDark.value) wake.nudge()
+                if (!hudApp.quiet.value && !hudApp.manualDark.value) wake.nudge()
                 log("phone link lost, link state updated")
             }
         }
@@ -883,6 +928,22 @@ class HudActivity : ComponentActivity() {
                         log("exit confirmed, closing")
                         closeHud()
                     }
+                    HudCommandKinds.VOICE_DARK_SET -> {
+                        val ready = link.state.value as? LinkState.Ready ?: return@collect
+                        val dark = HudCommandKinds.voiceDisplayTarget(
+                            command.value, ready.peer.session, link.localSession,
+                        ) ?: return@collect
+                        if (dark && (!visualResumed || closing || !power.isInteractive)) {
+                            hudApp.setSpokenDark(false)
+                            return@collect
+                        }
+                        if (!dark) {
+                            ringSleeping = false
+                            navigationIdle.onInput()
+                            wake.nudge()
+                        }
+                        hudApp.setSpokenDark(dark)
+                    }
                     HudCommandKinds.OPEN_APP -> openLauncherApp(command.value)
                     HudCommandKinds.CHAT_PIN_SET -> command.chatPin?.let(::setVisibleChatPin)
                     HudCommandKinds.BRIGHTNESS_STEP -> {
@@ -903,6 +964,10 @@ class HudActivity : ComponentActivity() {
                 hudApp.replyWakeNotice.collect { notice ->
                     if (notice != null && !closing && hudApp.consumeReplyWakeNotice(notice)) {
                         ringSleeping = false
+                        if (notice.routed) {
+                            chatConversation.followOnOpen()
+                            conversationScope?.launch { chatConversation.toEnd() }
+                        }
                         showWoke(notice.label)
                         log("reply wake notice shown")
                     }
@@ -940,9 +1005,22 @@ class HudActivity : ComponentActivity() {
                 val state by link.state.collectAsStateWithLifecycle()
                 val cameraView by camera.presentation.collectAsStateWithLifecycle()
                 val manuallyDark by hudApp.manualDark.collectAsStateWithLifecycle()
-                val dark = manuallyDark || ringSleeping || cameraView.dark
+                val quiet by hudApp.quiet.collectAsStateWithLifecycle()
+            val spokenDark by hudApp.spokenDark.collectAsStateWithLifecycle()
+                val dark = manuallyDark || ringSleeping || cameraView.dark || navigationSleeping
                 if (dark) {
-                    Box(Modifier.fillMaxSize().background(Color.Black))
+                    if (manuallyDark && hudApp.darkTools) {
+                        val controls by hudApp.darkControls.collectAsStateWithLifecycle()
+                        Box(Modifier.fillMaxSize().background(Color.Black)) {
+                            DarkMenu(darkMenu.focus, controls.takeIf { state is LinkState.Ready }) { resources.text(it) }
+                        }
+                    } else {
+                        val route = document?.takeIf {
+                            !spokenDark && state is LinkState.Ready && it.view.hasActiveNavigation && !cameraView.active && !cameraView.dark
+                        }
+                        if (route != null) HudDocumentScreen(route, navigationOnly = true)
+                        else Box(Modifier.fillMaxSize().background(Color.Black))
+                    }
                 } else {
                     val current = remember(document, chatPinned, resources) {
                         document?.let { HudChatPinMenu.label(it, chatPinned, resources.text(R.string.hud_local_unpin)) }
@@ -971,7 +1049,7 @@ class HudActivity : ComponentActivity() {
                     val level = if (meterTurn > 0L && ready != null && visualResumed && !faceVisible && !closing) {
                         androidx.compose.runtime.key(playbackMeter) { rememberCompanionLevel(link, ready, meterTurn) }
                     } else null
-                    val noticeSlot = if (ready != null && visualResumed && !faceVisible && !cameraView.active &&
+                    val noticeSlot = if (!quiet && ready != null && visualResumed && !faceVisible && !cameraView.active &&
                         current != null && current.card == null && !closing) {
                         rememberAppNotice(link, ready) { power.isInteractive && !hudApp.manualDark.value && !ringSleeping }
                     } else null
@@ -1027,6 +1105,7 @@ class HudActivity : ComponentActivity() {
                             speakerLevel = level.takeIf { playbackMeter },
                             battery = battery.percent,
                             batteryMark = battery.mark,
+                            quiet = quiet,
                             woke = woke,
                             wakeLabel = wakeLabel,
                             appNotice = if (noticeSlot != null && displayedNotice != null && current != null && coreSession != null) {
@@ -1071,15 +1150,21 @@ class HudActivity : ComponentActivity() {
         }
     }
 
-    /**
-     * Keep a live conversation, camera or manually dark foreground HUD available for input.
-     */
+    /** Hold the actual display while Maps is active and use a visual sleep state for the HUD. */
     private fun keepScreenOn(live: Boolean) {
-        if (!closing && (live || chatPinned || camera.presentation.value.active || hudApp.manualDark.value)) {
+        val cameraView = camera.presentation.value
+        val manuallyDark = hudApp.manualDark.value
+        val route = document?.takeIf { link.state.value is LinkState.Ready && it.view.hasActiveNavigation }
+        if (!closing && (live || chatPinned || cameraView.active || manuallyDark || route != null)) {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         } else {
             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
+        navigationIdle.setEligible(
+            !closing && visualResumed && route != null && !live && !chatPinned &&
+                !cameraView.active && !cameraView.dark && !manuallyDark && !ringSleeping &&
+                route.card == null && (route.windowKey == "home" || HudPrediction.inConversation(route)),
+        )
     }
 
     private fun HudDocument.isLive(): Boolean =
@@ -1158,7 +1243,7 @@ class HudActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (!intent.isLauncherEntry()) return
+        if (!intent.isLauncherEntry() || hudApp.replyOwnsLaunch()) return
         chatLaunch.request()
         if (document?.card == null) document = null
         recovery.requestWhole()
@@ -1175,23 +1260,31 @@ class HudActivity : ComponentActivity() {
         updateBattery()
         hudApp.talkDisplay.refresh()
         visualResumed = true
+        hudApp.replyVisibility = {
+            !closing && !chatPinned && !camera.presentation.value.active && document?.card == null &&
+                (ringSleeping || !power.isInteractive)
+        }
         keepScreenOn(document?.isLive() == true)
         installKeyDispatcher()
         camera.resume(cameraOwner)
     }
 
     override fun onPause() {
+        darkMenu.close()
         ring.cancel()
         heightEditor.show(null)
         launcherDpad.reset()
         pinSelection = null
+        hudApp.replyVisibility = null
         visualResumed = false
+        navigationIdle.setEligible(false)
         renderedAppNotice = null
         camera.pause(cameraOwner)
         super.onPause()
     }
 
     override fun onStop() {
+        if (!isChangingConfigurations && hudApp.spokenDark.value) hudApp.setSpokenDark(false)
         if (!isChangingConfigurations && document?.view?.continuousListening == true) {
             link.sendInput(HudInputKinds.HUD_HIDDEN, HudInputSources.HUD)
         }

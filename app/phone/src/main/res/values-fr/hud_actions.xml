@@ -1,0 +1,20 @@
+<resources>
+    <string name="hint_retry_draft">Conservez ou videz le brouillon avant de réessayer.</string>
+    <string name="hint_sending">Envoi. Brouillon conservé.</string>
+    <string name="hint_send_saved">Réessayez dans le chat initial.</string>
+    <string name="hint_app_name">Nommez l’appli</string>
+    <string name="hint_slot">Nommez appli et profil</string>
+    <string name="hint_name_conflict">Plusieurs applis correspondent</string>
+    <string name="hint_app_start">Ouverture demandée</string>
+    <string name="hint_no_panel">Aucun chat affiché</string>
+    <string name="hint_end_read">Lecture arrêtée</string>
+    <string name="hint_closed">JSOS fermé</string>
+    <string name="hint_live_on">Live Talk actif</string>
+    <string name="hint_live_off">Live Talk désactivé</string>
+    <string name="hint_no_sessions">Aucune session</string>
+    <string name="hint_no_models">Aucun modèle</string>
+    <string name="hint_gateway">Passerelle modifiée</string>
+    <string name="hint_changed">Connexion ou chat modifié</string>
+    <string name="hint_saved_error">Enregistré, en attente</string>
+    <string name="hint_photo_unstaged">Chat modifié ou limite de photos</string>
+</resources>

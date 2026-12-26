@@ -187,7 +187,7 @@ private fun RokidChatMessage(
     val size = body.fontSize * (if (message.own) 14f / 12f else 16f / 12f)
     val below = if (last) 0.dp else if (message.own) 6.dp else 15.dp
     Column(Modifier.fillMaxWidth().padding(bottom = below)) {
-        HudMessagePhotos(rememberThumbnails(message.thumbnails))
+        HudMessagePhotos(rememberThumbnails(message.thumbnails), incoming = !message.own)
         if (showNames && !message.own && message.label.isNotBlank()) {
             RokidTranscriptText(
                 text = message.label,

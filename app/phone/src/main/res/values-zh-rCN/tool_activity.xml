@@ -1,0 +1,29 @@
+<resources>
+    <string name="tool_activity">工具活动</string>
+    <string name="tool_all">查看全部 %1$d 次调用</string>
+    <string name="tool_input">输入</string>
+    <string name="tool_output">结果</string>
+    <string name="tool_no_output">未收到输出</string>
+    <string name="tool_running">运行中</string>
+    <string name="tool_finished">已结束</string>
+    <string name="tool_failed">失败</string>
+    <string name="tool_skipped">已跳过</string>
+    <string name="tool_blocked">已阻止</string>
+    <string name="tool_stopped">已停止</string>
+    <string name="tool_unknown">未确认</string>
+    <string name="tool_history">工作记录</string>
+    <string name="tool_none">无调用</string>
+    <string name="tool_off">关闭</string>
+    <string name="tool_icons">仅图标</string>
+    <string name="tool_brief">简要</string>
+    <string name="tool_detailed">详细</string>
+    <string name="tool_command">命令</string>
+    <string name="tool_read">读取文件</string>
+    <string name="tool_edit">编辑文件</string>
+    <string name="tool_search">搜索</string>
+    <string name="tool_fetch">获取</string>
+    <string name="tool_task">任务</string>
+    <string name="tool_wait">等待</string>
+    <string name="tool_elapsed">工作时间</string>
+    <string name="tool_span">工具</string>
+</resources>

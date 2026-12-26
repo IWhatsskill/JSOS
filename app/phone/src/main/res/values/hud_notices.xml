@@ -1,0 +1,22 @@
+<resources>
+    <string name="hint_queue">Queue unreadable. Check chat before resending.</string>
+    <string name="hint_phone_voice">Using the phone voice</string>
+    <string name="hint_ring_search">Searching for R08. Keep it close.</string>
+    <string name="hint_ring_drop">Removing R08 pairing…</string>
+    <string name="hint_ring_fail">R08 removal not confirmed</string>
+    <string name="hint_ring_done">R08 unpaired</string>
+    <string name="hint_dark_need">Enable voice control first</string>
+    <string name="hint_dark_ack">Check display with ring</string>
+    <string name="hint_mic_check">Voice paused. Check mic.</string>
+    <string name="hint_unavailable">Unavailable in this view</string>
+    <string name="hint_connect">Connect to a chat first</string>
+    <string name="hint_mic_busy">Stop the active mic first</string>
+    <string name="hint_draft">Send or clear the draft</string>
+    <string name="hint_stop_menu">Listening. Stop in chat tools.</string>
+    <string name="hint_allow_mic">Allow microphone in Core</string>
+    <string name="hint_speech_missing">Speech recognition unavailable</string>
+    <string name="hint_speech_fail">Dictation failed</string>
+    <string name="hint_send_retry">Send failed. Check chat first.</string>
+    <string name="hint_live_fail">Live Talk failed</string>
+    <string name="hint_audio_link">Check glasses audio</string>
+</resources>

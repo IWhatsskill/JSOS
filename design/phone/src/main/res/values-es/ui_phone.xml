@@ -237,4 +237,22 @@
     <string name="jsos_phone_hud_settings_summary">Activación, brillo y notificaciones</string>
     <string name="jsos_phone_appearance_settings_summary">Tema, idioma y HUD</string>
     <string name="jsos_phone_permissions_and_diagnostics">Permisos y diagnóstico</string>
+    <string name="jsos_phone_steer_reply">Guiar respuesta</string>
+    <string name="jsos_phone_stop_reply">Detener respuesta</string>
+    <string name="jsos_phone_follow_up_queued">En cola</string>
+    <string name="jsos_phone_follow_up_processing">En curso</string>
+    <string name="jsos_phone_follow_up_checking">Sin confirmar</string>
+    <string name="jsos_phone_follow_up_failed">Sin completar</string>
+    <string name="jsos_phone_follow_up_answered">Respondida</string>
+    <string name="jsos_phone_quiet">No molestar</string>
+    <string name="jsos_phone_quiet_off">Desactivado</string>
+    <string name="jsos_phone_quiet_half">30 minutos</string>
+    <string name="jsos_phone_quiet_one">1 hora</string>
+    <string name="jsos_phone_quiet_two">2 horas</string>
+    <string name="jsos_phone_quiet_always">Hasta desactivarlo</string>
+    <string name="jsos_phone_quiet_until">Hasta las %1$s</string>
+    <string name="jsos_phone_identity_locked">Desbloquea el teléfono e intenta leer de nuevo su identidad.</string>
+    <string name="jsos_phone_repair_device">Volver a vincular</string>
+    <string name="jsos_phone_repair_info">Core vuelve a comprobar la identidad. Si no puede leerla, guarda la copia cifrada y crea otra. Es posible que debas autorizar el teléfono de nuevo en el gateway. Tus ajustes se conservan.</string>
+    <string name="jsos_phone_repair_failed">No se pudo recuperar la identidad. Desbloquea el teléfono e inténtalo de nuevo.</string>
 </resources>

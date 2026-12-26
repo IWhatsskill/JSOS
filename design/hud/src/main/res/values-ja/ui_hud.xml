@@ -45,4 +45,5 @@
     <string name="hud_render_height_selected">チャットの高さ · %1$s</string>
     <string name="hud_render_send_hint">タップで送信 · 2 回タップで取り消す</string>
     <string name="hud_render_settings_hint">スワイプで移動 · タップで選択 · ダブルタップで戻る</string>
+    <string name="hud_render_route_active">案内中</string>
 </resources>

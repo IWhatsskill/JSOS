@@ -1,0 +1,11 @@
+<resources>
+    <string name="hud_full_phone">संक्षिप्त · Core में जाँचें</string>
+    <string name="review_folder">फ़ोल्डर</string>
+    <string name="review_host">होस्ट</string>
+    <string name="review_agent">एजेंट</string>
+    <string name="review_until">समाप्ति</string>
+    <string name="review_title">अनुरोध जाँचें</string>
+    <string name="review_disabled">स्वीकृति उपलब्ध नहीं</string>
+    <string name="review_scroll">अंत तक स्क्रॉल करें</string>
+    <string name="review_error">निर्णय की पुष्टि नहीं हुई</string>
+</resources>

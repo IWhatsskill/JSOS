@@ -1,0 +1,22 @@
+<resources>
+    <string name="hint_new">+ New</string>
+    <string name="hint_session">New session</string>
+    <string name="hint_show">Show session</string>
+    <string name="hint_hidden">Show hidden</string>
+    <string name="hint_exit">Exit JSOS</string>
+    <string name="hint_again">Double-tap to exit</string>
+    <string name="hint_cancel">Any other input cancels</string>
+    <string name="hint_list">Swipe · Tap · Double-tap back</string>
+    <string name="hint_confirm">Swipe to read · Tap to confirm</string>
+    <string name="hint_begin">Start of conversation</string>
+    <string name="hint_handoff">Share chat</string>
+    <string name="hint_stop">Stop</string>
+    <string name="hint_auto">Auto</string>
+    <string name="hint_ask">Ask</string>
+    <string name="hint_notify">New message</string>
+    <string name="hint_from_agent">Agent</string>
+    <string name="hint_from_host">Host</string>
+    <string name="hint_from_dir">Folder</string>
+    <string name="hint_review_wait">Open Core to review</string>
+    <string name="hint_reply_error">Decision not confirmed</string>
+</resources>

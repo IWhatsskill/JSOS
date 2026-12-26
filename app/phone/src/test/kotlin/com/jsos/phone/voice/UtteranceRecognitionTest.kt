@@ -108,6 +108,41 @@ class UtteranceRecognitionTest {
     }
 
     @Test
+    fun finishInNoiseRetriesOnlyAnOfflineRecordingAndRequiresReview() {
+        lateinit var feed: (ByteArray) -> Unit
+        val capture = object : PcmCapture {
+            override fun start(onFrame: (ByteArray) -> Unit, onFailed: (String) -> Unit): Boolean {
+                feed = onFrame
+                return true
+            }
+            override fun stop() = Unit
+        }
+        var calls = 0
+        var buffer: ByteArray? = null
+        val service = object : Transcriber {
+            override val id = "test"
+            override val label = "test"
+            override fun unavailable(): String? = null
+            override suspend fun transcribe(utterance: Utterance, language: String, vocabulary: List<String>): Transcript {
+                buffer = utterance.pcm
+                if (++calls == 1) throw java.io.IOException()
+                return Transcript.Text("Bitte nur als Entwurf")
+            }
+        }
+        val engine = UtteranceRecognition({ service }, capture, { emptyList() }, scope)
+        val done = CountDownLatch(1)
+        var outcome: SpeechResult? = null
+        engine.dictate("de", null, {}) { outcome = it; done.countDown() }
+        repeat(75) { feed(frame(4_000)) }
+        assertTrue(engine.finishDraft())
+        assertTrue(!engine.finishDraft())
+        assertTrue(done.await(5, TimeUnit.SECONDS))
+        assertEquals(SpeechResult.Text("Bitte nur als Entwurf", requiresConfirmation = true), outcome)
+        assertEquals(2, calls)
+        assertTrue(checkNotNull(buffer).all { it == 0.toByte() })
+    }
+
+    @Test
     fun longDictationShowsCompletedWordsButOnlyFinalizesAfterTheLastPause() {
         lateinit var feed: (ByteArray) -> Unit
         val capture = object : PcmCapture {

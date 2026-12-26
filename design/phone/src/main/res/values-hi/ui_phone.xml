@@ -237,4 +237,22 @@
     <string name="jsos_phone_hud_settings_summary">जगाना, चमक और सूचनाएँ</string>
     <string name="jsos_phone_appearance_settings_summary">थीम, भाषा और HUD</string>
     <string name="jsos_phone_permissions_and_diagnostics">अनुमतियाँ और निदान</string>
+    <string name="jsos_phone_steer_reply">जवाब को दिशा दें</string>
+    <string name="jsos_phone_stop_reply">जवाब रोकें</string>
+    <string name="jsos_phone_follow_up_queued">कतार में</string>
+    <string name="jsos_phone_follow_up_processing">प्रक्रिया में</string>
+    <string name="jsos_phone_follow_up_checking">पुष्टि बाकी</string>
+    <string name="jsos_phone_follow_up_failed">पूरा नहीं हुआ</string>
+    <string name="jsos_phone_follow_up_answered">जवाब मिला</string>
+    <string name="jsos_phone_quiet">परेशान न करें</string>
+    <string name="jsos_phone_quiet_off">बंद</string>
+    <string name="jsos_phone_quiet_half">30 मिनट</string>
+    <string name="jsos_phone_quiet_one">1 घंटा</string>
+    <string name="jsos_phone_quiet_two">2 घंटे</string>
+    <string name="jsos_phone_quiet_always">बंद करने तक</string>
+    <string name="jsos_phone_quiet_until">%1$s तक</string>
+    <string name="jsos_phone_identity_locked">फ़ोन अनलॉक करें और डिवाइस की पहचान फिर से पढ़ने की कोशिश करें।</string>
+    <string name="jsos_phone_repair_device">फिर से जोड़ें</string>
+    <string name="jsos_phone_repair_info">Core दोबारा जाँच करेगा। पहचान न पढ़ पाने पर वह पुरानी पहचान एन्क्रिप्ट करके अलग रखेगा और नई बनाएगा। गेटवे पर दोबारा अनुमति देनी पड़ सकती है। सेटिंग सुरक्षित रहेंगी।</string>
+    <string name="jsos_phone_repair_failed">पहचान बहाल नहीं हुई। फ़ोन अनलॉक करके फिर कोशिश करें।</string>
 </resources>

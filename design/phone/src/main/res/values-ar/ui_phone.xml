@@ -237,4 +237,22 @@
     <string name="jsos_phone_hud_settings_summary">التنبيه والسطوع والإشعارات</string>
     <string name="jsos_phone_appearance_settings_summary">المظهر واللغة وشاشة النظارة</string>
     <string name="jsos_phone_permissions_and_diagnostics">الأذونات والتشخيص</string>
+    <string name="jsos_phone_steer_reply">وجّه الرد</string>
+    <string name="jsos_phone_stop_reply">أوقف الرد</string>
+    <string name="jsos_phone_follow_up_queued">في الانتظار</string>
+    <string name="jsos_phone_follow_up_processing">قيد المعالجة</string>
+    <string name="jsos_phone_follow_up_checking">بانتظار التأكيد</string>
+    <string name="jsos_phone_follow_up_failed">لم تكتمل</string>
+    <string name="jsos_phone_follow_up_answered">تم الرد</string>
+    <string name="jsos_phone_quiet">عدم الإزعاج</string>
+    <string name="jsos_phone_quiet_off">إيقاف</string>
+    <string name="jsos_phone_quiet_half">30 دقيقة</string>
+    <string name="jsos_phone_quiet_one">ساعة واحدة</string>
+    <string name="jsos_phone_quiet_two">ساعتان</string>
+    <string name="jsos_phone_quiet_always">حتى إيقافه</string>
+    <string name="jsos_phone_quiet_until">حتى %1$s</string>
+    <string name="jsos_phone_identity_locked">افتح قفل الهاتف وحاول قراءة هوية الجهاز مجددًا.</string>
+    <string name="jsos_phone_repair_device">إقران مجددًا</string>
+    <string name="jsos_phone_repair_info">يتحقق Core من الهوية مرة أخرى. إذا تعذرت قراءتها، يحتفظ بها مشفرة وينشئ هوية جديدة. قد تحتاج إلى الموافقة على الهاتف مجددًا في البوابة. تبقى إعداداتك محفوظة.</string>
+    <string name="jsos_phone_repair_failed">تعذرت استعادة الهوية. افتح قفل الهاتف وحاول مجددًا.</string>
 </resources>

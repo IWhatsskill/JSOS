@@ -803,6 +803,27 @@ class GlassesLinkManagerTest {
         }
 
     @Test
+    fun quietModePreventsEvenAnAlreadyScheduledAutomaticLaunch() =
+        runTest {
+            var quiet = false
+            val manager = GlassesLinkManager(
+                HelloBody("core", "3.0.0-dev"), backgroundScope, factory, store,
+                allowAutomaticStart = { !quiet },
+            )
+            manager.connectDirect(DirectPairing.Saved(SavedGlasses("uuid", "mac")))
+            settle()
+            val carrier = factory.direct.single()
+            carrier.listener?.onUp()
+            settle()
+            quiet = true
+            advanceTimeBy(GlassesLinkManager.HUD_START_DELAY_MS + 1)
+            assertEquals(0, carrier.hudStarts)
+            carrier.hudReady()
+            settle()
+            assertTrue(manager.state.value is HudLinkState.Ready)
+        }
+
+    @Test
     fun `when nobody greets, Core starts the HUD on the glasses once`() =
         runTest {
             val manager = manager()

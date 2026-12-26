@@ -41,5 +41,8 @@ interface SpeechRecognition {
         onResult: (SpeechResult) -> Unit,
     ) = listenWithLevel(languageTag, onLevel, onPartial, onResult)
 
+    /** Finish recording and return a draft for review. Unsupported recognizers can only cancel. */
+    fun finishDraft(): Boolean = false
+
     fun stop()
 }

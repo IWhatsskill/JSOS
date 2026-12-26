@@ -1,0 +1,20 @@
+<resources>
+    <string name="hint_retry_draft">Tekrar denemeden taslağı kaydet veya sil.</string>
+    <string name="hint_sending">Gönderiliyor. Taslak korundu.</string>
+    <string name="hint_send_saved">İlk sohbetten yeniden dene.</string>
+    <string name="hint_app_name">Uygulamayı belirt</string>
+    <string name="hint_slot">Uygulama ve yuva belirt</string>
+    <string name="hint_name_conflict">Birden çok uygulama eşleşti</string>
+    <string name="hint_app_start">Başlatma istendi</string>
+    <string name="hint_no_panel">Sohbet paneli yok</string>
+    <string name="hint_end_read">Okuma durdu</string>
+    <string name="hint_closed">JSOS kapandı</string>
+    <string name="hint_live_on">Live Talk etkin</string>
+    <string name="hint_live_off">Live Talk kapalı</string>
+    <string name="hint_no_sessions">Oturum yok</string>
+    <string name="hint_no_models">Model yok</string>
+    <string name="hint_gateway">Ağ geçidi değişti</string>
+    <string name="hint_changed">Bağlantı veya sohbet değişti</string>
+    <string name="hint_saved_error">Kaydedildi, gözlük bekleniyor</string>
+    <string name="hint_photo_unstaged">Sohbet değişti veya alan dolu</string>
+</resources>

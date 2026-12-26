@@ -1,9 +1,11 @@
 package com.jsos.design.phone.screens
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.jsos.design.phone.JsosPhoneTheme
@@ -22,6 +24,18 @@ class SettingsScreenScreenshotTest {
     val compose = createComposeRule()
 
     @Test
+    fun searchMatchesExtensionAndHidesUnrelatedEntries() {
+        compose.setContent {
+            JsosPhoneTheme {
+                SettingsScreen(Samples.settings, toolSettings = listOf(PhoneSettingsLink("Example tool") {}))
+            }
+        }
+        compose.onNode(hasSetTextAction()).performTextInput("EXAMPLE")
+        compose.onNodeWithText("Example tool").assertIsDisplayed()
+        compose.onNodeWithText("Appearance").assertDoesNotExist()
+    }
+
+    @Test
     fun settingsScreen() {
         compose.setContent { JsosPhoneTheme { SettingsScreen(Samples.settings) } }
 
@@ -30,7 +44,14 @@ class SettingsScreenScreenshotTest {
 
     @Test
     fun settingsGateway() {
-        compose.setContent { JsosPhoneTheme { SettingsScreen(Samples.settingsWithGateway, page = PhoneSettingsPage.Gateway) } }
+        compose.setContent {
+            JsosPhoneTheme {
+                SettingsScreen(
+                    Samples.settingsWithGateway,
+                    page = PhoneSettingsPage.Gateway,
+                )
+            }
+        }
 
         compose.onRoot().captureRoboImage()
     }
@@ -38,7 +59,9 @@ class SettingsScreenScreenshotTest {
     /** A refused session list: SYSTEM LINK says why under the device line. */
     @Test
     fun settingsSessionListRefused() {
-        compose.setContent { JsosPhoneTheme { SettingsScreen(Samples.settingsSessionListRefused, page = PhoneSettingsPage.Gateway) } }
+        compose.setContent {
+            JsosPhoneTheme { SettingsScreen(Samples.settingsSessionListRefused, page = PhoneSettingsPage.Gateway) }
+        }
 
         compose.onNodeWithText("Session list: INVALID_REQUEST: missing scope: operator.read").assertIsDisplayed()
         compose.onRoot().captureRoboImage()

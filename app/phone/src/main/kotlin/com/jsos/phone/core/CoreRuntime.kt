@@ -35,11 +35,16 @@ data class GatewaySettings(
 }
 
 /** What the screens' view models need from Core. [CoreContainer] is the Android implementation. */
+private val noIdentityFailure: StateFlow<Int> = MutableStateFlow(0)
 private val defaultUiLanguage: StateFlow<String> = MutableStateFlow("")
 
 interface CoreRuntime {
+    val approvals: com.jsos.core.openclaw.Approvals? get() = null
     val uiLanguage: StateFlow<String> get() = defaultUiLanguage
+
     fun setUiLanguage(tag: String) {}
+
+    fun displayText(id: Int, fallback: String): String = fallback
 
     val client: OpenClawClient
     val talk: TalkSession
@@ -59,6 +64,7 @@ interface CoreRuntime {
     fun recognitionOptions(): List<RecognitionOption>
 
     /** Screens a private overlay adds (docs/decisions/0004); none in the public app. */
+    val voiceOptions: List<com.jsos.extension.phone.VoiceOptionSwitch> get() = emptyList()
     val extensionScreens: List<ExtensionScreen> get() = emptyList()
 
     /** What the glasses' voice button does: dictate (2.x COMMAND) or Live Talk. */
@@ -90,7 +96,11 @@ interface CoreRuntime {
     val watchLink: StateFlow<LinkState>
     val settings: StateFlow<GatewaySettings>
     val deviceId: String
+    val identityReadFailures: StateFlow<Int> get() = noIdentityFailure
+    suspend fun recoverDeviceIdentity(): Boolean = false
     val clientVersion: String
+
+    fun setRecognitionLocale(id: String) = saveSettings(settings.value.copy(locale = id))
 
     fun saveSettings(settings: GatewaySettings)
 
@@ -107,7 +117,11 @@ interface CoreRuntime {
     fun disconnect()
 
     /** The photos waiting to be sent (glasses or chat camera), up to [PhotoStage.MAX]. */
-    fun captureChatGlassesPhoto(stage: (StagedPhoto) -> Boolean, result: (Boolean, String) -> Unit)
+    fun captureChatGlassesPhoto(
+        stage: (StagedPhoto) -> Boolean,
+        result: (Boolean, String) -> Unit,
+    )
+
     val phoneDictationPreview: com.jsos.phone.hud.HudPhoneDictationPreview
 
     val phonePhotoDrafts: PhonePhotoDrafts

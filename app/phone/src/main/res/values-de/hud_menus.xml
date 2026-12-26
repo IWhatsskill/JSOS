@@ -1,0 +1,22 @@
+<resources>
+    <string name="hint_new">+ Neu</string>
+    <string name="hint_session">Neue Sitzung</string>
+    <string name="hint_show">Sitzung einblenden</string>
+    <string name="hint_hidden">Ausgeblendete</string>
+    <string name="hint_exit">JSOS beenden</string>
+    <string name="hint_again">Doppeltipp zum Beenden</string>
+    <string name="hint_cancel">Sonst abbrechen</string>
+    <string name="hint_list">Wischen · Tippen · 2× zurück</string>
+    <string name="hint_confirm">Wischen liest · Tipp bestätigt</string>
+    <string name="hint_begin">Gesprächsbeginn</string>
+    <string name="hint_handoff">Chat teilen</string>
+    <string name="hint_stop">Stopp</string>
+    <string name="hint_auto">Auto</string>
+    <string name="hint_ask">Nachfragen</string>
+    <string name="hint_notify">Neue Mitteilung</string>
+    <string name="hint_from_agent">Agent</string>
+    <string name="hint_from_host">Host</string>
+    <string name="hint_from_dir">Ordner</string>
+    <string name="hint_review_wait">In Core prüfen</string>
+    <string name="hint_reply_error">Entscheidung nicht bestätigt</string>
+</resources>

@@ -1,0 +1,12 @@
+<resources>
+    <string name="dark_light">HUD 표시</string>
+    <string name="dark_listen">계속 듣기</string>
+    <string name="dark_read">읽어주기</string>
+    <string name="dark_stop">중지</string>
+    <string name="dark_quiet">방해 금지</string>
+    <string name="dark_on">켬</string>
+    <string name="dark_off">끔</string>
+    <string name="dark_offline">사용 불가</string>
+    <string name="dark_active">작동 중</string>
+    <string name="dark_idle">대기 중</string>
+</resources>

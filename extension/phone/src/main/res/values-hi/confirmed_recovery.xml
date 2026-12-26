@@ -1,0 +1,7 @@
+<resources>
+    <string name="storage_unreadable">डेटा पढ़ा नहीं जा सका</string>
+    <string name="storage_start">फिर शुरू करें</string>
+    <string name="storage_keep">पुराना डेटा अलग रखकर फिर शुरू करें? तस्वीरें डिवाइस पर रहेंगी।</string>
+    <string name="storage_confirm">सहेजें और शुरू करें</string>
+    <string name="storage_retry">डेटा बदल गया या उपलब्ध नहीं है। पेज फिर खोलें।</string>
+</resources>

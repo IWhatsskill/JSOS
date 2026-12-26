@@ -1,0 +1,8 @@
+<resources>
+    <string name="hud_work_think">Düşünüyor</string>
+    <string name="hud_work_search">Arıyor</string>
+    <string name="hud_work_read">Okuyor</string>
+    <string name="hud_work_work">Çalışıyor</string>
+    <string name="hud_work_write">Yazıyor</string>
+    <string name="hud_work_wait">Seni bekliyor</string>
+</resources>

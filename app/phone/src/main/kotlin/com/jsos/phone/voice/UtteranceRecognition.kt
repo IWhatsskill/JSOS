@@ -22,6 +22,8 @@ class UtteranceRecognition(
     private val log: (String) -> Unit = {},
 ) : SpeechRecognition {
     private val turn = AtomicInteger()
+    private val manualEnd = AtomicReference<(() -> Boolean)?>(null)
+    override fun finishDraft(): Boolean = manualEnd.getAndSet(null)?.invoke() ?: false
     private var job: Job? = null
     private val levelSink = AtomicReference<((Float?) -> Unit)?>(null)
 
@@ -74,6 +76,7 @@ class UtteranceRecognition(
 
         fun finish(result: SpeechResult) {
             if (turn.compareAndSet(mine, mine + 1)) {
+                manualEnd.set(null)
                 parts.close()
                 endMeter()
                 capture.stop()
@@ -93,12 +96,26 @@ class UtteranceRecognition(
                     else -> continue
                 }
                 if (utterance.pcm.isNotEmpty()) {
-                    val outcome = try {
+                    suspend fun attempt(): Transcript = try {
                         chosen.transcribe(utterance, language, words)
                     } catch (cancelled: CancellationException) {
                         throw cancelled
+                    } catch (_: java.io.IOException) {
+                        Transcript.Failed("Network unavailable")
                     } catch (_: Exception) {
                         Transcript.Failed("${chosen.label} failed")
+                    }
+                    val outcome = try {
+                        val first = attempt()
+                        if (first is Transcript.Failed && dictation && turn.get() == mine &&
+                            Regex("(?i)network|timeout|zeit|verbindung|busy|HTTP 5[0-9][0-9]").containsMatchIn(first.message)
+                        ) {
+                            kotlinx.coroutines.delay(750L)
+                            if (turn.get() != mine) return@launch
+                            attempt()
+                        } else first
+                    } finally {
+                        utterance.pcm.fill(0)
                     }
                     if (turn.get() != mine) return@launch
                     log("recognition ${chosen.id}: ${utterance.durationMs} ms -> ${outcome::class.simpleName}")
@@ -126,25 +143,37 @@ class UtteranceRecognition(
                 if (text.isNotBlank()) onPartial(text)
             }
         }
+        if (dictation) manualEnd.set {
+            synchronized(detector) {
+                if (turn.get() != mine || ended) false else {
+                    ended = true
+                    endMeter()
+                    capture.stop()
+                    parts.trySend(detector.finishDraft()).isSuccess
+                }
+            }
+        }
         val started = capture.start(
             onFrame = { frame ->
-                if (turn.get() != mine || ended) return@start
-                val step = detector.feed(frame)
-                onLevel?.invoke(SpeechMicLevel.pcm16(detector.frameRms))
-                when (step) {
-                    UtteranceDetector.Step.Waiting -> Unit
-                    UtteranceDetector.Step.Speaking -> if (!reported) {
-                        reported = true
-                        onPartial(HEARING)
-                    }
-                    UtteranceDetector.Step.NoSpeech -> finish(SpeechResult.Empty)
-                    UtteranceDetector.Step.TooLong -> finish(SpeechResult.Error("That was longer than 45 seconds."))
-                    is UtteranceDetector.Step.Segment -> parts.trySend(step)
-                    is UtteranceDetector.Step.Done -> {
-                        ended = true
-                        endMeter()
-                        capture.stop()
-                        parts.trySend(step)
+                synchronized(detector) {
+                    if (turn.get() != mine || ended) return@synchronized
+                    val step = detector.feed(frame)
+                    onLevel?.invoke(SpeechMicLevel.pcm16(detector.frameRms))
+                    when (step) {
+                        UtteranceDetector.Step.Waiting -> Unit
+                        UtteranceDetector.Step.Speaking -> if (!reported) {
+                            reported = true
+                            onPartial(HEARING)
+                        }
+                        UtteranceDetector.Step.NoSpeech -> finish(SpeechResult.Empty)
+                        UtteranceDetector.Step.TooLong -> finish(SpeechResult.Error("That was longer than 45 seconds."))
+                        is UtteranceDetector.Step.Segment -> parts.trySend(step)
+                        is UtteranceDetector.Step.Done -> {
+                            ended = true
+                            endMeter()
+                            capture.stop()
+                            parts.trySend(step)
+                        }
                     }
                 }
             },
@@ -159,6 +188,7 @@ class UtteranceRecognition(
 
     override fun stop() {
         turn.incrementAndGet()
+        manualEnd.set(null)
         levelSink.getAndSet(null)?.invoke(null)
         capture.stop()
         job?.cancel()
@@ -229,6 +259,8 @@ class ChosenSpeechRecognition(
         lastEngine = selected
         selected.dictate(languageTag, onLevel, onPartial, onResult)
     }
+
+    override fun finishDraft(): Boolean = lastEngine?.finishDraft() == true
 
     override fun stop() {
         lastEngine = null

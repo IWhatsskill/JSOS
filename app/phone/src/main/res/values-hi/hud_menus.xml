@@ -1,0 +1,22 @@
+<resources>
+    <string name="hint_new">+ नया</string>
+    <string name="hint_session">नया सत्र</string>
+    <string name="hint_show">सत्र दिखाएँ</string>
+    <string name="hint_hidden">छिपे हुए दिखाएँ</string>
+    <string name="hint_exit">JSOS बंद करें</string>
+    <string name="hint_again">बंद करने के लिए दो बार टैप करें</string>
+    <string name="hint_cancel">अन्य इशारा रद्द करेगा</string>
+    <string name="hint_list">स्वाइप · टैप · 2× वापस</string>
+    <string name="hint_confirm">पढ़ने के लिए स्वाइप · पुष्टि के लिए टैप</string>
+    <string name="hint_begin">चैट की शुरुआत</string>
+    <string name="hint_handoff">चैट शेयर करें</string>
+    <string name="hint_stop">रोकें</string>
+    <string name="hint_auto">स्वतः</string>
+    <string name="hint_ask">पूछें</string>
+    <string name="hint_notify">नया संदेश</string>
+    <string name="hint_from_agent">एजेंट</string>
+    <string name="hint_from_host">होस्ट</string>
+    <string name="hint_from_dir">फ़ोल्डर</string>
+    <string name="hint_review_wait">Core में जाँचें</string>
+    <string name="hint_reply_error">निर्णय की पुष्टि नहीं हुई</string>
+</resources>

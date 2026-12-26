@@ -1,0 +1,21 @@
+<resources>
+    <string name="hint_connect_photo">Collega occhiali e chat</string>
+    <string name="hint_taking">Scatto in corso…</string>
+    <string name="hint_busy">Fotocamera occupata</string>
+    <string name="hint_capture_fail">Scatto fallito</string>
+    <string name="hint_photo_changed">Foto annullata al cambio chat</string>
+    <string name="hint_photo_fail">Foto non inviata</string>
+    <string name="hint_sent">Foto inviata per analisi</string>
+    <string name="hint_ready">Foto pronta</string>
+    <string name="hint_full">Spazio foto esaurito</string>
+    <string name="hint_requested">Foto richiesta</string>
+    <string name="hint_cam_off">Fotocamera scollegata</string>
+    <string name="hint_hud_wait">HUD non pronto</string>
+    <string name="hint_card">Rispondi prima</string>
+    <string name="hint_brightness">Luminosità</string>
+    <string name="hint_saved">Salvato per il risveglio</string>
+    <string name="hint_applied">Inviato agli occhiali</string>
+    <string name="hint_missing">Non disponibile</string>
+    <string name="hint_pin">Fissaggio richiesto</string>
+    <string name="hint_unpin">Rilascio richiesto</string>
+</resources>

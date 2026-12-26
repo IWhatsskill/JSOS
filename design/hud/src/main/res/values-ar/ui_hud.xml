@@ -45,4 +45,5 @@
     <string name="hud_render_height_selected">ارتفاع المحادثة · %1$s</string>
     <string name="hud_render_send_hint">انقر للإرسال · انقر مرتين للإلغاء</string>
     <string name="hud_render_settings_hint">اسحب للتصفح · انقر للاختيار · انقر مرتين للرجوع</string>
+    <string name="hud_render_route_active">المسار نشط</string>
 </resources>

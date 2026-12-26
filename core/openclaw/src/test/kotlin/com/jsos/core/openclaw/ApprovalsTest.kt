@@ -1,5 +1,6 @@
 package com.jsos.core.openclaw
 
+import kotlinx.coroutines.async
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -209,8 +210,8 @@ class ApprovalsTest {
 
             val loaded = approvals.approvals.awaitSize(3)
             val execCard = loaded.single { it.kind == ApprovalKind.EXEC }
-            // The preview is what the gateway shows people; decisions as offered, deny always there.
-            assertEquals("ls -la", execCard.command)
+            // The command, not the gateway preview, is the text the user must authorize.
+            assertEquals("ls -la /root", execCard.command)
             assertEquals("/work/demo", execCard.cwd)
             assertEquals("gateway", execCard.host)
             assertEquals("review", execCard.agentId)
@@ -321,6 +322,53 @@ class ApprovalsTest {
             // A refused answer leaves the card, so the wearer sees why and can try again.
             assertEquals(2, approvals.approvals.value.size)
         }
+
+    @Test
+    fun oversizedCommandCannotBeApprovedEvenWithAShortPreview() = runBlocking<Unit> {
+        val entry = exec("huge", preview = "x".repeat(1601))
+        answering(exec = listOf(entry))
+        connect()
+        val card = approvals.approvals.awaitSize(1).single()
+        assertEquals(listOf("deny"), card.decisions)
+        assertTrue(card.warning.orEmpty().contains("truncated"))
+    }
+
+    @Test
+    fun fullReviewWinsAtMostOnceAndOnlyAfterDisplay() = runBlocking<Unit> {
+        val long = "echo " + "x".repeat(2200)
+        val record = exec("phone")
+        val request = JsonObject(record["request"]!!.jsonObject + mapOf(
+            "command" to JsonPrimitive(long),
+            "description" to JsonPrimitive("d".repeat(500)),
+            "detail" to JsonPrimitive("x".repeat(501)),
+        ))
+        answering(exec = listOf(JsonObject(record + ("request" to request))))
+        connect()
+        val card = approvals.approvals.awaitSize(1).single()
+        assertTrue(card.commandTruncated && card.descriptionTruncated && card.detailTruncated)
+        assertEquals(long, card.review?.command)
+        assertTrue(approvals.decide(card.id, ApprovalDecisions.ALLOW_ONCE) != null)
+        assertTrue(approvals.decideShown(card, ApprovalDecisions.ALLOW_ONCE, false) != null)
+        assertTrue(approvals.decideShown(card.copy(), ApprovalDecisions.ALLOW_ONCE, true) != null)
+        val first = async { approvals.decideShown(card, ApprovalDecisions.ALLOW_ONCE, true) }
+        val second = async { approvals.decideShown(card, ApprovalDecisions.DENY, false) }
+        assertEquals(1, listOf(first.await(), second.await()).count { it == null })
+        assertEquals(1, sent.count { it.first == Methods.EXEC_APPROVAL_RESOLVE })
+        approvals.approvals.awaitSize(0)
+    }
+
+    @Test
+    fun expirationWhileReviewingCannotCommit() = runBlocking<Unit> {
+        var time = 10L
+        approvals = Approvals(client, scope, clock = { time })
+        answering(exec = listOf(exec("short", preview = "x".repeat(1700), expiresAtMs = 100L)))
+        connect()
+        val card = approvals.approvals.awaitSize(1).single()
+        time = 101L
+        assertTrue(approvals.decideShown(card, ApprovalDecisions.ALLOW_ONCE, true) != null)
+        approvals.approvals.awaitSize(0)
+        assertTrue(sent.none { it.first == Methods.EXEC_APPROVAL_RESOLVE })
+    }
 
     private fun withoutCommand(record: JsonObject): JsonObject =
         JsonObject(

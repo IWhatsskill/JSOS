@@ -1,0 +1,29 @@
+<resources>
+    <string name="tool_activity">Tool activity</string>
+    <string name="tool_all">Show all calls (%1$d)</string>
+    <string name="tool_input">Input</string>
+    <string name="tool_output">Output</string>
+    <string name="tool_no_output">No output received</string>
+    <string name="tool_running">Running</string>
+    <string name="tool_finished">Completed</string>
+    <string name="tool_failed">Failed</string>
+    <string name="tool_skipped">Skipped</string>
+    <string name="tool_blocked">Blocked</string>
+    <string name="tool_stopped">Stopped</string>
+    <string name="tool_unknown">Unconfirmed</string>
+    <string name="tool_history">Work history</string>
+    <string name="tool_none">No calls for this reply</string>
+    <string name="tool_off">Off</string>
+    <string name="tool_icons">Icons only</string>
+    <string name="tool_brief">Brief</string>
+    <string name="tool_detailed">Detailed</string>
+    <string name="tool_command">Command</string>
+    <string name="tool_read">Read file</string>
+    <string name="tool_edit">Edit file</string>
+    <string name="tool_search">Search</string>
+    <string name="tool_fetch">Fetch</string>
+    <string name="tool_task">Task</string>
+    <string name="tool_wait">Waiting</string>
+    <string name="tool_elapsed">Worked for</string>
+    <string name="tool_span">Tools</string>
+</resources>

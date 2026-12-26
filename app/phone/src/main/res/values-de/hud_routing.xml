@@ -1,0 +1,14 @@
+<resources>
+    <string name="hint_think">Denkstufe</string>
+    <string name="hint_fast">Tempo</string>
+    <string name="hint_show_model">Modell einblenden</string>
+    <string name="hint_name_session">Keine passende Sitzung</string>
+    <string name="hint_session_conflict">Sitzungsname nicht eindeutig</string>
+    <string name="hint_opened">Sitzung geöffnet</string>
+    <string name="hint_gateway_off">Gateway offline</string>
+    <string name="hint_no_slot">Hier keine Slotwahl</string>
+    <string name="hint_view">HUD-Ansicht</string>
+    <string name="hint_send_failure">Versand unbestätigt. Chat prüfen.</string>
+    <string name="hint_stop_unknown">Stopp nicht bestätigt</string>
+    <string name="hint_photo_unsure">Foto unbestätigt. Entwurf prüfen.</string>
+</resources>

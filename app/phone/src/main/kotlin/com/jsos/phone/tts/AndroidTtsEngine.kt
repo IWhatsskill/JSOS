@@ -50,6 +50,23 @@ class AndroidTtsEngine(
 
     @Volatile private var current: Utterance? = null
     private var pending: Utterance? = null
+    private var initGeneration = 0L
+
+    private fun initializationFailed(id: Long, retry: Boolean) {
+        if (id != initGeneration || initialised) return
+        initGeneration++
+        runCatching { tts?.shutdown() }
+        tts = null
+        languageOk = false
+        if (pending == null) return
+        if (retry) {
+            initialise(false)
+        } else {
+            val failed = pending
+            pending = null
+            failed?.done?.invoke(true)
+        }
+    }
 
     override val provider: String = "Android"
 
@@ -94,6 +111,7 @@ class AndroidTtsEngine(
 
     override fun release() {
         main.post {
+            initGeneration++
             pending = null
             current = null
             tts?.shutdown()
@@ -103,86 +121,99 @@ class AndroidTtsEngine(
         }
     }
 
-    private fun initialise() {
-        tts =
-            TextToSpeech(appContext) { status ->
+    private fun initialise(retry: Boolean = true) {
+        val id = ++initGeneration
+        main.postDelayed({ initializationFailed(id, retry) }, 6_000)
+        try {
+            tts = TextToSpeech(appContext) { status ->
                 main.post {
+                    if (id != initGeneration) return@post
                     val engine = tts
                     if (status != TextToSpeech.SUCCESS || engine == null) {
-                        log("tts init failed: status $status")
-                        pending?.done?.invoke(true)
-                        pending = null
+                        initializationFailed(id, retry)
+                        return@post
+                    }
+                    try {
+                        configure(engine)
+                    } catch (_: RuntimeException) {
+                        initializationFailed(id, retry)
                         return@post
                     }
                     initialised = true
-                    val locale = languageTag()?.let(Locale::forLanguageTag) ?: Locale.getDefault()
-                    val result = engine.setLanguage(locale)
-                    languageOk = result >= TextToSpeech.LANG_AVAILABLE
-                    if (!languageOk) log("tts language unavailable: ${locale.toLanguageTag()} ($result)")
-                    engine.setAudioAttributes(
-                        AudioAttributes
-                            .Builder()
-                            .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                            .build(),
-                    )
-                    engine.setOnUtteranceProgressListener(
-                        object : UtteranceProgressListener() {
-                            override fun onBeginSynthesis(utteranceId: String?, sampleRateInHz: Int, audioFormat: Int, channelCount: Int) {
-                                val request = current?.takeIf { it.id == utteranceId && it.motion != null } ?: return
-                                if (audioFormat == AudioFormat.ENCODING_PCM_16BIT && sampleRateInHz in 4_000..192_000 && channelCount in 1..8) {
-                                    request.envelope = DeviceSpeechEnvelope(sampleRateInHz, channelCount)
-                                }
-                            }
-
-                            override fun onAudioAvailable(utteranceId: String?, audio: ByteArray?) {
-                                if (audio != null) current?.takeIf { it.id == utteranceId }?.envelope?.accept(audio)
-                            }
-
-                            override fun onStart(utteranceId: String?) {
-                                main.post {
-                                    current?.takeIf { it.id == utteranceId }?.let(::startMotion)
-                                }
-                            }
-
-                            override fun onRangeStart(utteranceId: String?, start: Int, end: Int, frame: Int) {
-                                main.post word@{
-                                    val request = current?.takeIf { it.id == utteranceId } ?: return@word
-                                    val clock = request.start ?: return@word
-                                    val at = SystemClock.uptimeMillis() - clock
-                                    request.timing?.word(start, end, at)
-                                    if (frame > 0) {
-                                        request.rangeAt = at
-                                        request.rangeFrame = frame.toLong()
-                                    }
-                                }
-                            }
-
-                            override fun onDone(utteranceId: String?) = finish(utteranceId, interrupted = false)
-
-                            @Deprecated("Deprecated in Java")
-                            override fun onError(utteranceId: String?) = finish(utteranceId, interrupted = true)
-
-                            override fun onError(
-                                utteranceId: String?,
-                                errorCode: Int,
-                            ) = finish(utteranceId, interrupted = true)
-
-                            override fun onStop(
-                                utteranceId: String?,
-                                interrupted: Boolean,
-                            ) = finish(utteranceId, interrupted = true)
-                        },
-                    )
-                    log(
-                        "tts ready: ${engine.defaultEngine ?: "default"}, language ${locale.toLanguageTag()} ok=$languageOk",
-                    )
                     pending?.let { request ->
                         pending = null
                         speakNow(engine, request)
                     }
                 }
             }
+        } catch (_: RuntimeException) {
+            initializationFailed(id, retry)
+        }
+    }
+
+    private fun configure(engine: TextToSpeech) {
+        val locale = languageTag()?.let(Locale::forLanguageTag) ?: Locale.getDefault()
+        val result = engine.setLanguage(locale)
+        languageOk = result >= TextToSpeech.LANG_AVAILABLE
+        if (!languageOk) log("tts language unavailable: ${locale.toLanguageTag()} ($result)")
+        engine.setAudioAttributes(
+            AudioAttributes
+                .Builder()
+                .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build(),
+        )
+        engine.setOnUtteranceProgressListener(
+            object : UtteranceProgressListener() {
+                override fun onBeginSynthesis(utteranceId: String?, sampleRateInHz: Int, audioFormat: Int, channelCount: Int) {
+                    val request = current?.takeIf { it.id == utteranceId && it.motion != null } ?: return
+                    if (audioFormat == AudioFormat.ENCODING_PCM_16BIT && sampleRateInHz in 4_000..192_000 && channelCount in 1..8) {
+                        request.envelope = DeviceSpeechEnvelope(sampleRateInHz, channelCount)
+                    }
+                }
+
+                override fun onAudioAvailable(utteranceId: String?, audio: ByteArray?) {
+                    if (audio != null) current?.takeIf { it.id == utteranceId }?.envelope?.accept(audio)
+                }
+
+                override fun onStart(utteranceId: String?) {
+                    main.post {
+                        current?.takeIf { it.id == utteranceId }?.let(::startMotion)
+                    }
+                }
+
+                override fun onRangeStart(utteranceId: String?, start: Int, end: Int, frame: Int) {
+                    main.post word@{
+                        val request = current?.takeIf { it.id == utteranceId } ?: return@word
+                        val clock = request.start ?: return@word
+                        val at = SystemClock.uptimeMillis() - clock
+                        request.timing?.word(start, end, at)
+                        if (frame > 0) {
+                            request.rangeAt = at
+                            request.rangeFrame = frame.toLong()
+                        }
+                    }
+                }
+
+                override fun onDone(utteranceId: String?) = finish(utteranceId, interrupted = false)
+
+                @Deprecated("Deprecated in Java")
+                override fun onError(utteranceId: String?) = finish(utteranceId, interrupted = true)
+
+                override fun onError(
+                    utteranceId: String?,
+                    errorCode: Int,
+                ) = finish(utteranceId, interrupted = true)
+
+                override fun onStop(
+                    utteranceId: String?,
+                    interrupted: Boolean,
+                ) = finish(utteranceId, interrupted = true)
+            },
+        )
+        log(
+            "tts ready: ${engine.defaultEngine ?: "default"}, language ${locale.toLanguageTag()} ok=$languageOk",
+        )
     }
 
     private fun speakNow(

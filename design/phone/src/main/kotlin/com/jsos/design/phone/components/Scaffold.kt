@@ -1,7 +1,5 @@
 package com.jsos.design.phone.components
 
-import com.jsos.design.localization.uiString
-import com.jsos.design.phone.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -36,7 +34,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jsos.design.icons.JsosIcons
+import com.jsos.design.localization.uiString
 import com.jsos.design.phone.JsosPhoneTheme
+import com.jsos.design.phone.R
 import com.jsos.design.phone.phoneScene
 
 /** Supplied by the phone shell to built-in and dynamically registered screens. */
@@ -45,7 +45,7 @@ val LocalCoreMenu = staticCompositionLocalOf<(() -> Unit)?> { null }
 enum class JsosTab(
     val labelRes: Int,
 ) {
-    Home(R.string.jsos_phone_home),
+    Home(R.string.jsos_phone_control_room),
     Chat(R.string.jsos_phone_chat),
     Voice(R.string.jsos_phone_voice),
     Settings(R.string.jsos_phone_settings),
@@ -57,7 +57,7 @@ enum class JsosTab(
                 Home -> JsosIcons.Home
                 Chat -> JsosIcons.Chat
                 Voice -> JsosIcons.Voice
-                Settings -> JsosIcons.Settings
+                Settings -> JsosIcons.Gear
             }
 }
 
@@ -74,14 +74,31 @@ fun JsosScaffold(
     footer: @Composable (() -> Unit)? = null,
     scroll: Boolean = true,
     headerTitle: (@Composable () -> Unit)? = null,
-    showTabs: Boolean = true,
+    showTabs: Boolean = false,
     readingBackground: androidx.compose.ui.graphics.Color? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(
-        modifier = Modifier.fillMaxSize().then(if (readingBackground == null) Modifier.phoneScene() else Modifier.background(readingBackground)).windowInsetsPadding(WindowInsets.safeDrawing),
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .then(
+                    if (readingBackground ==
+                        null
+                    ) {
+                        Modifier.phoneScene()
+                    } else {
+                        Modifier.background(readingBackground)
+                    },
+                ).windowInsetsPadding(WindowInsets.safeDrawing),
     ) {
-        JsosHeader(subtitle = subtitle, trailing = headerTrailing, titleContent = headerTitle, compact = readingBackground != null)
+        JsosHeader(
+            subtitle = subtitle,
+            trailing = headerTrailing,
+            titleContent = headerTitle,
+            compact =
+                readingBackground != null,
+        )
         Column(
             modifier =
                 Modifier
@@ -108,33 +125,34 @@ fun JsosHeader(
     val c = JsosPhoneTheme.colors
     val t = JsosPhoneTheme.typography
     Row(
-        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp),
+        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         val openMenu = LocalCoreMenu.current
         if (openMenu != null) {
-            val shape = RoundedCornerShape(12.dp)
-            Row(
-                modifier = Modifier
-                    .defaultMinSize(minHeight = 48.dp)
-                    .background(c.card, shape)
-                    .border(1.dp, c.border, shape)
-                    .clickable(onClickLabel = uiString(R.string.jsos_phone_open_sidebar), onClick = openMenu)
-                    .padding(horizontal = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(JsosIcons.List, contentDescription = if (compact) uiString(R.string.jsos_phone_menu) else null, tint = c.accent, modifier = Modifier.size(18.dp))
-                if (!compact) Text(uiString(R.string.jsos_phone_menu), style = t.bodySmall, color = c.text)
+            androidx.compose.material3.IconButton(onClick = openMenu) {
+                Icon(
+                    JsosIcons.Menu,
+                    uiString(R.string.jsos_phone_open_sidebar),
+                    tint = c.text,
+                    modifier = Modifier.size(24.dp),
+                )
             }
         }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             if (titleContent != null) {
                 titleContent()
             } else {
-                Text("JSOS", style = t.brand, color = c.text)
-                if (subtitle.isNotBlank()) Text(subtitle, style = t.subtitle, color = c.muted)
+                Text(
+                    subtitle.ifBlank {
+                        "JSOS"
+                    },
+                    style = t.cardTitle,
+                    color = c.text,
+                    maxLines = 2,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                )
             }
         }
         trailing()
@@ -229,6 +247,36 @@ fun JsosBottomTabs(
                     color = if (selected) c.accentInk else c.muted,
                 )
             }
+        }
+    }
+}
+
+@Composable
+fun ConversationMenu(
+    transferLabel: String,
+    transfer: () -> Unit,
+    close: () -> Unit,
+) {
+    val opened = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    Box {
+        androidx.compose.material3.IconButton(onClick = { opened.value = true }) {
+            Icon(JsosIcons.More, uiString(R.string.jsos_phone_chat_actions), tint = JsosPhoneTheme.colors.text)
+        }
+        androidx.compose.material3.DropdownMenu(expanded = opened.value, onDismissRequest = { opened.value = false }) {
+            androidx.compose.material3.DropdownMenuItem(
+                text = { Text(transferLabel) },
+                onClick = {
+                    opened.value = false
+                    transfer()
+                },
+            )
+            androidx.compose.material3.DropdownMenuItem(
+                text = { Text(uiString(R.string.jsos_phone_close)) },
+                onClick = {
+                    opened.value = false
+                    close()
+                },
+            )
         }
     }
 }

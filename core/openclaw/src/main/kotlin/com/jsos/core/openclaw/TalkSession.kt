@@ -37,6 +37,9 @@ interface TalkAudioOutput {
 
     fun write(pcm: ByteArray)
 
+    /** True while PCM is still queued for the speaker. Never used to block headset barge-in. */
+    fun hasPendingAudio(): Boolean = false
+
     fun clear()
 
     fun stop()
@@ -69,7 +72,14 @@ data class TalkTranscript(
     val final: Boolean,
 ) {
     // Metadata belongs to the original relay event. Display copies are never executable.
-    internal class UserTurn(val owner: AtomicLong, val generation: Long, val at: Long, val item: String?, val turn: String?)
+    internal class UserTurn(
+        val owner: AtomicLong,
+        val generation: Long,
+        val at: Long,
+        val item: String?,
+        val turn: String?,
+    )
+
     internal var userTurn: UserTurn? = null
 }
 
@@ -100,6 +110,17 @@ class TalkSession(
     private val _transcripts = MutableSharedFlow<TalkTranscript>(extraBufferCapacity = 64)
     val transcripts: SharedFlow<TalkTranscript> = _transcripts.asSharedFlow()
 
+    private val inputLock = Any()
+    private val muted = MutableStateFlow(false)
+    val inputMuted: StateFlow<Boolean> = muted.asStateFlow()
+
+    fun setInputMuted(value: Boolean) {
+        synchronized(inputLock) {
+            muted.value = value && isActive
+            if (muted.value) _micLevel.value = 0
+        }
+    }
+
     private val _micLevel = MutableStateFlow(0)
 
     /** Microphone level 0..100 from the last frame's RMS (speech reaches the upper half). */
@@ -110,17 +131,28 @@ class TalkSession(
     private val playbackLock = Any()
     private var playbackRevision = 0L
     private val commandIds = mutableSetOf<String>()
-    private data class RecentFinal(val at: Long, val digest: String, val hasId: Boolean)
+
+    private data class RecentFinal(
+        val at: Long,
+        val digest: String,
+        val hasId: Boolean,
+    )
+
     private val recentFinals = ArrayDeque<RecentFinal>()
     private var startedOutputTurn: String? = null
     private var lastOutput = OutputOwner()
     private val retiredOutputs = ArrayDeque<OutputOwner>()
 
-    private data class OutputOwner(val turn: String? = null, val response: String? = null, val item: String? = null) {
+    private data class OutputOwner(
+        val turn: String? = null,
+        val response: String? = null,
+        val item: String? = null,
+    ) {
         val known: Boolean get() = turn != null || response != null || item != null
 
         fun overlaps(other: OutputOwner): Boolean =
-            (turn != null && turn == other.turn) || (response != null && response == other.response) ||
+            (turn != null && turn == other.turn) ||
+                (response != null && response == other.response) ||
                 (item != null && item == other.item)
     }
 
@@ -129,6 +161,7 @@ class TalkSession(
         if (retiredOutputs.size == RETIRED_OUTPUT_LIMIT) retiredOutputs.removeFirst()
         retiredOutputs.addLast(owner)
     }
+
     private val pendingToolRuns = ConcurrentHashMap<String, CompletableDeferred<String>>()
     private val toolRunText = ConcurrentHashMap<String, String>()
 
@@ -213,9 +246,17 @@ class TalkSession(
                     payload.string("sessionId") ?: session.string("sessionId") ?: session.string("id")
                         ?: error("talk.session.create returned no session id")
                 val relay = payload.string("relaySessionId") ?: session.string("relaySessionId")
-                if (!activateIfCurrent(gen, key, id, relay) && requestGateway != null && id != this@TalkSession.sessionId) {
+                if (!activateIfCurrent(gen, key, id, relay) &&
+                    requestGateway != null &&
+                    id != this@TalkSession.sessionId
+                ) {
                     // STOP may have happened before create returned, when no remote id was known.
-                    client.requestForSession(requestGateway, key, Methods.TALK_SESSION_CLOSE, buildJsonObject { put("sessionId", id) })
+                    client.requestForSession(
+                        requestGateway,
+                        key,
+                        Methods.TALK_SESSION_CLOSE,
+                        buildJsonObject { put("sessionId", id) },
+                    )
                 }
             } catch (t: Throwable) {
                 if (t is CancellationException) throw t
@@ -228,35 +269,57 @@ class TalkSession(
     }
 
     /** Claims a current final user utterance once; never executes a transcript from an older call. */
-    fun isCurrentUserCommand(line: TalkTranscript): Boolean = synchronized(playbackLock) {
-        val token = line.userTurn ?: return false
-        line.userTurn = null
-        val now = clock()
-        if (token.owner !== generation || token.generation != generation.get() || sessionId == null || !_state.value.isRunning ||
-            now - token.at !in 0..COMMAND_MAX_AGE_MS
-        ) return false
-        val keys = listOfNotNull(
-            token.item?.takeIf(String::isNotBlank)?.let { "i:$it" },
-            token.turn?.takeIf(String::isNotBlank)?.let { "t:$it" },
-        )
-        val duplicateId = keys.any { it in commandIds }
-        commandIds.addAll(keys)
-        if (duplicateId) return false
+    fun isCurrentUserCommand(line: TalkTranscript): Boolean =
+        synchronized(playbackLock) {
+            val token = line.userTurn ?: return false
+            line.userTurn = null
+            val now = clock()
+            if (token.owner !== generation ||
+                token.generation != generation.get() ||
+                sessionId == null ||
+                !_state.value.isRunning ||
+                now - token.at !in 0..COMMAND_MAX_AGE_MS
+            ) {
+                return false
+            }
+            val keys =
+                listOfNotNull(
+                    token.item?.takeIf(String::isNotBlank)?.let { "i:$it" },
+                    token.turn?.takeIf(String::isNotBlank)?.let { "t:$it" },
+                )
+            val duplicateId = keys.any { it in commandIds }
+            commandIds.addAll(keys)
+            if (duplicateId) return false
 
-        // Old relays have no stable turn ID. Keep only a short-lived fingerprint, not spoken words.
-        val normalized = line.text.trim().lowercase().trimEnd('.', '!', '?').replace(commandSpaces, " ")
-        val digest = Base64.getEncoder().encodeToString(java.security.MessageDigest.getInstance("SHA-256").digest(normalized.toByteArray()))
-        recentFinals.removeAll { now - it.at !in 0..LEGACY_REPEAT_MS }
-        val hasId = keys.isNotEmpty()
-        if (recentFinals.any { it.digest == digest && (!hasId || !it.hasId) }) return false
-        if (recentFinals.size == 8) recentFinals.removeFirst()
-        recentFinals.addLast(RecentFinal(now, digest, hasId))
-        true
-    }
+            // Old relays have no stable turn ID. Keep only a short-lived fingerprint, not spoken words.
+            val normalized =
+                line.text
+                    .trim()
+                    .lowercase()
+                    .trimEnd('.', '!', '?')
+                    .replace(commandSpaces, " ")
+            val digest =
+                Base64.getEncoder().encodeToString(
+                    java.security.MessageDigest
+                        .getInstance("SHA-256")
+                        .digest(normalized.toByteArray()),
+                )
+            recentFinals.removeAll { now - it.at !in 0..LEGACY_REPEAT_MS }
+            val hasId = keys.isNotEmpty()
+            if (recentFinals.any { it.digest == digest && (!hasId || !it.hasId) }) return false
+            if (recentFinals.size == 8) recentFinals.removeFirst()
+            recentFinals.addLast(RecentFinal(now, digest, hasId))
+            true
+        }
 
     /** Local device transitions share a lock with STOP; the generation is rechecked inside it. */
     @Synchronized
-    private fun activateIfCurrent(gen: Long, key: String, id: String, relay: String?): Boolean {
+    private fun activateIfCurrent(
+        gen: Long,
+        key: String,
+        id: String,
+        relay: String?,
+    ): Boolean {
         if (gen != generation.get()) return false
         sessionId = id
         relaySessionId = relay
@@ -273,7 +336,11 @@ class TalkSession(
     }
 
     @Synchronized
-    private fun finishIfCurrent(gen: Long, next: TalkState, closeRemote: Boolean = false) {
+    private fun finishIfCurrent(
+        gen: Long,
+        next: TalkState,
+        closeRemote: Boolean = false,
+    ) {
         if (gen != generation.get()) return
         generation.incrementAndGet()
         stopLocally(closeRemote)
@@ -298,6 +365,7 @@ class TalkSession(
 
     private fun stopLocally(closeRemote: Boolean) {
         val id = sessionId
+        synchronized(inputLock) { muted.value = false }
         val wasActive = id != null || _state.value !is TalkState.Idle
         _micLevel.value = 0
         synchronized(playbackLock) {
@@ -335,6 +403,16 @@ class TalkSession(
         frame: ByteArray,
     ) {
         if (gen != generation.get() || sessionId != id) return
+        synchronized(inputLock) {
+            if (muted.value || gen != generation.get() || sessionId != id) return
+            sendMicFrame(id, frame)
+        }
+    }
+
+    private fun sendMicFrame(
+        id: String,
+        frame: ByteArray,
+    ) {
         val rms = pcm16Rms(frame)
         _micLevel.value = (rms / LEVEL_FULL_RMS * 100).toInt().coerceIn(0, 100)
         if (gateMicrophoneDuringPlayback && isMicGated()) {
@@ -389,53 +467,64 @@ class TalkSession(
         val eventRelay = payload.string("relaySessionId")
         if (relay != null && eventRelay != null && eventRelay != relay) return
         val envelope = payload.objectOrNull("talkEvent")
-        val owner = OutputOwner(envelope.string("turnId") ?: payload.string("turnId"), payload.string("responseId"), payload.string("itemId"))
+        val owner =
+            OutputOwner(
+                envelope.string("turnId") ?: payload.string("turnId"),
+                payload.string("responseId"),
+                payload.string("itemId"),
+            )
         when (payload.string("type")) {
-            "responseStarted" -> synchronized(playbackLock) {
-                if (gen == generation.get() && id == sessionId) startedOutputTurn = owner.turn
-            }
-            "ready" -> synchronized(playbackLock) {
-                if (gen != generation.get() || id != sessionId) return
-                log("live talk ready")
-                _state.value = TalkState.Listening
-            }
+            "responseStarted" ->
+                synchronized(playbackLock) {
+                    if (gen == generation.get() && id == sessionId) startedOutputTurn = owner.turn
+                }
+            "ready" ->
+                synchronized(playbackLock) {
+                    if (gen != generation.get() || id != sessionId) return
+                    log("live talk ready")
+                    _state.value = TalkState.Listening
+                }
             "audio" -> {
                 val audio = payload.string("audioBase64") ?: payload.string("audio") ?: return
                 playAssistantAudio(gen, id, owner, audio)
             }
             "clear" -> clearPlayback(gen, id, owner)
-            "transcript" -> synchronized(playbackLock) {
-                if (gen != generation.get() || id != sessionId) return
-                val role = payload.string("role") ?: "assistant"
-                val text = payload.string("text").orEmpty()
-                val final = payload.boolean("final")
-                log("transcript role=$role final=$final chars=${text.length}")
-                // No transcript-triggered barge-in: GPT-Live interrupts server-side and sends
-                // `clear`; a transcript of the speaker's own echo must not cut the assistant off.
-                if (text.isNotBlank()) {
-                    val line = TalkTranscript(role, text, final)
-                    if (final && role.equals("user", ignoreCase = true) && _state.value.isRunning &&
-                        (eventSession == id || (relay != null && eventRelay == relay))
-                    ) {
-                        line.userTurn = TalkTranscript.UserTurn(
-                            generation, gen, clock(),
-                            payload.string("itemId") ?: envelope.string("itemId") ?: payload.string("item_id") ?: envelope.string("item_id"),
-                            owner.turn ?: payload.string("turn_id") ?: envelope.string("turn_id"),
-                        )
+            "transcript" ->
+                synchronized(playbackLock) {
+                    if (gen != generation.get() || id != sessionId) return
+                    val role = payload.string("role") ?: "assistant"
+                    val text = payload.string("text").orEmpty()
+                    val final = payload.boolean("final")
+                    log("transcript role=$role final=$final chars=${text.length}")
+                    // No transcript-triggered barge-in: GPT-Live interrupts server-side and sends
+                    // `clear`; a transcript of the speaker's own echo must not cut the assistant off.
+                    if (text.isNotBlank()) {
+                        val line = TalkTranscript(role, text, final)
+                        if (final &&
+                            role.equals("user", ignoreCase = true) &&
+                            _state.value.isRunning &&
+                            (eventSession == id || (relay != null && eventRelay == relay))
+                        ) {
+                            line.userTurn =
+                                TalkTranscript.UserTurn(
+                                    generation,
+                                    gen,
+                                    clock(),
+                                    payload.string("itemId") ?: envelope.string("itemId") ?: payload.string("item_id")
+                                        ?: envelope.string("item_id"),
+                                    owner.turn ?: payload.string("turn_id") ?: envelope.string("turn_id"),
+                                )
+                        }
+                        _transcripts.tryEmit(line)
                     }
-                    _transcripts.tryEmit(line)
+                    if (final) _state.value = TalkState.Listening
                 }
-                if (final) _state.value = TalkState.Listening
-            }
             "toolCall" -> handleToolCall(gen, id, payload)
-            "error" -> synchronized(playbackLock) {
-                if (gen != generation.get() || id != sessionId) return
-                val reason =
-                    payload.string("message") ?: payload.string("error")
-                        ?: payload.objectOrNull("error").string("message")
-                log("live talk error event: ${payload.string("code") ?: "-"} ${reason ?: "-"}")
-                clearPlayback(gen, id)
-                _state.value = TalkState.Error(reason?.takeIf { it.isNotBlank() } ?: "Live Talk failed")
+            "error" -> {
+                val reason = payload.string("message") ?: payload.string("error")
+                    ?: payload.objectOrNull("error").string("message")
+                // End the generation outside playbackLock. No late frames may reactivate this turn.
+                finishIfCurrent(gen, TalkState.Error(reason?.takeIf { it.isNotBlank() } ?: "Live Talk failed"), closeRemote = true)
             }
             "close" -> {
                 val reason = payload.string("reason") ?: "-"
@@ -448,7 +537,12 @@ class TalkSession(
         }
     }
 
-    private fun playAssistantAudio(gen: Long, id: String, tagged: OutputOwner, base64: String) {
+    private fun playAssistantAudio(
+        gen: Long,
+        id: String,
+        tagged: OutputOwner,
+        base64: String,
+    ) {
         val owner: OutputOwner
         val revision: Long
         synchronized(playbackLock) {
@@ -474,7 +568,11 @@ class TalkSession(
         }
     }
 
-    private fun clearPlayback(gen: Long, id: String, owner: OutputOwner = OutputOwner()) {
+    private fun clearPlayback(
+        gen: Long,
+        id: String,
+        owner: OutputOwner = OutputOwner(),
+    ) {
         synchronized(playbackLock) {
             if (gen != generation.get() || id != sessionId) return
             retireOutput(owner)
@@ -483,6 +581,7 @@ class TalkSession(
             retireOutput(lastOutput)
             playbackRevision++
             output.clear()
+            micGateUntil.set(0)
             _state.value = TalkState.Listening
         }
     }
@@ -617,7 +716,13 @@ class TalkSession(
         }
     }
 
-    private fun isMicGated(): Boolean = clock() < micGateUntil.get()
+    private fun isMicGated(): Boolean {
+        if (output.hasPendingAudio()) {
+            holdMicGate(0)
+            return true
+        }
+        return clock() < micGateUntil.get()
+    }
 
     /** The gateway declined to open the session; [reason] is its public message. */
     private class TalkRefused(

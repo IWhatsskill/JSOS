@@ -1,0 +1,21 @@
+<resources>
+    <string name="hint_connect_photo">连接眼镜和聊天</string>
+    <string name="hint_taking">正在拍照</string>
+    <string name="hint_busy">相机忙</string>
+    <string name="hint_capture_fail">拍摄失败</string>
+    <string name="hint_photo_changed">聊天已切换，取消照片</string>
+    <string name="hint_photo_fail">照片未发送</string>
+    <string name="hint_sent">已发送照片进行分析</string>
+    <string name="hint_ready">照片已就绪</string>
+    <string name="hint_full">照片栏已满</string>
+    <string name="hint_requested">已请求拍照</string>
+    <string name="hint_cam_off">相机未连接</string>
+    <string name="hint_hud_wait">HUD 尚未就绪</string>
+    <string name="hint_card">请先回答问题</string>
+    <string name="hint_brightness">亮度</string>
+    <string name="hint_saved">唤醒时应用</string>
+    <string name="hint_applied">已发送到眼镜</string>
+    <string name="hint_missing">不可用</string>
+    <string name="hint_pin">已请求固定</string>
+    <string name="hint_unpin">已请求取消固定</string>
+</resources>

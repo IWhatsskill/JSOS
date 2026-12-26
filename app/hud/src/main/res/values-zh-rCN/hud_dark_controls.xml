@@ -1,0 +1,12 @@
+<resources>
+    <string name="dark_light">显示 HUD</string>
+    <string name="dark_listen">持续聆听</string>
+    <string name="dark_read">朗读</string>
+    <string name="dark_stop">停止</string>
+    <string name="dark_quiet">勿扰模式</string>
+    <string name="dark_on">开</string>
+    <string name="dark_off">关</string>
+    <string name="dark_offline">不可用</string>
+    <string name="dark_active">运行中</string>
+    <string name="dark_idle">空闲</string>
+</resources>

@@ -1,0 +1,22 @@
+<resources>
+    <string name="hint_queue">Warteliste unlesbar. Vor erneutem Senden Chat prüfen.</string>
+    <string name="hint_phone_voice">Handystimme wird verwendet</string>
+    <string name="hint_ring_search">Suche R08. Ring in der Nähe lassen.</string>
+    <string name="hint_ring_drop">R08 wird entkoppelt …</string>
+    <string name="hint_ring_fail">Entkopplung nicht bestätigt</string>
+    <string name="hint_ring_done">R08 entkoppelt</string>
+    <string name="hint_dark_need">Erst Sprachsteuerung aktivieren</string>
+    <string name="hint_dark_ack">Anzeige am Ring prüfen</string>
+    <string name="hint_mic_check">Sprache pausiert. Mikro prüfen.</string>
+    <string name="hint_unavailable">Hier nicht verfügbar</string>
+    <string name="hint_connect">Zuerst Chat verbinden</string>
+    <string name="hint_mic_busy">Aktives Mikro zuerst beenden</string>
+    <string name="hint_draft">Entwurf senden oder leeren</string>
+    <string name="hint_stop_menu">Zuhören läuft. Stopp im Chatmenü.</string>
+    <string name="hint_allow_mic">Mikrofon in Core erlauben</string>
+    <string name="hint_speech_missing">Spracherkennung nicht verfügbar</string>
+    <string name="hint_speech_fail">Diktat fehlgeschlagen</string>
+    <string name="hint_send_retry">Senden fehlgeschlagen. Chat prüfen.</string>
+    <string name="hint_live_fail">Live Talk fehlgeschlagen</string>
+    <string name="hint_audio_link">Brillen-Audio prüfen</string>
+</resources>

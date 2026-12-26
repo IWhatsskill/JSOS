@@ -1,0 +1,21 @@
+<resources>
+    <string name="hint_connect_photo">Conecte óculos e chat</string>
+    <string name="hint_taking">Tirando foto…</string>
+    <string name="hint_busy">Câmera ocupada</string>
+    <string name="hint_capture_fail">Falha na foto</string>
+    <string name="hint_photo_changed">Foto cancelada ao mudar de chat</string>
+    <string name="hint_photo_fail">Foto não enviada</string>
+    <string name="hint_sent">Foto enviada para análise</string>
+    <string name="hint_ready">Foto pronta</string>
+    <string name="hint_full">Bandeja de fotos cheia</string>
+    <string name="hint_requested">Foto solicitada</string>
+    <string name="hint_cam_off">Câmera desconectada</string>
+    <string name="hint_hud_wait">HUD indisponível</string>
+    <string name="hint_card">Responda primeiro</string>
+    <string name="hint_brightness">Brilho</string>
+    <string name="hint_saved">Salvo para reativar</string>
+    <string name="hint_applied">Enviado aos óculos</string>
+    <string name="hint_missing">Indisponível</string>
+    <string name="hint_pin">Fixação solicitada</string>
+    <string name="hint_unpin">Remoção solicitada</string>
+</resources>

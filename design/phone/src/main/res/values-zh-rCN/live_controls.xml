@@ -1,0 +1,4 @@
+<resources>
+    <string name="pause_input">暂停发送语音</string>
+    <string name="resume_input">继续发送语音</string>
+</resources>

@@ -1,0 +1,4 @@
+<resources>
+    <string name="pause_input">Mikrofonübertragung pausieren</string>
+    <string name="resume_input">Mikrofonübertragung fortsetzen</string>
+</resources>

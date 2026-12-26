@@ -1,0 +1,22 @@
+<resources>
+    <string name="hint_queue">送信待ちを読めません。再送前にチャットを確認</string>
+    <string name="hint_phone_voice">スマホの音声を使用</string>
+    <string name="hint_ring_search">R08検索中。近くに置いてください</string>
+    <string name="hint_ring_drop">R08ペアリング解除中</string>
+    <string name="hint_ring_fail">解除を確認できません</string>
+    <string name="hint_ring_done">R08解除済み</string>
+    <string name="hint_dark_need">先に音声操作を有効にしてください</string>
+    <string name="hint_dark_ack">リングで表示を確認</string>
+    <string name="hint_mic_check">音声停止中。マイクを確認</string>
+    <string name="hint_unavailable">この画面では利用できません</string>
+    <string name="hint_connect">先にチャットへ接続</string>
+    <string name="hint_mic_busy">先にマイクを停止</string>
+    <string name="hint_draft">下書きを送信または消去</string>
+    <string name="hint_stop_menu">聴き取り中。メニューから停止</string>
+    <string name="hint_allow_mic">Coreでマイクを許可</string>
+    <string name="hint_speech_missing">音声認識を利用できません</string>
+    <string name="hint_speech_fail">音声入力に失敗</string>
+    <string name="hint_send_retry">送信失敗。チャットを確認</string>
+    <string name="hint_live_fail">Live Talk失敗</string>
+    <string name="hint_audio_link">メガネの音声を確認</string>
+</resources>

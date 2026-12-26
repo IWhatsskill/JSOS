@@ -43,6 +43,41 @@ class ConversationActionsTest {
     private val radio = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)
 
     @Test
+    fun steeringAndStoppingHaveSeparateTouchTargets() {
+        var steers = 0
+        var stops = 0
+        var draft by mutableStateOf("One change")
+        compose.setContent {
+            JsosPhoneTheme {
+                ChatScreen(
+                    Samples.chat.copy(offline = false, sessionReady = false, composerText = draft),
+                    actions = ChatActions(
+                        onSteer = { steers++; draft = "" },
+                        onStopReply = { stops++ },
+                    ),
+                )
+            }
+        }
+        val steer = compose.onNodeWithText("Steer reply")
+        val stop = compose.onNodeWithContentDescription("Stop reply")
+        val firstRect = steer.fetchSemanticsNode().boundsInRoot
+        val stopRect = stop.fetchSemanticsNode().boundsInRoot
+        steer.performTouchInput { click() }
+        compose.runOnIdle {
+            assertEquals(1, steers)
+            assertEquals(0, stops)
+        }
+        steer.assertIsNotEnabled()
+        assertEquals(stopRect, stop.fetchSemanticsNode().boundsInRoot)
+        stop.performTouchInput { click() }
+        compose.runOnIdle {
+            assertEquals(1, steers)
+            assertEquals(1, stops)
+        }
+        org.junit.Assert.assertTrue(firstRect.right + stopRect.width <= stopRect.left)
+    }
+
+    @Test
     fun accessUnderPlusSeparatesInheritedFullFromExplicitChoice() {
         val inherited = ChatAccessState(sessionId = "one", agentDefault = "full", canChange = true)
         var access by mutableStateOf(inherited)

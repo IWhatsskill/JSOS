@@ -1,0 +1,8 @@
+<resources>
+    <string name="hud_work_think">सोच रहा है</string>
+    <string name="hud_work_search">खोज रहा है</string>
+    <string name="hud_work_read">पढ़ रहा है</string>
+    <string name="hud_work_work">काम जारी</string>
+    <string name="hud_work_write">लिख रहा है</string>
+    <string name="hud_work_wait">जवाब का इंतज़ार</string>
+</resources>

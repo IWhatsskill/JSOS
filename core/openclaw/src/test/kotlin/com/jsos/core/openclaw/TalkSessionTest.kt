@@ -2,9 +2,9 @@ package com.jsos.core.openclaw
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -15,8 +15,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.putJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -28,6 +28,29 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+
+class PcmBacklogTest {
+    @Test
+    fun fullTwoMinuteBurstRetainsEveryFrameInOrderAndStopsImmediately() {
+        val budget = PcmBacklog()
+        val buffer = java.util.concurrent.LinkedBlockingQueue<Int>(PcmBacklog.MAX_PACKETS)
+        repeat(6_000) { index -> assertTrue(budget.offer(960, 24_000) { buffer.offer(index) }) }
+        assertFalse(budget.offer(960, 24_000) { error("overflow must not enqueue") })
+        repeat(3_000) { index ->
+            assertEquals(index, buffer.remove())
+            budget.consumed(960, 24_000)
+        }
+        repeat(3_000) { assertTrue(budget.offer(960, 24_000) { buffer.offer(6_000 + it) }) }
+        assertEquals(6_000, buffer.size)
+        assertEquals(8_999, buffer.last())
+        buffer.clear()
+        budget.clear()
+        assertFalse(budget.offer(960, 24_000) { false })
+        repeat(12_000) { index -> assertTrue(budget.offer(480, 24_000) { buffer.offer(index) }) }
+        assertEquals(0, buffer.remove())
+        assertFalse(budget.offer(2, 24_000) { true })
+    }
+}
 
 class TalkSessionTest {
     private lateinit var gateway: FakeGateway
@@ -147,6 +170,38 @@ class TalkSessionTest {
         }
 
     @Test
+    fun `muted frames never reach relay and stop clears mute`() =
+        runBlocking<Unit> {
+            connect()
+            startListening()
+            talk.setInputMuted(true)
+            assertTrue(mic.push(FakeTalkAudioInput.loudFrame()))
+            assertEquals(0, talk.micLevel.value)
+            assertNull(withTimeoutOrNull(300) { awaitRequest(Methods.TALK_SESSION_APPEND_AUDIO) })
+            talk.setInputMuted(false)
+            assertTrue(mic.push(FakeTalkAudioInput.quietFrame()))
+            awaitRequest(Methods.TALK_SESSION_APPEND_AUDIO)
+            talk.setInputMuted(true)
+            talk.stop()
+            assertEquals(false, talk.inputMuted.value)
+        }
+
+    @Test
+    fun delayedSpeakerAudioStillGatesEchoAndStopImmediatelyReleasesIt() = runBlocking<Unit> {
+        connect()
+        startListening()
+        talk.gateMicrophoneDuringPlayback = true
+        speaker.buffered = true
+        now += 20_000
+        assertTrue(mic.push(FakeTalkAudioInput.loudFrame()))
+        assertNull(withTimeoutOrNull(250) { awaitRequest(Methods.TALK_SESSION_APPEND_AUDIO) })
+        talk.stopSpeaking()
+        assertFalse(speaker.hasPendingAudio())
+        assertTrue(mic.push(FakeTalkAudioInput.quietFrame()))
+        awaitRequest(Methods.TALK_SESSION_APPEND_AUDIO)
+    }
+
+    @Test
     fun `assistant audio plays and gates the microphone until it has been heard`() =
         runBlocking<Unit> {
             connect()
@@ -198,17 +253,24 @@ class TalkSessionTest {
             connect()
             talk.gateMicrophoneDuringPlayback = false
             startListening()
-            fun audio(turn: String, response: String, value: Byte, relay: String = "relay-1") =
-                gateway.pushTalkEvent("audio") {
-                    put("relaySessionId", relay)
-                    putJsonObject("talkEvent") { put("turnId", turn) }
-                    put("responseId", response)
-                    put("audioBase64", Base64.getEncoder().encodeToString(byteArrayOf(value, 0)))
-                }
-            fun clear(turn: String) = gateway.pushTalkEvent("clear") {
-                put("relaySessionId", "relay-1")
+
+            fun audio(
+                turn: String,
+                response: String,
+                value: Byte,
+                relay: String = "relay-1",
+            ) = gateway.pushTalkEvent("audio") {
+                put("relaySessionId", relay)
                 putJsonObject("talkEvent") { put("turnId", turn) }
+                put("responseId", response)
+                put("audioBase64", Base64.getEncoder().encodeToString(byteArrayOf(value, 0)))
             }
+
+            fun clear(turn: String) =
+                gateway.pushTalkEvent("clear") {
+                    put("relaySessionId", "relay-1")
+                    putJsonObject("talkEvent") { put("turnId", turn) }
+                }
             audio("a", "r-a", 1)
             withTimeout(5_000) { talk.state.first { it is TalkState.Speaking } }
             clear("a")
@@ -255,58 +317,63 @@ class TalkSessionTest {
         }
 
     private suspend fun transcript(
-        text: String = "Jarvis, leiser",
+        text: String = "JSOS, leiser",
         role: String = "user",
         final: Boolean = true,
         item: String? = null,
         turn: String? = null,
-    ): TalkTranscript = kotlinx.coroutines.coroutineScope {
-        val result = async(start = CoroutineStart.UNDISPATCHED) { withTimeout(5_000) { talk.transcripts.first() } }
-        gateway.pushTalkEvent("transcript") {
-            put("role", role); put("text", text); put("final", final)
-            item?.let { put("itemId", it) }
-            turn?.let { putJsonObject("talkEvent") { put("turnId", it) } }
+    ): TalkTranscript =
+        kotlinx.coroutines.coroutineScope {
+            val result = async(start = CoroutineStart.UNDISPATCHED) { withTimeout(5_000) { talk.transcripts.first() } }
+            gateway.pushTalkEvent("transcript") {
+                put("role", role)
+                put("text", text)
+                put("final", final)
+                item?.let { put("itemId", it) }
+                turn?.let { putJsonObject("talkEvent") { put("turnId", it) } }
+            }
+            result.await()
         }
-        result.await()
-    }
 
     @Test
-    fun `local commands only claim scoped final user turns once across turn aliases`() = runBlocking {
-        connect()
-        startListening()
-        assertFalse(talk.isCurrentUserCommand(transcript(final = false, item = "one")))
-        assertFalse(talk.isCurrentUserCommand(transcript(role = "assistant", item = "one")))
-        val first = transcript(item = "one", turn = "turn-one")
-        assertFalse(talk.isCurrentUserCommand(first.copy()))
-        assertTrue(talk.isCurrentUserCommand(first))
-        assertFalse(talk.isCurrentUserCommand(first))
-        assertFalse(talk.isCurrentUserCommand(transcript(item = "one")))
-        assertFalse(talk.isCurrentUserCommand(transcript(turn = "turn-one")))
-        assertTrue(talk.isCurrentUserCommand(transcript(item = "two")))
-        val delayed = transcript(item = "three")
-        talk.stop()
-        assertFalse(talk.isCurrentUserCommand(delayed))
-        startListening()
-        assertTrue(talk.isCurrentUserCommand(transcript(item = "one", turn = "turn-one")))
-    }
+    fun `local commands only claim scoped final user turns once across turn aliases`() =
+        runBlocking {
+            connect()
+            startListening()
+            assertFalse(talk.isCurrentUserCommand(transcript(final = false, item = "one")))
+            assertFalse(talk.isCurrentUserCommand(transcript(role = "assistant", item = "one")))
+            val first = transcript(item = "one", turn = "turn-one")
+            assertFalse(talk.isCurrentUserCommand(first.copy()))
+            assertTrue(talk.isCurrentUserCommand(first))
+            assertFalse(talk.isCurrentUserCommand(first))
+            assertFalse(talk.isCurrentUserCommand(transcript(item = "one")))
+            assertFalse(talk.isCurrentUserCommand(transcript(turn = "turn-one")))
+            assertTrue(talk.isCurrentUserCommand(transcript(item = "two")))
+            val delayed = transcript(item = "three")
+            talk.stop()
+            assertFalse(talk.isCurrentUserCommand(delayed))
+            startListening()
+            assertTrue(talk.isCurrentUserCommand(transcript(item = "one", turn = "turn-one")))
+        }
 
     @Test
-    fun `old relay finals expire and near duplicate legacy transcripts do not double execute`() = runBlocking {
-        connect()
-        startListening()
-        assertTrue(talk.isCurrentUserCommand(transcript()))
-        assertFalse(talk.isCurrentUserCommand(transcript("  Jarvis,   leiser! ")))
-        assertFalse(talk.isCurrentUserCommand(transcript(item = "late-id")))
-        now += 3_000
-        assertTrue(talk.isCurrentUserCommand(transcript()))
-        val stale = transcript(item = "stale")
-        now += 20_000
-        assertFalse(talk.isCurrentUserCommand(stale))
-        val oldCall = transcript(item = "abandoned")
-        talk.stop()
-        startListening()
-        assertFalse(talk.isCurrentUserCommand(oldCall))
-    }
+    fun `old relay finals expire and near duplicate legacy transcripts do not double execute`() =
+        runBlocking {
+            connect()
+            startListening()
+            assertTrue(talk.isCurrentUserCommand(transcript()))
+            assertFalse(talk.isCurrentUserCommand(transcript("  JSOS,   leiser! ")))
+            assertFalse(talk.isCurrentUserCommand(transcript(item = "late-id")))
+            now += 3_000
+            assertTrue(talk.isCurrentUserCommand(transcript()))
+            val stale = transcript(item = "stale")
+            now += 20_000
+            assertFalse(talk.isCurrentUserCommand(stale))
+            val oldCall = transcript(item = "abandoned")
+            talk.stop()
+            startListening()
+            assertFalse(talk.isCurrentUserCommand(oldCall))
+        }
 
     @Test
     fun `tool calls run through the chat and report their result`() =
@@ -352,6 +419,21 @@ class TalkSessionTest {
             assertEquals(1, mic.starts.get())
             assertEquals(1, speaker.starts.get())
         }
+
+    @Test
+    fun terminalErrorReleasesMicAndOutputAndIgnoresLateEvents() = runBlocking<Unit> {
+        connect()
+        startListening()
+        gateway.pushTalkEvent("error") { put("message", "unavailable") }
+        val failed = withTimeout(5_000) { talk.state.first { it is TalkState.Error } }
+        assertEquals("unavailable", (failed as TalkState.Error).message)
+        assertFalse(talk.isActive)
+        assertEquals(1, mic.stops.get())
+        awaitRequest(Methods.TALK_SESSION_CLOSE)
+        gateway.pushTalkEvent("close")
+        delay(50)
+        assertEquals(failed, talk.state.value)
+    }
 
     @Test
     fun `close event, stop and connection loss end the session`() =

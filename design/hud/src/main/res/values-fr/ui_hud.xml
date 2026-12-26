@@ -45,4 +45,5 @@
     <string name="hud_render_height_selected">Hauteur du chat · %1$s</string>
     <string name="hud_render_send_hint">Touchez pour envoyer · Deux appuis pour annuler</string>
     <string name="hud_render_settings_hint">Balayer · Toucher · Double toucher pour revenir</string>
+    <string name="hud_render_route_active">Itinéraire actif</string>
 </resources>

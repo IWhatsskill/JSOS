@@ -14,11 +14,16 @@ class JsosApplication :
     ExtensionHostProvider {
     private val coreStartLock = Any()
     private var migrationHandledInProcess = false
+    private var skipImport = false
+
+    internal fun skipPendingOnce() = synchronized(coreStartLock) { skipImport = true }
 
     /** Built on first use, so JVM tests that instantiate the application never touch the Keystore. */
     private val coreDelegate = lazy {
-        if (packageName == SettingsMigrationIdentity.TARGET_PACKAGE) {
-            CoreSettingsTransfer(this).completePendingImport()
+        if (!skipImport && packageName == SettingsMigrationIdentity.TARGET_PACKAGE) {
+            // A background component may start before the migration dialog. Keep the encrypted journal for retry.
+            runCatching { CoreSettingsTransfer(this).completePendingImport() }
+                .onFailure { android.util.Log.w("JsosMigration", "Import pending. Original journal retained.") }
         }
         CoreContainer(this, BuildConfig.VERSION_NAME).also { it.start() }
     }
@@ -35,7 +40,7 @@ class JsosApplication :
 
     internal fun shouldOfferSettingsMigration(): Boolean =
         synchronized(coreStartLock) {
-            if (packageName != SettingsMigrationIdentity.TARGET_PACKAGE || coreDelegate.isInitialized()) {
+            if (skipImport || packageName != SettingsMigrationIdentity.TARGET_PACKAGE || coreDelegate.isInitialized()) {
                 return@synchronized false
             }
             val transfer = CoreSettingsTransfer(this)

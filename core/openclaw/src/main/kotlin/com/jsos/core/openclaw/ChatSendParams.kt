@@ -6,6 +6,11 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import java.util.Base64
 
+enum class ChatQueueMode(val wire: String) {
+    FollowUp("followup"),
+    Steer("steer"),
+}
+
 internal fun chatSendParams(
     sessionKey: String,
     requestId: String,
@@ -13,11 +18,13 @@ internal fun chatSendParams(
     images: List<ImageAttachment>,
     filePrefix: String,
     agentId: String? = null,
+    queueMode: ChatQueueMode? = null,
 ): JsonObject = buildJsonObject {
     put("sessionKey", sessionKey)
     agentId?.trim()?.takeIf { it.isNotBlank() }?.let { put("agentId", it) }
     put("idempotencyKey", requestId)
     put("message", text)
+    queueMode?.let { put("queueMode", it.wire) }
     if (images.isNotEmpty()) putJsonArray("attachments") {
         images.forEachIndexed { index, image ->
             val mime = detectImageMimeType(image.base64)

@@ -155,6 +155,125 @@ class OpenClawClientTest {
         }
 
     @Test
+    fun finalPictureWithoutTextSurvivesAHistoryRefresh() = runBlocking<Unit> {
+        client.connect(gateway.start())
+        awaitConnected()
+        assertTrue(client.sendMessage("Picture please"))
+        awaitRequest(Methods.CHAT_SEND)
+        val reply = buildJsonObject {
+            put("role", "assistant")
+            put("id", "photo-message")
+            put("runId", "run-1")
+            putJsonArray("content") {
+                add(buildJsonObject {
+                    put("type", "image")
+                    put("mimeType", "image/png")
+                    put("data", "AQID")
+                })
+            }
+        }
+        val session = requireNotNull(client.currentSessionKey.value)
+        gateway.pushEvent("chat", buildJsonObject {
+            put("sessionKey", session)
+            put("runId", "run-1")
+            put("state", "final")
+            put("message", reply)
+        })
+        val row = withTimeout(5_000) {
+            client.messages.first { items -> items.any { it.images.isNotEmpty() } }.last { it.images.isNotEmpty() }
+        }
+        assertEquals("", row.content)
+        assertEquals("photo-message", row.gatewayMessageId)
+        val fingerprint = requireNotNull(client.currentGatewayFingerprint)
+        val stamp = client.selectionStamp
+        val image = row.images.single()
+        assertEquals(listOf<Byte>(1, 2, 3), client.loadReplyImage(fingerprint, session, stamp, row.id, image)?.toList())
+        gateway.history = listOf(reply)
+        client.loadHistory()
+        assertEquals(row.images, client.messages.value.single().images)
+        client.switchSession("agent:lab:other", loadHistory = false)
+        assertNull(client.loadReplyImage(fingerprint, session, stamp, row.id, image))
+    }
+
+    @Test
+    fun aBufferedPictureStaysWithTheQueuedQuestion() = runBlocking<Unit> {
+        client.connect(gateway.start())
+        awaitConnected()
+        assertTrue(client.sendMessage("First"))
+        awaitRequest(Methods.CHAT_SEND)
+        gateway.pushChatEvent("run-1", "delta", "Reading")
+        withTimeout(5_000) { client.agentActivity.first { it == AgentActivity.Writing } }
+        assertTrue(client.sendMessage("Second", localMessageId = null, queueMode = ChatQueueMode.FollowUp))
+        awaitRequest(Methods.CHAT_SEND)
+        gateway.pushEvent("chat", buildJsonObject {
+            put("sessionKey", requireNotNull(client.currentSessionKey.value))
+            put("state", "final")
+            put("runId", "run-2")
+            putJsonObject("message") {
+                put("role", "assistant")
+                putJsonArray("content") {
+                    add(buildJsonObject { put("type", "image"); put("artifactId", "queued-picture") })
+                }
+            }
+        })
+        gateway.pushChatEvent("run-1", "final", "Reading done")
+        val messages = withTimeout(5_000) { client.messages.first { rows -> rows.any { it.images.isNotEmpty() } } }
+        assertTrue(messages.single { it.content == "Reading done" }.images.isEmpty())
+        val owner = messages.single { it.images.isNotEmpty() }
+        assertEquals("run-2", owner.replyRunId)
+        assertEquals("queued-picture", owner.images.single().artifactId)
+    }
+
+    @Test
+    fun clippedHistoryRecoversTheFullMessageInPlace() = runBlocking<Unit> {
+        val prefix = "A release note paragraph. ".repeat(310)
+        val full = prefix + "End of the long release note."
+        val id = "stored-reply"
+        gateway.history = listOf(buildJsonObject {
+            put("role", "assistant")
+            put("content", prefix + "\n...(truncated)...")
+            put("timestamp", 10)
+            putJsonObject("__openclaw") { put("id", id); put("truncated", true) }
+        })
+        gateway.fullHistoryMessages = mapOf(id to FakeGateway.historyMessage("assistant", full, 10))
+        client.connect(gateway.start())
+        awaitConnected()
+        val request = awaitRequest(Methods.CHAT_MESSAGE_GET).objectOrNull("params")
+        assertEquals(id, request.string("messageId"))
+        assertEquals(client.currentSessionKey.value, request.string("sessionKey"))
+        val recovered = withTimeout(5_000) {
+            client.messages.first { it.singleOrNull()?.content == full }.single()
+        }
+        client.loadHistory()
+        assertEquals(recovered.id, client.messages.value.single().id)
+        assertEquals(full, client.messages.value.single().content)
+        assertFalse(client.messages.value.single().truncated)
+    }
+
+    @Test
+    fun followUpAndSteerKeepTheActiveStreamAndStopTargetsOnlyThatRun() = runBlocking<Unit> {
+        client.connect(gateway.start())
+        awaitConnected()
+        assertTrue(client.sendMessage("First question"))
+        awaitRequest(Methods.CHAT_SEND)
+        gateway.pushChatEvent("run-1", "delta", "Reading the first answer")
+        withTimeout(5_000) { client.agentActivity.first { it == AgentActivity.Writing } }
+        assertTrue(client.sendMessage("Next question", localMessageId = null, queueMode = ChatQueueMode.FollowUp))
+        assertEquals("followup", awaitRequest(Methods.CHAT_SEND).objectOrNull("params").string("queueMode"))
+        assertTrue(client.sendMessage("Focus on setup", localMessageId = null, queueMode = ChatQueueMode.Steer))
+        assertEquals("steer", awaitRequest(Methods.CHAT_SEND).objectOrNull("params").string("queueMode"))
+        assertTrue(client.stopCurrentRun(client.currentGatewayFingerprint, client.currentSessionKey.value, client.selectionStamp))
+        assertEquals("run-1", awaitRequest(Methods.CHAT_ABORT).objectOrNull("params").string("runId"))
+        assertEquals(AgentActivity.Writing, client.agentActivity.value)
+        gateway.pushChatEvent("run-1", "final", "Reading the first answer through the end")
+        withTimeout(5_000) {
+            client.messages.first { rows -> rows.any { it.content == "Reading the first answer through the end" } }
+        }
+        assertTrue(client.messages.value.any { it.content == "Next question" })
+        assertTrue(client.messages.value.any { it.content == "Focus on setup" })
+    }
+
+    @Test
     fun firstHistoryKeepsMessagesEnteredAsSoonAsTheConnectionBecomesReady() = runBlocking<Unit> {
         gateway.holdHistory = true
         gateway.history = listOf(FakeGateway.historyMessage("assistant", "Older note", 1))
@@ -209,7 +328,7 @@ class OpenClawClientTest {
         }
 
     @Test
-    fun `handshake negotiates the protocol, stores the device token and loads the main session`() =
+    fun `shared handshake negotiates the protocol without caching an unscoped device token`() =
         runBlocking<Unit> {
             gateway.history =
                 listOf(FakeGateway.historyMessage("user", "hi", 1), FakeGateway.historyMessage("assistant", "hello", 2))
@@ -240,7 +359,8 @@ class OpenClawClientTest {
             val connect = awaitRequest(Methods.CONNECT)
             assertEquals(4, connect.objectOrNull("params").int("minProtocol"))
             assertEquals(5, connect.objectOrNull("params").int("maxProtocol"))
-            assertEquals("device-token-1", store.read(DeviceIdentity.KEY_DEVICE_TOKEN))
+            assertNull(store.read(DeviceIdentity.KEY_DEVICE_TOKEN))
+            assertNull(connect.objectOrNull("params").objectOrNull("device").string("deviceToken"))
             assertEquals("agent:main:main", client.currentSessionKey.value)
             val history = withTimeout(5_000) { client.messages.first { it.size == 2 } }
             assertEquals(listOf(Role.User, Role.Assistant), history.map { it.role })
@@ -323,15 +443,69 @@ class OpenClawClientTest {
     }
 
     @Test
-    fun `second connect reuses the stored device token`() =
+    fun personalLoginIgnoresLegacyTokenAndSignsTheNestedGrantOnReconnect() =
         runBlocking<Unit> {
-            store.write(DeviceIdentity.KEY_DEVICE_TOKEN, "already-paired")
-            client.connect(gateway.start())
+            store.write(DeviceIdentity.KEY_DEVICE_TOKEN, "legacy")
+            gateway.personalIngress = true
+            val config = gateway.start().copy(personalLoginSlot = "personal")
+            client.connect(config)
             awaitConnected()
+            val first = awaitRequest(Methods.CONNECT).objectOrNull("params")
+            assertNull(first.objectOrNull("auth"))
+            assertNull(first.objectOrNull("device").string("deviceToken"))
+            assertEquals(true, gateway.verifiedSignature)
 
-            val connect = awaitRequest(Methods.CONNECT)
+            gateway.expectedDeviceToken = "device-token-1"
+            gateway.deviceToken = "rotated"
+            gateway.enqueueUpgrade()
+            gateway.closeLatest()
+            val next = awaitRequest(Methods.CONNECT).objectOrNull("params")
+            awaitConnected()
+            assertEquals("device-token-1", next.objectOrNull("auth").string("deviceToken"))
+            assertNull(next.objectOrNull("auth").string("token"))
+            assertNull(next.objectOrNull("device").string("deviceToken"))
+            assertEquals(true, gateway.verifiedSignature)
+            assertEquals("rotated", identity.personalLogin(config, "operator")?.token)
+        }
 
-            assertEquals("already-paired", connect.objectOrNull("params").objectOrNull("device").string("deviceToken"))
+    @Test
+    fun personalHelloCannotDowngradeToSharedOrChangeOwner() =
+        runBlocking<Unit> {
+            gateway.personalIngress = true
+            val config = gateway.start().copy(personalLoginSlot = "personal")
+            gateway.replyMethod = "token"
+            client.connect(config)
+            withTimeout(5_000) { client.connectionState.first { it is ConnectionState.Error } }
+            assertNull(identity.personalLogin(config, "operator")?.token)
+            gateway.replyMethod = null
+            gateway.enqueueUpgrade()
+            client.connect(config)
+            awaitConnected()
+            gateway.expectedDeviceToken = "device-token-1"
+            gateway.recoveryScope = "unrelated"
+            gateway.deviceToken = "must-not-replace"
+            gateway.enqueueUpgrade()
+            client.connect(config)
+            withTimeout(5_000) { client.connectionState.first { it is ConnectionState.Error } }
+            assertEquals("device-token-1", identity.personalLogin(config, "operator")?.token)
+        }
+
+    @Test
+    fun rejectedPersonalGrantNeverRetriesWithTheSharedToken() =
+        runBlocking<Unit> {
+            gateway.personalIngress = true
+            val config = gateway.start().copy(personalLoginSlot = "personal")
+            client.connect(config)
+            awaitConnected()
+            awaitRequest(Methods.CONNECT)
+            gateway.expectedDeviceToken = "rejected"
+            gateway.enqueueUpgrade()
+            client.connect(config)
+            withTimeout(5_000) { client.connectionState.first { it is ConnectionState.Error } }
+            val auth = awaitRequest(Methods.CONNECT).objectOrNull("params").objectOrNull("auth")
+            assertEquals(setOf("deviceToken"), auth?.keys)
+            delay(150)
+            assertEquals(2, gateway.connections.size)
         }
 
     @Test
@@ -366,6 +540,41 @@ class OpenClawClientTest {
                     .content,
             )
         }
+
+    @Test
+    fun appendOnlyChatFramesGrowTheReplyBeforeTheFinalSnapshot() = runBlocking<Unit> {
+        client.connect(gateway.start())
+        awaitConnected()
+        assertTrue(client.sendMessage("Show the stream"))
+        awaitRequest(Methods.CHAT_SEND)
+
+        suspend fun textIs(expected: String) {
+            withTimeout(5_000) {
+                client.messages.first { rows -> rows.lastOrNull { it.role == Role.Assistant }?.content == expected }
+            }
+        }
+
+        gateway.pushChatDelta("run-1", 1, "Hello", snapshot = "Hello")
+        textIs("Hello")
+        gateway.pushChatDelta("run-1", 2, " world")
+        textIs("Hello world")
+        gateway.pushChatDelta("run-1", 2, " world")
+        gateway.pushChatDelta("run-1", 3, "!")
+        textIs("Hello world!")
+        assertEquals(AgentActivity.Writing, client.agentActivity.value)
+
+        gateway.pushChatDelta("run-1", 4, "Short", replace = true)
+        textIs("Short")
+        gateway.pushChatDelta("run-1", 5, "", replace = true)
+        withTimeout(5_000) { client.messages.first { rows -> rows.none { it.role == Role.Assistant } } }
+        gateway.pushChatDelta("run-1", 6, "Visible")
+        textIs("Visible")
+        gateway.pushChatEvent("run-1", "delta", "Visible before the finish")
+        textIs("Visible before the finish")
+        gateway.pushChatEvent("run-1", "final", "")
+        withTimeout(5_000) { client.agentActivity.first { it == AgentActivity.Ready } }
+        assertEquals("Visible before the finish", client.messages.value.last().content)
+    }
 
     @Test
     fun `a reply for another session is counted as unread and not rendered`() =
@@ -440,6 +649,35 @@ class OpenClawClientTest {
             assertEquals(2, gateway.connections.size)
             assertEquals("nonce-2", gateway.lastNonce)
         }
+
+    @Test
+    fun immediateRetryCanClaimTheJobAsSoonAsItIsVisible() = runBlocking<Unit> {
+        val patient = OpenClawClient(
+            identity = identity, scope = scope,
+            backoff = ReconnectBackoff(baseMs = 60_000, maxMs = 60_000, random = Random(1)),
+        )
+        try {
+            patient.connect(gateway.start())
+            withTimeout(5_000) { patient.connectionState.first { it is ConnectionState.Connected } }
+            repeat(10) { index ->
+                gateway.enqueueUpgrade()
+                val immediate = launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
+                    patient.retry.first { it != null }
+                    patient.retryNow()
+                    patient.retryNow()
+                }
+                gateway.closeLatest()
+                withTimeout(5_000) {
+                    immediate.join()
+                    patient.connectionState.first { it is ConnectionState.Connected }
+                }
+                assertNull(patient.retry.value)
+                assertEquals(index + 2, gateway.connections.size)
+            }
+        } finally {
+            patient.close()
+        }
+    }
 
     @Test
     fun `a waiting reconnect says when, and retry now does not wait`() =
@@ -691,10 +929,14 @@ class OpenClawClientTest {
                 }
             val runId = (accepted as SideRunEvent.Accepted).runId
 
-            gateway.pushChatEvent(runId, "delta", "Hal", sessionKey = "agent:lab:room")
-            gateway.pushChatEvent(runId, "final", "Hallo zurueck", sessionKey = "agent:lab:room")
+            gateway.pushChatDelta(runId, 1, "Hal", snapshot = "Hal", sessionKey = "agent:lab:room")
+            gateway.pushChatDelta(runId, 2, "lo zurueck", sessionKey = "agent:lab:room")
+            gateway.pushChatEvent(runId, "final", "", sessionKey = "agent:lab:room")
             withTimeout(5_000) { while (events.none { it is SideRunEvent.Final }) delay(10) }
-            assertEquals(SideRunEvent.Text("d-1", "Hal"), events.first { it is SideRunEvent.Text })
+            assertEquals(
+                listOf(SideRunEvent.Text("d-1", "Hal"), SideRunEvent.Text("d-1", "Hallo zurueck")),
+                events.filterIsInstance<SideRunEvent.Text>(),
+            )
             assertEquals(SideRunEvent.Final("d-1", "Hallo zurueck"), events.first { it is SideRunEvent.Final })
             assertTrue(client.messages.value.none { it.content == "Hallo zurueck" })
             assertTrue(client.unreadSessions.value["agent:lab:room"] == null)
@@ -740,6 +982,39 @@ class OpenClawClientTest {
             collector.cancel()
             quick.close()
         }
+
+    @Test
+    fun realRateLimitWaitsBeforeRetryAndKeepsIdentity() = runBlocking<Unit> {
+        gateway.authMode = FakeGateway.AuthMode.RATE_LIMITED
+        gateway.enqueueUpgrade()
+        val destination = gateway.start()
+        client.connect(destination)
+        val state = withTimeout(5_000) { client.connectionState.first { it is ConnectionState.Error } }
+        assertEquals("Gateway temporarily unavailable", (state as ConnectionState.Error).message)
+        val waiting = withTimeout(5_000) { client.retry.first { it != null } }
+        assertEquals(1_700_000_000_650L, checkNotNull(waiting).atMs)
+        gateway.authMode = FakeGateway.AuthMode.OK
+        client.retryNow()
+        client.onNetworkAvailable()
+        client.retryAfterAuthentication()
+        client.connect(destination)
+        assertEquals(waiting, client.retry.value)
+        assertEquals(1, gateway.connections.size)
+        awaitConnected()
+        assertEquals(2, gateway.connections.size)
+        assertNull(client.retry.value)
+    }
+
+    @Test
+    fun temporaryRefusalRetriesAfterTheGatewayRecovers() = runBlocking<Unit> {
+        gateway.authMode = FakeGateway.AuthMode.TEMPORARY
+        gateway.enqueueUpgrade()
+        client.connect(gateway.start())
+        withTimeout(5_000) { client.connectionState.first { it is ConnectionState.Error } }
+        gateway.authMode = FakeGateway.AuthMode.OK
+        withTimeout(5_000) { client.connectionState.first { it is ConnectionState.Connected } }
+        assertTrue(gateway.connections.size >= 2)
+    }
 
     @Test
     fun `pairing required keeps retrying, an auth error stops`() =
@@ -1032,6 +1307,47 @@ class OpenClawClientTest {
             assertEquals(listOf(active), wakes)
             assertEquals(selection, client.selectionStamp)
             assertEquals(1, events.count { it is ChatEvent.SessionChanged })
+        }
+
+    @Test
+    fun `verified web input belongs only to its session and run while cron stays quiet`() =
+        runBlocking<Unit> {
+            gateway.advertiseSessionMessages = true
+            val wakes = collectInto(client.replySignals)
+            client.connect(gateway.start())
+            awaitConnected()
+            awaitRequest(Methods.SESSIONS_MESSAGES_SUBSCRIBE)
+            val session = client.currentSessionKey.value ?: OpenClawClient.MAIN_SESSION
+            gateway.pushEvent(
+                Events.SESSION_MESSAGE,
+                buildJsonObject {
+                    put("sessionKey", session)
+                    putJsonObject("message") {
+                        put("role", "user")
+                        put("idempotencyKey", "web-1:user")
+                        putJsonObject("provenance") { put("kind", "external_user") }
+                    }
+                },
+            )
+            for (id in listOf("web-1", "cron-2")) {
+                gateway.pushEvent(
+                    Events.SESSION_MESSAGE,
+                    buildJsonObject {
+                        put("sessionKey", session)
+                        put("messageId", id)
+                        put("runId", id)
+                        putJsonObject("message") {
+                            put("role", "assistant")
+                            put("content", "answer $id")
+                            if (id == "cron-2") putJsonObject("openclawAutomation") { put("kind", "cron") }
+                        }
+                    },
+                )
+            }
+            awaitItem(wakes) { !it.direct }
+            assertEquals(listOf(true, false), wakes.map { it.direct })
+            assertEquals(false, client.directReply("agent:other:main", "web-1"))
+            assertEquals(false, client.directReply(session, "cron-2"))
         }
 
     @Test

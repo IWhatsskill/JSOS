@@ -1,0 +1,22 @@
+<resources>
+    <string name="hint_new">+ 새로 만들기</string>
+    <string name="hint_session">새 세션</string>
+    <string name="hint_show">세션 표시</string>
+    <string name="hint_hidden">숨김 표시</string>
+    <string name="hint_exit">JSOS 종료</string>
+    <string name="hint_again">두 번 탭해 종료</string>
+    <string name="hint_cancel">다른 동작으로 취소</string>
+    <string name="hint_list">밀기 · 탭 · 두 번 뒤로</string>
+    <string name="hint_confirm">밀어서 읽기 · 탭해 확인</string>
+    <string name="hint_begin">대화 시작</string>
+    <string name="hint_handoff">채팅 공유</string>
+    <string name="hint_stop">중지</string>
+    <string name="hint_auto">자동</string>
+    <string name="hint_ask">확인</string>
+    <string name="hint_notify">새 메시지</string>
+    <string name="hint_from_agent">에이전트</string>
+    <string name="hint_from_host">호스트</string>
+    <string name="hint_from_dir">폴더</string>
+    <string name="hint_review_wait">Core에서 확인</string>
+    <string name="hint_reply_error">결정 확인 실패</string>
+</resources>

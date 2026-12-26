@@ -1,0 +1,22 @@
+<resources>
+    <string name="hint_queue">कतार पढ़ी नहीं गई। दोबारा भेजने से पहले चैट देखें।</string>
+    <string name="hint_phone_voice">फ़ोन की आवाज़ चालू</string>
+    <string name="hint_ring_search">R08 खोज रहे हैं। पास रखें।</string>
+    <string name="hint_ring_drop">R08 का जोड़ हटा रहे हैं</string>
+    <string name="hint_ring_fail">हटाने की पुष्टि नहीं हुई</string>
+    <string name="hint_ring_done">R08 का जोड़ हट गया</string>
+    <string name="hint_dark_need">पहले आवाज़ नियंत्रण चालू करें</string>
+    <string name="hint_dark_ack">रिंग से जाँचें</string>
+    <string name="hint_mic_check">आवाज़ रुकी। माइक देखें।</string>
+    <string name="hint_unavailable">यहाँ उपलब्ध नहीं</string>
+    <string name="hint_connect">पहले चैट से जुड़ें</string>
+    <string name="hint_mic_busy">पहले सक्रिय माइक रोकें</string>
+    <string name="hint_draft">ड्राफ़्ट भेजें या हटाएँ</string>
+    <string name="hint_stop_menu">सुन रहे हैं। मेनू से रोकें।</string>
+    <string name="hint_allow_mic">Core में माइक की अनुमति दें</string>
+    <string name="hint_speech_missing">वाक् पहचान उपलब्ध नहीं</string>
+    <string name="hint_speech_fail">डिक्टेशन विफल</string>
+    <string name="hint_send_retry">भेजना विफल। चैट जाँचें।</string>
+    <string name="hint_live_fail">Live Talk विफल</string>
+    <string name="hint_audio_link">चश्मे का ऑडियो जाँचें</string>
+</resources>

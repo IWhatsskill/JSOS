@@ -1,0 +1,7 @@
+<resources>
+    <string name="storage_unreadable">데이터를 읽을 수 없음</string>
+    <string name="storage_start">다시 시작</string>
+    <string name="storage_keep">기존 데이터를 별도 보관하고 새로 시작할까요? 이미지는 기기에 남습니다.</string>
+    <string name="storage_confirm">보관 후 시작</string>
+    <string name="storage_retry">데이터가 변경되었거나 사용할 수 없습니다. 다시 여세요.</string>
+</resources>

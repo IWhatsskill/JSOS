@@ -1,0 +1,4 @@
+<resources>
+    <string name="pause_input">إيقاف إرسال الصوت مؤقتًا</string>
+    <string name="resume_input">استئناف إرسال الصوت</string>
+</resources>

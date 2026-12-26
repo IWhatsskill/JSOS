@@ -45,4 +45,5 @@
     <string name="hud_render_height_selected">채팅 높이 · %1$s</string>
     <string name="hud_render_send_hint">탭하여 전송 · 두 번 탭하여 취소</string>
     <string name="hud_render_settings_hint">스와이프 · 탭 · 두 번 탭하여 뒤로</string>
+    <string name="hud_render_route_active">경로 안내 중</string>
 </resources>

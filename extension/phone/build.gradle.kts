@@ -14,6 +14,7 @@ dependencies {
     api(project(":core:hud-document"))
     // Extension screens use the JSOS Core frame and components.
     api(project(":design:phone"))
+    implementation(project(":design:localization"))
     api(libs.kotlinx.coroutines.android)
     implementation(libs.androidx.compose.material3)
     testImplementation(libs.junit4)

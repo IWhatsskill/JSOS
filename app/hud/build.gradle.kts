@@ -10,8 +10,8 @@ android {
         // The glasses run Android 12 (API 32); JSOS 2.x HUD r239 is device-proven at 34. Keep it there.
         targetSdk = 34
         // 3.0.0 -> 3_000_000: must stay above every JSOS 2.x code (2.0.0-rc1 shipped as 2000001).
-        versionCode = 3_000_109
-        versionName = "3.0.0-beta.2"
+        versionCode = 3_000_124
+        versionName = "3.0.0-beta.3"
     }
     buildFeatures {
         buildConfig = true
@@ -42,6 +42,3 @@ dependencies {
     // Envelopes carry their body as JsonElement.
     implementation(libs.kotlinx.serialization.json)
 }
-
-// Optional HUD extensions use the same build hook as the phone app.
-rootProject.findProject(":overlay:hud")?.let { overlay -> dependencies { implementation(project(overlay.path)) } }

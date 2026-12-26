@@ -151,6 +151,36 @@ class RokidHudStatusTest {
     }
 
     @Test
+    fun navigationSleepUsesTheSameHeaderOnHomeAndInChatAndUpdatesTheTurn() {
+        val routed = defaultView.copy(navigation = navigation, navigationActive = true)
+        val doc = mutableStateOf(document(true, routed))
+        val navigationOnly = mutableStateOf(false)
+        compose.setContent {
+            HudDocumentScreen(doc.value, battery = 91, navigationOnly = navigationOnly.value)
+        }
+        for (onHome in listOf(true, false)) {
+            compose.runOnIdle {
+                doc.value = document(onHome, routed)
+                navigationOnly.value = false
+            }
+            val header = bounds("hud-navigation")
+            compose.runOnIdle { navigationOnly.value = true }
+            assertEquals(header, bounds("hud-navigation"))
+            compose.onNodeWithTag("hud-clock").assertDoesNotExist()
+            compose.onNodeWithText("Hallo").assertDoesNotExist()
+            compose.runOnIdle {
+                doc.value = document(onHome, routed.copy(navigation = HudNavigation("60 m links", "left", "60 m")))
+            }
+            compose.onNodeWithText("60 m").assertIsDisplayed()
+            compose.onNodeWithTag("hud-arrow-left").assertIsDisplayed()
+        }
+        compose.runOnIdle { doc.value = document(false, routed.copy(navigation = null)) }
+        compose.onNodeWithTag("hud-navigation").assertIsDisplayed()
+        compose.runOnIdle { doc.value = document(false, defaultView) }
+        compose.onNodeWithTag("hud-navigation").assertDoesNotExist()
+    }
+
+    @Test
     fun chatFooterRemainsFixedAsGuidanceWeatherVoiceAndPhotosChange() {
         val doc = mutableStateOf(document(false, defaultView))
         compose.setContent { HudDocumentScreen(doc.value, battery = 91) }

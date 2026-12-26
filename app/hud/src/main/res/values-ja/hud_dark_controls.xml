@@ -1,0 +1,12 @@
+<resources>
+    <string name="dark_light">HUDを表示</string>
+    <string name="dark_listen">連続リスニング</string>
+    <string name="dark_read">読み上げ</string>
+    <string name="dark_stop">停止</string>
+    <string name="dark_quiet">通知を停止</string>
+    <string name="dark_on">オン</string>
+    <string name="dark_off">オフ</string>
+    <string name="dark_offline">利用不可</string>
+    <string name="dark_active">動作中</string>
+    <string name="dark_idle">待機中</string>
+</resources>

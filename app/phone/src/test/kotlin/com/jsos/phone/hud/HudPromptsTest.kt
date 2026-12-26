@@ -63,6 +63,51 @@ class HudPromptsTest {
             scope = scope,
         )
 
+    @Test
+    fun localPhoneChoicesNeedAMarkAndExpireWithoutReachingTheGateway() {
+        var now = 0L
+        var connected = true
+        val chooser = LocalHudChoices(scope) { now }
+        val calls = mutableListOf<Int>()
+        fun offer(): String {
+            assertTrue(chooser.show("Telefon?", listOf("Mobil", "Festnetz"), { connected }) { calls.add(it) })
+            return checkNotNull(chooser.question.value).id
+        }
+        val first = offer()
+        val second = offer()
+        chooser.accept(first, mapOf(first to listOf("Mobil")))
+        assertTrue(calls.isEmpty())
+        chooser.accept(second, mapOf(second to listOf("Festnetz")))
+        chooser.accept(second, mapOf(second to listOf("Festnetz")))
+        assertEquals(listOf(1), calls)
+        val old = offer()
+        now += 45_001
+        chooser.accept(old, mapOf(old to listOf("Mobil")))
+        val stale = offer()
+        connected = false
+        chooser.accept(stale, mapOf(stale to listOf("Festnetz")))
+        assertEquals(listOf(1), calls)
+        assertNull(chooser.question.value)
+    }
+
+    @Test
+    fun localCallCardCannotConfirmByDoubleTapAlone() = runBlocking<Unit> {
+        val id = "local-call-test"
+        asked.value = listOf(PendingQuestion(id, listOf(QuestionItem(id, "Anruf", "Nummer?",
+            listOf(QuestionOption("Mobil"), QuestionOption("Festnetz")))), expiresAtMs = later))
+        prompts.handle(HudInputKinds.BACK)
+        assertTrue(calls.isEmpty())
+        assertTrue(card().lines.any { it.contains("Antwort") })
+        prompts.handle(HudInputKinds.NEWEST)
+        prompts.handle(HudInputKinds.NEWER)
+        prompts.handle(HudInputKinds.BACK)
+        assertTrue(calls.isEmpty())
+        prompts.handle(HudInputKinds.NEWEST)
+        prompts.handle(HudInputKinds.BACK)
+        withTimeout(2_000) { while (calls.isEmpty()) delay(10) }
+        assertTrue(calls.single().contains("Festnetz"))
+    }
+
     @After
     fun tearDown() {
         scope.cancel()
@@ -131,6 +176,19 @@ class HudPromptsTest {
             while (!predicate(prompts.current())) delay(10)
             prompts.current()
         }
+
+    @Test
+    fun cutDetailsOnlyOfferDenialOnHud() {
+        waiting.value = listOf(exec().copy(
+            requiresPhone = true, detail = "Info", detailTruncated = true,
+            description = "More", descriptionTruncated = true,
+            decisions = listOf("deny"),
+        ))
+        assertEquals(listOf("DENY"), card().rows.map { it.primary })
+        assertTrue(card().lines.any { it.contains("phone") })
+        assertTrue(card().lines.any { it == "Info…" })
+        assertTrue(card().lines.any { it == "More…" })
+    }
 
     @Test
     fun `no card, no gestures taken`() {

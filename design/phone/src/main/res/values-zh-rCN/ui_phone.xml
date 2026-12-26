@@ -237,4 +237,22 @@
     <string name="jsos_phone_hud_settings_summary">唤醒、亮度和通知</string>
     <string name="jsos_phone_appearance_settings_summary">主题、语言和 HUD</string>
     <string name="jsos_phone_permissions_and_diagnostics">权限和诊断</string>
+    <string name="jsos_phone_steer_reply">引导回复</string>
+    <string name="jsos_phone_stop_reply">停止回复</string>
+    <string name="jsos_phone_follow_up_queued">已排队</string>
+    <string name="jsos_phone_follow_up_processing">处理中</string>
+    <string name="jsos_phone_follow_up_checking">待确认</string>
+    <string name="jsos_phone_follow_up_failed">未完成</string>
+    <string name="jsos_phone_follow_up_answered">已回答</string>
+    <string name="jsos_phone_quiet">勿扰模式</string>
+    <string name="jsos_phone_quiet_off">关闭</string>
+    <string name="jsos_phone_quiet_half">30 分钟</string>
+    <string name="jsos_phone_quiet_one">1 小时</string>
+    <string name="jsos_phone_quiet_two">2 小时</string>
+    <string name="jsos_phone_quiet_always">直到手动关闭</string>
+    <string name="jsos_phone_quiet_until">至 %1$s</string>
+    <string name="jsos_phone_identity_locked">请解锁手机并重试读取设备身份。</string>
+    <string name="jsos_phone_repair_device">重新配对</string>
+    <string name="jsos_phone_repair_info">Core 会再次检查设备身份。如果仍无法读取，将单独保存原来的加密记录并创建新身份。你可能需要在网关中重新批准此手机。设置会保留。</string>
+    <string name="jsos_phone_repair_failed">无法恢复设备身份。请解锁手机并重试。</string>
 </resources>

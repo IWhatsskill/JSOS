@@ -1,0 +1,11 @@
+<resources>
+    <string name="hud_full_phone">Kısaltıldı · Core’da incele</string>
+    <string name="review_folder">Dizin</string>
+    <string name="review_host">Sunucu</string>
+    <string name="review_agent">Ajan</string>
+    <string name="review_until">Bitiş</string>
+    <string name="review_title">İsteği incele</string>
+    <string name="review_disabled">İzin verilemiyor</string>
+    <string name="review_scroll">Sonuna kadar kaydır</string>
+    <string name="review_error">Karar onaylanmadı</string>
+</resources>

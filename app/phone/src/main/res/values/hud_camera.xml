@@ -1,0 +1,21 @@
+<resources>
+    <string name="hint_connect_photo">Connect glasses and chat</string>
+    <string name="hint_taking">Taking photo…</string>
+    <string name="hint_busy">Camera busy</string>
+    <string name="hint_capture_fail">Photo failed</string>
+    <string name="hint_photo_changed">Photo cancelled after chat change</string>
+    <string name="hint_photo_fail">Photo not sent</string>
+    <string name="hint_sent">Photo sent for analysis</string>
+    <string name="hint_ready">Photo ready</string>
+    <string name="hint_full">Photo tray full</string>
+    <string name="hint_requested">Photo requested</string>
+    <string name="hint_cam_off">Camera disconnected</string>
+    <string name="hint_hud_wait">HUD not ready</string>
+    <string name="hint_card">Answer the open question first</string>
+    <string name="hint_brightness">Brightness</string>
+    <string name="hint_saved">Saved for wake</string>
+    <string name="hint_applied">Sent to glasses</string>
+    <string name="hint_missing">Not available</string>
+    <string name="hint_pin">Pin requested</string>
+    <string name="hint_unpin">Unpin requested</string>
+</resources>

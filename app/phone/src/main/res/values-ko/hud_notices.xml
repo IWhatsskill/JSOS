@@ -1,0 +1,22 @@
+<resources>
+    <string name="hint_queue">대기열 오류. 다시 보내기 전에 채팅 확인</string>
+    <string name="hint_phone_voice">휴대폰 음성 사용</string>
+    <string name="hint_ring_search">R08 검색 중. 가까이 두세요</string>
+    <string name="hint_ring_drop">R08 페어링 해제 중</string>
+    <string name="hint_ring_fail">해제 확인 안 됨</string>
+    <string name="hint_ring_done">R08 해제됨</string>
+    <string name="hint_dark_need">먼저 음성 제어를 켜세요</string>
+    <string name="hint_dark_ack">링으로 화면 확인</string>
+    <string name="hint_mic_check">음성 일시 정지. 마이크 확인</string>
+    <string name="hint_unavailable">여기서 사용 불가</string>
+    <string name="hint_connect">먼저 채팅 연결</string>
+    <string name="hint_mic_busy">먼저 마이크 중지</string>
+    <string name="hint_draft">초안 전송 또는 지우기</string>
+    <string name="hint_stop_menu">듣는 중. 메뉴에서 중지</string>
+    <string name="hint_allow_mic">Core에서 마이크 허용</string>
+    <string name="hint_speech_missing">음성 인식 사용 불가</string>
+    <string name="hint_speech_fail">받아쓰기 실패</string>
+    <string name="hint_send_retry">전송 실패. 채팅 확인</string>
+    <string name="hint_live_fail">Live Talk 실패</string>
+    <string name="hint_audio_link">안경 오디오 확인</string>
+</resources>

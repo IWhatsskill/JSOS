@@ -1,0 +1,7 @@
+<resources>
+    <string name="storage_unreadable">Données illisibles</string>
+    <string name="storage_start">Recommencer</string>
+    <string name="storage_keep">Garder les données à part et recommencer ? Les images restent sur l’appareil.</string>
+    <string name="storage_confirm">Conserver et recommencer</string>
+    <string name="storage_retry">Données modifiées ou indisponibles. Rouvrez la page.</string>
+</resources>

@@ -49,6 +49,18 @@ data class PendingApproval(
     /** The decisions the gateway takes for this one; deny is always among them. */
     val decisions: List<String> = listOf(ApprovalDecisions.ALLOW_ONCE, ApprovalDecisions.DENY),
     val expiresAtMs: Long? = null,
+    val commandTruncated: Boolean = false,
+    val review: ApprovalReview? = null,
+    val descriptionTruncated: Boolean = false,
+    val detailTruncated: Boolean = false,
+    val requiresPhone: Boolean = false,
+)
+
+/** Only Core holds the verbatim request. Never serialize it into an HUD document or a log. */
+class ApprovalReview(
+    val command: String?, val cwd: String?, val host: String?, val agent: String?,
+    val title: String?, val description: String?, val detail: String?, val warning: String?,
+    val allowOnce: Boolean,
 )
 
 data class QuestionOption(
@@ -110,17 +122,39 @@ class Approvals(
         }
     }
 
-    /** Answers approval [id] with [decision]; null when the gateway took it, otherwise why not. */
-    suspend fun decide(
-        id: String,
-        decision: String,
-    ): String? {
-        val approval = _approvals.value.firstOrNull { it.id == id } ?: return "No longer waiting"
-        if (decision !in approval.decisions) return "Not offered for this one"
+    private val deciding = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val retired = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    suspend fun decide(id: String, decision: String): String? {
+        val shown = _approvals.value.firstOrNull { it.id == id } ?: return "No longer waiting"
+        return decideShown(shown, decision, false)
+    }
+
+    suspend fun decideShown(approval: PendingApproval, decision: String, fullyDisplayed: Boolean): String? {
+        val id = approval.id
+        val allowed = if (decision == ApprovalDecisions.ALLOW_ONCE && approval.requiresPhone) {
+            fullyDisplayed && approval.review?.allowOnce == true
+        } else decision in approval.decisions
+        if (!allowed) return "Not offered for this one"
+        if (!deciding.add(id)) return "Decision pending"
+        return try {
+            resolveApproval(approval, decision)
+        } finally {
+            deciding.remove(id)
+        }
+    }
+
+    private fun current(approval: PendingApproval): Boolean =
+        approval.id !in retired && _approvals.value.any { it === approval } &&
+            (approval.expiresAtMs?.let { it > clock() } ?: true)
+
+    private suspend fun resolveApproval(approval: PendingApproval, decision: String): String? {
+        val id = approval.id
         if (approval.expiresAtMs?.let { it <= clock() } == true) {
             prune()
             return "Expired"
         }
+        if (!current(approval)) return "No longer waiting"
         val params =
             buildJsonObject {
                 put("id", id)
@@ -134,10 +168,11 @@ class Approvals(
                 ApprovalKind.SYSTEM_AGENT -> Methods.APPROVAL_RESOLVE
                 ApprovalKind.PLUGIN -> Methods.PLUGIN_APPROVAL_RESOLVE
             }
-        val response = runCatching { client.request(method, params) }.getOrNull() ?: return "Gateway did not answer"
+        val response = runCatching { client.requestDecision(method, params) { current(approval) } }.getOrNull()
+            ?: return "Gateway did not answer"
         if (!response.ok) return response.errorMessage ?: "Gateway refused"
         log("approval ${approval.kind} answered: $decision")
-        remove(approvalId = id)
+        if (_approvals.value.any { it === approval }) remove(approvalId = id)
         return null
     }
 
@@ -228,6 +263,7 @@ class Approvals(
 
     /** After (re)connecting: what waits already. Events that came meanwhile stay. */
     private suspend fun reload() {
+        val gateway = client.gatewaySelection.value
         val listed =
             LISTS.flatMap { (kind, method) ->
                 val response = runCatching { client.request(method, JsonObject(emptyMap())) }.getOrNull()
@@ -251,9 +287,10 @@ class Approvals(
                     .orEmpty()
                     .mapNotNull { (it as? JsonObject)?.let(::parseQuestion) }
             }
+        if (gateway != client.gatewaySelection.value || client.connectionState.value !is ConnectionState.Connected) return
         val now = clock()
         _approvals.update { current ->
-            (listed + current).distinctBy { it.id }.filter { it.expiresAtMs?.let { at -> at > now } ?: true }
+            (current + listed).distinctBy { it.id }.filter { it.id !in retired && (it.expiresAtMs?.let { at -> at > now } ?: true) }
         }
         _questions.update { current -> (asked + current).distinctBy { it.id }.filter { it.expiresAtMs > now } }
         log("waiting: ${_approvals.value.size} approval(s), ${_questions.value.size} question(s)")
@@ -261,13 +298,14 @@ class Approvals(
     }
 
     private fun clear() {
+        retired.clear()
         _approvals.value = emptyList()
         _questions.value = emptyList()
         armExpiry()
     }
 
     private fun add(approval: PendingApproval) {
-        if (approval.expiresAtMs?.let { it <= clock() } == true) return
+        if (approval.id in retired || approval.expiresAtMs?.let { it <= clock() } == true) return
         _approvals.update { current ->
             val index = current.indexOfFirst { it.id == approval.id }
             if (index < 0) current + approval else current.toMutableList().also { it[index] = approval }
@@ -290,7 +328,10 @@ class Approvals(
         approvalId: String? = null,
         questionId: String? = null,
     ) {
-        approvalId?.let { id -> _approvals.update { current -> current.filterNot { it.id == id } } }
+        approvalId?.let { id ->
+            retired.add(id)
+            _approvals.update { current -> current.filterNot { it.id == id } }
+        }
         questionId?.let { id -> _questions.update { current -> current.filterNot { it.id == id } } }
         armExpiry()
     }
@@ -348,14 +389,24 @@ class Approvals(
             val id = record.string("id") ?: return null
             val request = record.objectOrNull("request") ?: return null
             val plan = request.objectOrNull("systemRunPlan")
-            val command =
-                clean(
-                    request.string("commandPreview")
-                        ?: plan.string("commandPreview")
-                        ?: request.string("command")
-                        ?: plan.string("commandText"),
-                    MAX_COMMAND_CHARS,
-                )
+            val candidates = listOfNotNull(
+                request.string("commandPreview"), plan.string("commandPreview"),
+                request.string("command"), plan.string("commandText"),
+            )
+            val full = request.string("command")?.takeIf { it.isNotBlank() } ?: plan.string("commandText")?.takeIf { it.isNotBlank() }
+            val command = clean(full ?: candidates.firstOrNull(), MAX_COMMAND_CHARS)
+            val cwd = request.string("cwd") ?: plan.string("cwd")
+            val agent = request.string("agentId") ?: plan.string("agentId")
+            val description = request.string("description")
+            val detail = request.string("detail")
+            val shortened = candidates.any { it.length > MAX_COMMAND_CHARS } || request.boolean("commandTruncated") ||
+                (kind == ApprovalKind.EXEC && full == null)
+            val descriptionCut = (description?.length ?: 0) > MAX_DETAIL_CHARS || request.boolean("descriptionTruncated")
+            val detailCut = (detail?.length ?: 0) > MAX_DETAIL_CHARS || request.boolean("detailTruncated")
+            val phone = shortened || descriptionCut || detailCut || record.boolean("truncated") || request.boolean("truncated") ||
+                (full != null && full != command && full.isNotBlank()) ||
+                listOf(cwd, request.string("title"), request.string("warningText")).any { (it?.length ?: 0) > MAX_DETAIL_CHARS } ||
+                (agent?.length ?: 0) > 128 || (request.string("host")?.length ?: 0) > 64
             val offered =
                 request
                     .arrayOrNull("allowedDecisions")
@@ -363,6 +414,7 @@ class Approvals(
                     ?.distinct()
             val decisions =
                 when {
+                    phone -> emptyList()
                     // 2.x: a command nobody can read is only ever denied.
                     kind == ApprovalKind.EXEC && command == null -> emptyList()
                     offered != null -> offered
@@ -377,6 +429,12 @@ class Approvals(
                     ?.lowercase()
                     ?.takeIf { it != "info" }
                     ?.uppercase()
+            val sourceComplete = !record.boolean("truncated") && !request.boolean("truncated") &&
+                !request.boolean("commandTruncated") && !request.boolean("detailTruncated") &&
+                !request.boolean("descriptionTruncated") && (kind != ApprovalKind.EXEC || full != null) &&
+                listOf(full, cwd, agent, request.string("host"), description, detail, request.string("warningText")).none { field ->
+                    field?.any { (it.isISOControl() && it !in "\n\t") || it in '\u202a'..'\u202e' || it in '\u2066'..'\u2069' } == true
+                }
             return PendingApproval(
                 id = id,
                 kind = kind,
@@ -387,7 +445,16 @@ class Approvals(
                 cwd = clean(request.string("cwd") ?: plan.string("cwd"), MAX_DETAIL_CHARS),
                 host = clean(request.string("host"), 64),
                 agentId = clean(request.string("agentId") ?: plan.string("agentId"), 128),
-                warning = clean(request.string("warningText") ?: severity, MAX_DETAIL_CHARS),
+                warning = if (shortened) "Command truncated. Approval disabled." else clean(request.string("warningText") ?: severity, MAX_DETAIL_CHARS),
+                commandTruncated = shortened,
+                requiresPhone = phone,
+                detailTruncated = detailCut,
+                descriptionTruncated = descriptionCut,
+                review = ApprovalReview(
+                    full, cwd, request.string("host"), agent, request.string("title"), description, detail,
+                    request.string("warningText") ?: severity,
+                    sourceComplete && (offered == null || ApprovalDecisions.ALLOW_ONCE in offered),
+                ),
                 decisions = decisions,
                 expiresAtMs = record.long("expiresAtMs") ?: request.long("expiresAtMs"),
             )

@@ -1,0 +1,8 @@
+<resources>
+    <string name="hud_work_think">Denkt nach</string>
+    <string name="hud_work_search">Sucht</string>
+    <string name="hud_work_read">Liest</string>
+    <string name="hud_work_work">Arbeitet</string>
+    <string name="hud_work_write">Schreibt</string>
+    <string name="hud_work_wait">Wartet auf dich</string>
+</resources>

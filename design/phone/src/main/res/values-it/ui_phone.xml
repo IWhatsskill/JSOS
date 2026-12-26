@@ -237,4 +237,22 @@
     <string name="jsos_phone_hud_settings_summary">Riattivazione, luminosità e notifiche</string>
     <string name="jsos_phone_appearance_settings_summary">Tema, lingua e HUD</string>
     <string name="jsos_phone_permissions_and_diagnostics">Autorizzazioni e diagnostica</string>
+    <string name="jsos_phone_steer_reply">Guida la risposta</string>
+    <string name="jsos_phone_stop_reply">Ferma la risposta</string>
+    <string name="jsos_phone_follow_up_queued">In coda</string>
+    <string name="jsos_phone_follow_up_processing">In corso</string>
+    <string name="jsos_phone_follow_up_checking">Da confermare</string>
+    <string name="jsos_phone_follow_up_failed">Non completata</string>
+    <string name="jsos_phone_follow_up_answered">Risposta ricevuta</string>
+    <string name="jsos_phone_quiet">Non disturbare</string>
+    <string name="jsos_phone_quiet_off">Disattivato</string>
+    <string name="jsos_phone_quiet_half">30 minuti</string>
+    <string name="jsos_phone_quiet_one">1 ora</string>
+    <string name="jsos_phone_quiet_two">2 ore</string>
+    <string name="jsos_phone_quiet_always">Fino alla disattivazione</string>
+    <string name="jsos_phone_quiet_until">Fino alle %1$s</string>
+    <string name="jsos_phone_identity_locked">Sblocca il telefono e riprova a leggere la sua identità.</string>
+    <string name="jsos_phone_repair_device">Associa di nuovo</string>
+    <string name="jsos_phone_repair_info">Core ricontrolla l’identità. Se è illeggibile, conserva la copia cifrata e ne crea una nuova. Potrebbe essere necessario autorizzare il telefono sul gateway. Le impostazioni rimangono invariate.</string>
+    <string name="jsos_phone_repair_failed">Ripristino non riuscito. Sblocca il telefono e riprova.</string>
 </resources>

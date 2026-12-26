@@ -81,17 +81,17 @@ fun SectionLabel(
     modifier: Modifier = Modifier,
 ) {
     val c = JsosPhoneTheme.colors
-    Text(text, modifier = modifier, style = JsosPhoneTheme.typography.sectionLabel, color = c.accentInk)
+    Text(text, modifier = modifier, style = JsosPhoneTheme.typography.sectionLabel, color = c.mutedStrong)
 }
 
-/** The Core card: white, 18 dp radius, cyan outline (strong for primary cards, subtle otherwise). */
+/** The page supplies the surface. Only highlighted groups use an inset fill. */
 @Composable
 fun JsosCard(
     modifier: Modifier = Modifier,
-    emphasized: Boolean = true,
+    emphasized: Boolean = false,
     padding: androidx.compose.foundation.layout.PaddingValues =
         androidx.compose.foundation.layout
-            .PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            .PaddingValues(horizontal = 4.dp, vertical = 10.dp),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val c = JsosPhoneTheme.colors
@@ -100,8 +100,7 @@ fun JsosCard(
         modifier =
             modifier
                 .fillMaxWidth()
-                .background(c.card, shape)
-                .border(1.dp, if (emphasized) c.border else c.borderSubtle, shape)
+                .then(if (emphasized) Modifier.background(c.card, shape) else Modifier)
                 .padding(padding),
         content = content,
     )
@@ -151,32 +150,28 @@ fun PillButton(
     onClick: () -> Unit = {},
 ) {
     val c = JsosPhoneTheme.colors
-    val shape = RoundedCornerShape(12.dp)
-    val border =
-        if (destructive) {
-            c.error
-        } else if (selected) {
-            c.accent
-        } else {
-            c.border
-        }
+    val shape = RoundedCornerShape(26.dp)
     val fill =
-        if (destructive) {
-            c.errorSoft
-        } else if (selected) {
-            c.accentSoft
-        } else {
-            Color.Transparent
+        when {
+            destructive && selected -> c.errorSoft
+            selected -> c.accentSoft
+            else -> Color.Transparent
         }
-    val ink = if (destructive) c.errorInk else c.accentInk
+    val ink =
+        if (destructive) {
+            c.errorInk
+        } else if (selected) {
+            c.accentInk
+        } else {
+            c.text
+        }
     Box(
         modifier =
             modifier
                 .defaultMinSize(minHeight = 44.dp, minWidth = 64.dp)
-                .softFill(fill, c.card, shape)
-                .border(1.dp, border, shape)
+                .background(fill, shape)
                 .clickable(onClick = onClick)
-                .padding(horizontal = 16.dp),
+                .padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(label, style = JsosPhoneTheme.typography.button, color = ink)

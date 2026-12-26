@@ -1,0 +1,20 @@
+<resources>
+    <string name="hint_retry_draft">请先保存或清空草稿再重试</string>
+    <string name="hint_sending">正在发送，草稿已保留</string>
+    <string name="hint_send_saved">请在原聊天中重试</string>
+    <string name="hint_app_name">请说出应用名称</string>
+    <string name="hint_slot">请说出应用和槽位</string>
+    <string name="hint_name_conflict">多个应用匹配</string>
+    <string name="hint_app_start">已请求启动</string>
+    <string name="hint_no_panel">未显示聊天面板</string>
+    <string name="hint_end_read">朗读已停止</string>
+    <string name="hint_closed">JSOS 已关闭</string>
+    <string name="hint_live_on">Live Talk 已开启</string>
+    <string name="hint_live_off">Live Talk 已关闭</string>
+    <string name="hint_no_sessions">暂无会话</string>
+    <string name="hint_no_models">暂无模型</string>
+    <string name="hint_gateway">网关已切换</string>
+    <string name="hint_changed">连接或聊天已切换</string>
+    <string name="hint_saved_error">已保存，等待眼镜</string>
+    <string name="hint_photo_unstaged">聊天已切换或照片栏已满</string>
+</resources>

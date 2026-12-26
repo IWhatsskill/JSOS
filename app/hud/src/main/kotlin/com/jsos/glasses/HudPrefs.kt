@@ -19,6 +19,10 @@ internal object HudPrefs {
         on: Boolean,
     ) = prefs(context).edit { putBoolean(KEY_WAKE_ON_STREAM, on) }
 
+    fun quietUntil(context: Context): Long = prefs(context).getLong("quiet_until", 0L)
+
+    fun setQuietUntil(context: Context, until: Long) = prefs(context).edit { putLong("quiet_until", until) }
+
     fun darkVoiceEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_DARK_VOICE_ENABLED, false)
 
     fun setDarkVoiceEnabled(

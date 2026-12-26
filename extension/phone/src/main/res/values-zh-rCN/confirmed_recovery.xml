@@ -1,0 +1,7 @@
+<resources>
+    <string name="storage_unreadable">无法读取数据</string>
+    <string name="storage_start">重新开始</string>
+    <string name="storage_keep">单独保留原始数据并重新开始？图片将留在设备上。</string>
+    <string name="storage_confirm">保留并重新开始</string>
+    <string name="storage_retry">数据已更改或不可用。请重新打开页面。</string>
+</resources>

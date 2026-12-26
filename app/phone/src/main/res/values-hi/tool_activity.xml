@@ -1,0 +1,29 @@
+<resources>
+    <string name="tool_activity">टूल गतिविधि</string>
+    <string name="tool_all">सभी %1$d कॉल देखें</string>
+    <string name="tool_input">इनपुट</string>
+    <string name="tool_output">नतीजा</string>
+    <string name="tool_no_output">कोई आउटपुट नहीं मिला</string>
+    <string name="tool_running">जारी है</string>
+    <string name="tool_finished">समाप्त</string>
+    <string name="tool_failed">विफल</string>
+    <string name="tool_skipped">छोड़ा गया</string>
+    <string name="tool_blocked">अवरुद्ध</string>
+    <string name="tool_stopped">रोका गया</string>
+    <string name="tool_unknown">अपुष्ट</string>
+    <string name="tool_history">काम का इतिहास</string>
+    <string name="tool_none">कोई कॉल नहीं</string>
+    <string name="tool_off">बंद</string>
+    <string name="tool_icons">केवल आइकन</string>
+    <string name="tool_brief">संक्षिप्त</string>
+    <string name="tool_detailed">विस्तृत</string>
+    <string name="tool_command">कमांड</string>
+    <string name="tool_read">फ़ाइल पढ़ना</string>
+    <string name="tool_edit">फ़ाइल बदलना</string>
+    <string name="tool_search">खोज</string>
+    <string name="tool_fetch">लाना</string>
+    <string name="tool_task">कार्य</string>
+    <string name="tool_wait">प्रतीक्षा</string>
+    <string name="tool_elapsed">कुल समय</string>
+    <string name="tool_span">टूल</string>
+</resources>

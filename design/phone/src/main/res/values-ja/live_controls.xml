@@ -1,0 +1,4 @@
+<resources>
+    <string name="pause_input">音声送信を一時停止</string>
+    <string name="resume_input">音声送信を再開</string>
+</resources>

@@ -3,6 +3,8 @@
 
     <!-- The gateway lives on the user's own network (tailnet or LAN). Like JSOS 2.x, ws:// with
          token authentication is allowed; wss:// URLs pass through unchanged. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Live Talk: microphone and speaker routing in communication mode. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
@@ -87,6 +89,11 @@
                 android:name="android.service.notification.default_filter_types"
                 android:value="conversations|ongoing|alerting|silent" />
         </service>
+        <receiver android:name=".core.CoreBootReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
         <service
             android:name=".core.CoreService"
             android:exported="false"

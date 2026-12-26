@@ -54,7 +54,7 @@ class ChatHandoff(
     val page = _page.asStateFlow()
 
     private fun sourcePage() = HandoffPage(
-        "An JARVIS · Chat wählen",
+        "Chat teilen · Chat wählen",
         chats.map { HandoffChoice(it.title, it.detail) },
         status = if (chats.isEmpty()) "Keine gespeicherten Chats verfügbar." else "",
     )
@@ -98,12 +98,12 @@ class ChatHandoff(
 
     private fun load(chat: HandoffChat) {
         step = Step.LOADING
-        _page.value = HandoffPage("An JARVIS", status = "Lade ${chat.title} …")
+        _page.value = HandoffPage("Chat teilen", status = "Lade ${chat.title} …")
         task = scope.launch {
             val result = try {
                 val transcript = read(chat)
                 val excerpt = transcript?.let { excerpt(chat, it) }
-                val destinations = if (excerpt != null) jarvisTargets() else emptyList()
+                val destinations = if (excerpt != null) destinationChats() else emptyList()
                 excerpt to destinations
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -116,7 +116,7 @@ class ChatHandoff(
                 targets = result.second
                 when {
                     draft == null -> result("Für diesen Chat ist zurzeit kein Verlauf verfügbar.")
-                    targets.isEmpty() -> result("Kein erreichbarer JARVIS-Zielchat.")
+                    targets.isEmpty() -> result("Kein erreichbarer Zielchat.")
                     else -> showTargets()
                 }
             }
@@ -126,7 +126,7 @@ class ChatHandoff(
     private fun showTargets() {
         step = Step.TARGET
         _page.value = HandoffPage(
-            "JARVIS-Zielchat wählen",
+            "Zielchat wählen",
             targets.map { HandoffChoice(it.title) },
             status = draft?.chat?.title.orEmpty(),
         )
@@ -153,7 +153,7 @@ class ChatHandoff(
             return
         }
         step = Step.SENDING
-        _page.value = HandoffPage("An JARVIS", status = "Wird gesendet …", sending = true)
+        _page.value = HandoffPage("Chat teilen", status = "Wird gesendet …", sending = true)
         val key = UUID.randomUUID().toString()
         task = scope.launch {
             val quote = content.quote.lineSequence().joinToString("\n") { "> $it" }
@@ -172,19 +172,14 @@ class ChatHandoff(
 
     private fun result(message: String) {
         step = Step.RESULT
-        _page.value = HandoffPage("An JARVIS", status = message)
+        _page.value = HandoffPage("Chat teilen", status = message)
     }
 
-    private suspend fun jarvisTargets(): List<Target> {
+    private suspend fun destinationChats(): List<Target> {
         val fingerprint = gateway ?: return emptyList()
         if (client.currentGatewayFingerprint != fingerprint) return emptyList()
         val catalog = client.listAgents() ?: return emptyList()
-        val named = catalog.agents.filter { it.id.equals("jarvis", true) || it.name.equals("jarvis", true) }
-        val agent = when (named.size) {
-            1 -> named.single()
-            0 -> catalog.agents.singleOrNull { it.id == "main" && it.id == catalog.defaultId }
-            else -> null
-        } ?: return emptyList()
+        val agent = catalog.agents.singleOrNull { it.id == catalog.defaultId } ?: return emptyList()
         client.refreshSessions()
         if (client.currentGatewayFingerprint != fingerprint) return emptyList()
         val prefix = "agent:${agent.id}:"

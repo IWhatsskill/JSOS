@@ -1,0 +1,29 @@
+<resources>
+    <string name="tool_activity">ツールの使用状況</string>
+    <string name="tool_all">全%1$d件を表示</string>
+    <string name="tool_input">入力</string>
+    <string name="tool_output">結果</string>
+    <string name="tool_no_output">出力なし</string>
+    <string name="tool_running">実行中</string>
+    <string name="tool_finished">終了</string>
+    <string name="tool_failed">失敗</string>
+    <string name="tool_skipped">スキップ</string>
+    <string name="tool_blocked">ブロック</string>
+    <string name="tool_stopped">中止</string>
+    <string name="tool_unknown">未確認</string>
+    <string name="tool_history">作業履歴</string>
+    <string name="tool_none">呼び出しなし</string>
+    <string name="tool_off">オフ</string>
+    <string name="tool_icons">アイコンのみ</string>
+    <string name="tool_brief">簡易</string>
+    <string name="tool_detailed">詳細</string>
+    <string name="tool_command">コマンド</string>
+    <string name="tool_read">ファイル読込</string>
+    <string name="tool_edit">ファイル編集</string>
+    <string name="tool_search">検索</string>
+    <string name="tool_fetch">取得</string>
+    <string name="tool_task">タスク</string>
+    <string name="tool_wait">待機</string>
+    <string name="tool_elapsed">作業時間</string>
+    <string name="tool_span">ツール</string>
+</resources>

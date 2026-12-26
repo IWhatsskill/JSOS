@@ -1,0 +1,21 @@
+<resources>
+    <string name="hint_connect_photo">चश्मा और चैट जोड़ें</string>
+    <string name="hint_taking">फ़ोटो ली जा रही है</string>
+    <string name="hint_busy">कैमरा व्यस्त</string>
+    <string name="hint_capture_fail">फ़ोटो नहीं ली गई</string>
+    <string name="hint_photo_changed">चैट बदली, फ़ोटो रद्द</string>
+    <string name="hint_photo_fail">फ़ोटो नहीं भेजी गई</string>
+    <string name="hint_sent">फ़ोटो विश्लेषण के लिए भेजी</string>
+    <string name="hint_ready">फ़ोटो तैयार</string>
+    <string name="hint_full">फ़ोटो ट्रे भरी है</string>
+    <string name="hint_requested">फ़ोटो माँगी गई</string>
+    <string name="hint_cam_off">कैमरा नहीं जुड़ा</string>
+    <string name="hint_hud_wait">HUD तैयार नहीं</string>
+    <string name="hint_card">पहले सवाल का जवाब दें</string>
+    <string name="hint_brightness">चमक</string>
+    <string name="hint_saved">जागने पर लागू</string>
+    <string name="hint_applied">चश्मे को भेजा</string>
+    <string name="hint_missing">अनुपलब्ध</string>
+    <string name="hint_pin">पिन अनुरोध</string>
+    <string name="hint_unpin">पिन हटाने का अनुरोध</string>
+</resources>

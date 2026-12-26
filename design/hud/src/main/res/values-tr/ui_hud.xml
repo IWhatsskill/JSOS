@@ -45,4 +45,5 @@
     <string name="hud_render_height_selected">Sohbet yüksekliği · %1$s</string>
     <string name="hud_render_send_hint">Göndermek için dokun · İptal için iki kez dokun</string>
     <string name="hud_render_settings_hint">Kaydır · Dokun · Geri dönmek için çift dokun</string>
+    <string name="hud_render_route_active">Rota etkin</string>
 </resources>

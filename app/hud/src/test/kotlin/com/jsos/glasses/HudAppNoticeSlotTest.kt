@@ -153,4 +153,41 @@ class HudAppNoticeSlotTest {
         assertNull(slot.leaving)
         assertFalse(slot.isActionable(notice.id))
     }
+
+    @Test fun tapStartedBeforeReplacementCanOnlyConsumeItsOwnCardOnce() = runTest {
+        val slot = HudAppNoticeSlot(this, "core", "hud", { 100_000 + testScheduler.currentTime }) {}
+        val a = first.copy(actionable = true, windowId = 7L)
+        val b = a.copy(id = "b")
+        slot.accept(packet(a))
+        slot.beginGesture(a.id)
+        advanceTimeBy(200)
+        slot.accept(packet(b))
+        assertTrue(slot.canFinish(a.id))
+        assertFalse(slot.canFinish(b.id))
+        slot.consume(a.id, slideAway = true)
+        assertNull(slot.leaving)
+        assertFalse(slot.canFinish(a.id))
+        slot.accept(packet(a))
+        assertEquals(b, slot.current)
+        slot.clear()
+    }
+
+    @Test fun invalidatedOrExpiredGestureCannotJumpToNextNotice() = runTest {
+        val slot = HudAppNoticeSlot(this, "core", "hud", { 100_000 + testScheduler.currentTime }) {}
+        val a = first.copy(actionable = true, windowId = 7L)
+        val b = a.copy(id = "b")
+        slot.accept(packet(a))
+        slot.beginGesture(a.id)
+        slot.accept(packet(b))
+        slot.accept(packet(HudAppNoticeBody(a.id, "", "", removed = true)))
+        assertFalse(slot.canFinish(a.id))
+        assertFalse(slot.canFinish(b.id))
+        slot.beginGesture(b.id)
+        slot.accept(packet(a.copy(windowId = 8L)))
+        assertFalse(slot.canFinish(b.id))
+        slot.beginGesture(a.id)
+        advanceTimeBy(HudAppNoticeBody.DISPLAY_MS)
+        assertFalse(slot.canFinish(a.id))
+        slot.clear()
+    }
 }

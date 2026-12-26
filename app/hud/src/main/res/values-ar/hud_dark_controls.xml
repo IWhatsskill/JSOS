@@ -1,0 +1,12 @@
+<resources>
+    <string name="dark_light">إظهار الشاشة</string>
+    <string name="dark_listen">استماع مستمر</string>
+    <string name="dark_read">قراءة بصوت عالٍ</string>
+    <string name="dark_stop">إيقاف</string>
+    <string name="dark_quiet">عدم الإزعاج</string>
+    <string name="dark_on">مفعّل</string>
+    <string name="dark_off">متوقف</string>
+    <string name="dark_offline">غير متاح</string>
+    <string name="dark_active">نشط</string>
+    <string name="dark_idle">خامل</string>
+</resources>

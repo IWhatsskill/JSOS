@@ -124,7 +124,10 @@ internal fun RokidStatusBar(
                     contentDescription = listOfNotNull(reading.label, reading.value, reading.detail, stamp).joinToString(", ")
                 }, style = style.copy(fontSize = 12.sp), color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            val mark = LocalHudBatteryMark.current
+            if (LocalHudQuiet.current) {
+            Text("☾\uFE0E", Modifier.testTag("hud-quiet"), style = style.copy(fontSize = 17.sp), color = ink, maxLines = 1)
+        }
+        val mark = LocalHudBatteryMark.current
             if (battery != null || mark != HudBatteryMark.NONE) {
                 Row(
                     Modifier.width(53.dp),
@@ -223,6 +226,7 @@ internal fun HudHeader(
     appNotice: (@Composable () -> Unit)?,
     modifier: Modifier = Modifier,
     chat: HudChatHeader? = null,
+    routeActive: Boolean = false,
 ) {
     Row(modifier.fillMaxWidth().height(40.dp).clipToBounds(),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -230,7 +234,16 @@ internal fun HudHeader(
             if (appNotice != null) appNotice() else if (chat != null) RokidChatHeader(chat)
         }
         Box(Modifier.weight(2f), contentAlignment = Alignment.CenterEnd) {
-            if (navigation != null) NavigationGuidance(navigation)
+            if (navigation != null) {
+                NavigationGuidance(navigation)
+            } else if (routeActive) {
+                Text(
+                    uiString(R.string.hud_render_route_active),
+                    modifier = Modifier.testTag("hud-navigation"),
+                    color = JsosHudTheme.colors.green, style = JsosHudTheme.typography.meta,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }

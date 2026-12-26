@@ -2,6 +2,7 @@ package com.jsos.core.hud.document
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -27,7 +28,7 @@ class HudPatchTest {
         assertTrue("chatHeader" !in HudDocumentJson.encode(old))
         assertNull(HudDocumentJson.decode(HudDocumentJson.encode(old)).view.chatHeader)
 
-        for (header in listOf(HudChatHeader("JARVIS", "gpt-6.2-sol", "high"), HudChatHeader(thinking = "off"))) {
+        for (header in listOf(HudChatHeader("ASSIST", "gpt-6.2-sol", "high"), HudChatHeader(thinking = "off"))) {
             val chat = old.copy(revision = 2L, view = HudView(chatHeader = header))
             assertEquals(chat, HudDocumentJson.decode(HudDocumentJson.encode(chat)))
             assertEquals(chat, requireNotNull(HudPatch.between(old, chat)).applyTo(old))
@@ -116,6 +117,18 @@ class HudPatchTest {
         val doc = HudDocument(1, Panel(emptyList()), HudView(navigation = step))
         assertEquals(doc, HudDocumentJson.decode(HudDocumentJson.encode(doc)))
         assertIs<HudValidation.Invalid>(doc.copy(view = doc.view.copy(navigation = step.copy(primaryInstruction = "x".repeat(121)))).validate())
+    }
+
+    @Test
+    fun activeRouteWithoutManeuverSurvivesTheWireAndClearsAtEnd() {
+        val idle = HudDocument(1, Panel(emptyList()))
+        val routing = idle.copy(revision = 2, view = HudView(navigationActive = true))
+        val ended = routing.copy(revision = 3, view = HudView())
+        assertFalse(idle.view.hasActiveNavigation)
+        assertTrue(HudDocumentJson.decode(HudDocumentJson.encode(routing)).view.hasActiveNavigation)
+        assertEquals(routing, requireNotNull(HudPatch.between(idle, routing)).applyTo(idle))
+        assertEquals(ended, requireNotNull(HudPatch.between(routing, ended)).applyTo(routing))
+        assertTrue(HudView(navigation = HudNavigation("Rechts", "right")).hasActiveNavigation)
     }
 
     @Test

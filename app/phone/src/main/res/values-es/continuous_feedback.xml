@@ -1,0 +1,10 @@
+<resources>
+    <string name="listen_stop">Escucha finalizada</string>
+    <string name="listen_changed">Chat cambiado</string>
+    <string name="listen_closed">HUD cerrado</string>
+    <string name="listen_link">Conexión perdida</string>
+    <string name="listen_mic">Micrófono no disponible</string>
+    <string name="listen_draft">Revisa el borrador</string>
+    <string name="listen_failed">Solicitud fallida</string>
+    <string name="listen_audio">Audio en uso</string>
+</resources>

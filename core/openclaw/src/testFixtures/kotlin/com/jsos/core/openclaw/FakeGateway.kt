@@ -27,7 +27,7 @@ import java.util.concurrent.atomic.AtomicInteger
  * signature, answers the requests JSOS uses and can push chat events or drop the socket.
  */
 class FakeGateway : AutoCloseable {
-    enum class AuthMode { OK, PAIRING_REQUIRED, AUTH_ERROR }
+    enum class AuthMode { OK, PAIRING_REQUIRED, AUTH_ERROR, TEMPORARY, RATE_LIMITED }
 
     val server = MockWebServer()
     val connections = CopyOnWriteArrayList<WebSocket>()
@@ -39,14 +39,24 @@ class FakeGateway : AutoCloseable {
     var advertiseSessionMessages = false
     var helloFeatures: JsonObject? = null
     var grantedScopes: List<String> = emptyList()
+    @Volatile var viewer: String? = null
     var onSessionPatch: (JsonObject) -> Unit = {}
     var acknowledgeChatSend = true
+    @Volatile var abortResult: Boolean? = null
+    val chatAborts = CopyOnWriteArrayList<JsonObject>()
+    val chatSends = CopyOnWriteArrayList<JsonObject>()
+    @Volatile var historyOverride: ((JsonObject?) -> PluginAnswer)? = null
+    @Volatile var subscriptionOverride: (() -> PluginAnswer)? = null
     @Volatile var holdHistory = false
     @Volatile var holdTalkCreate = false
     var deviceToken: String? = "device-token-1"
     var mainSessionKey = "agent:main:main"
     var mainAgentName: String? = null
     var expectedToken = "test-token"
+    var personalIngress = false
+    var expectedDeviceToken: String? = null
+    var recoveryScope = "test-principal"
+    var replyMethod: String? = null
     var history: List<JsonObject> = emptyList()
     var historyBySession: Map<String, List<JsonObject>>? = null
     var sessions: List<JsonObject> = emptyList()
@@ -100,6 +110,8 @@ class FakeGateway : AutoCloseable {
         })
     }
 
+    @Volatile var fullHistoryMessages: Map<String, JsonObject> = emptyMap()
+
     fun answerHistory(id: String) {
         latest().send(ok(id) { putJsonArray("messages") { history.forEach { add(it) } } })
     }
@@ -134,6 +146,31 @@ class FakeGateway : AutoCloseable {
                 },
             ),
         )
+    }
+
+    fun pushChatDelta(
+        runId: String,
+        seq: Int,
+        deltaText: String,
+        snapshot: String? = null,
+        replace: Boolean = false,
+        sessionKey: String = mainSessionKey,
+    ) {
+        latest().send(frame("event", buildJsonObject {
+            put("event", "chat")
+            putJsonObject("payload") {
+                put("runId", runId)
+                put("sessionKey", sessionKey)
+                put("state", "delta")
+                put("seq", seq)
+                put("deltaText", deltaText)
+                if (replace) put("replace", true)
+                if (snapshot != null) putJsonObject("message") {
+                    put("role", "assistant")
+                    put("content", snapshot)
+                }
+            }
+        }))
     }
 
     fun pushRaw(text: String) = latest().send(text)
@@ -248,13 +285,33 @@ class FakeGateway : AutoCloseable {
                 requests.trySend(obj)
                 val id = obj.string("id") ?: return
                 val params = obj.objectOrNull("params")
+                if (obj.string("method") == Methods.CHAT_ABORT && params != null) chatAborts.add(params)
+                if (obj.string("method") == Methods.CHAT_SEND && params != null) chatSends.add(params)
                 when (obj.string("method")) {
                     Methods.CONNECT -> webSocket.send(connectResponse(id, params))
                     Methods.CHAT_HISTORY ->
                         if (!holdHistory) {
+                            when (val result = historyOverride?.invoke(params)) {
+                                is PluginAnswer.Ok -> {
+                                    webSocket.send(ok(id, result.payload))
+                                    return
+                                }
+                                is PluginAnswer.Fail -> {
+                                    webSocket.send(error(id, result.code, result.message))
+                                    return
+                                }
+                                else -> Unit
+                            }
                             val entries = historyBySession?.let { it[params.string("sessionKey")].orEmpty() } ?: history
                             webSocket.send(ok(id) { putJsonArray("messages") { entries.forEach { add(it) } } })
                         }
+                    Methods.CHAT_MESSAGE_GET -> {
+                        val message = fullHistoryMessages[params.string("messageId")]
+                        webSocket.send(ok(id) {
+                            put("ok", message != null)
+                            if (message != null) put("message", message)
+                        })
+                    }
                     Methods.MODELS_LIST ->
                         webSocket.send(
                             models?.let { ok(id, it) } ?: ok(id) { putJsonArray("models") {} },
@@ -276,13 +333,19 @@ class FakeGateway : AutoCloseable {
                         })
                     }
                     Methods.TALK_SESSION_APPEND_AUDIO -> Unit
-                    Methods.SESSIONS_MESSAGES_SUBSCRIBE, Methods.SESSIONS_MESSAGES_UNSUBSCRIBE ->
-                        webSocket.send(ok(id) { put("key", params.string("key") ?: "") })
+                    Methods.SESSIONS_MESSAGES_SUBSCRIBE, Methods.SESSIONS_MESSAGES_UNSUBSCRIBE -> {
+                            val result = if (obj.string("method") == Methods.SESSIONS_MESSAGES_SUBSCRIBE) subscriptionOverride?.invoke() else null
+                            when (result) {
+                                is PluginAnswer.Fail -> webSocket.send(error(id, result.code, result.message))
+                                is PluginAnswer.Ok -> webSocket.send(ok(id, result.payload))
+                                else -> webSocket.send(ok(id) { put("key", params.string("key") ?: "") })
+                            }
+                        }
                     Methods.SESSIONS_PATCH -> {
                         params?.let(onSessionPatch)
                         webSocket.send(ok(id) {})
                     }
-                    Methods.CHAT_ABORT -> webSocket.send(ok(id) {})
+                    Methods.CHAT_ABORT -> webSocket.send(ok(id) { abortResult?.let { put("aborted", it) } })
                     Methods.AGENTS_LIST ->
                         webSocket.send(
                             ok(id) {
@@ -337,14 +400,29 @@ class FakeGateway : AutoCloseable {
     ): String {
         val device = params.objectOrNull("device")
         verifiedSignature = verifySignature(params, device)
-        // A gateway behind an identity proxy (empty expected token) must see no auth block at all.
-        val tokenOk =
-            if (expectedToken.isEmpty()) {
-                params?.containsKey("auth") != true
-            } else {
-                params.objectOrNull("auth").string("token") == expectedToken
-            }
+        val auth = params.objectOrNull("auth")
+        val tokenOk = device?.containsKey("deviceToken") != true && when {
+            personalIngress && expectedDeviceToken != null ->
+                auth?.keys == setOf("deviceToken") && auth.string("deviceToken") == expectedDeviceToken
+            personalIngress || expectedToken.isEmpty() -> params?.containsKey("auth") != true
+            else -> auth?.keys == setOf("token") && auth.string("token") == expectedToken
+        }
         return when {
+            authMode == AuthMode.RATE_LIMITED -> frame("res", buildJsonObject {
+                put("id", id)
+                put("ok", false)
+                putJsonObject("error") {
+                    put("code", "INVALID_REQUEST")
+                    put("retryable", true)
+                    put("retryAfterMs", 650)
+                    put("message", "Too many attempts")
+                    putJsonObject("details") {
+                        put("code", "AUTH_RATE_LIMITED")
+                        put("authReason", "rate_limited")
+                    }
+                }
+            })
+            authMode == AuthMode.TEMPORARY -> error(id, "UNAVAILABLE", "Try later")
             authMode == AuthMode.PAIRING_REQUIRED -> error(id, "pairing_required", "Device is waiting for approval")
             authMode == AuthMode.AUTH_ERROR || !tokenOk || verifiedSignature != true ->
                 error(
@@ -356,11 +434,22 @@ class FakeGateway : AutoCloseable {
                 ok(id) {
                     put("protocol", protocol)
                     helloFeatures?.let { put("features", it) }
-                    if (grantedScopes.isNotEmpty()) putJsonObject("auth") { putJsonArray("scopes") { grantedScopes.forEach { add(it) } } }
+                    putJsonObject("auth") {
+                        put("role", "operator")
+                        val method = when {
+                            !personalIngress -> "token"
+                            expectedDeviceToken != null -> "device-token"
+                            else -> "tailscale"
+                        }
+                        put("method", replyMethod ?: method)
+                        if (personalIngress) put("recoveryScope", recoveryScope)
+                        deviceToken?.let { put("deviceToken", it) }
+                        if (grantedScopes.isNotEmpty() || viewer != null) putJsonArray("scopes") { grantedScopes.forEach { add(it) } }
+                        viewer?.let { put("profileActivityViewerId", it) }
+                    }
                     if (advertiseSessionMessages) {
                         putJsonObject("features") { putJsonArray("events") { add(Events.SESSION_MESSAGE) } }
                     }
-                    deviceToken?.let { put("deviceToken", it) }
                     putJsonObject(
                         "snapshot",
                     ) { putJsonObject("sessionDefaults") { put("mainSessionKey", mainSessionKey) } }
@@ -386,7 +475,7 @@ class FakeGateway : AutoCloseable {
                 params.string("role") ?: return false,
                 scopes.joinToString(","),
                 device.long("signedAt")?.toString() ?: return false,
-                params.objectOrNull("auth").string("token") ?: "",
+                params.objectOrNull("auth").string("token") ?: params.objectOrNull("auth").string("deviceToken").orEmpty(),
                 device.string("nonce") ?: return false,
             ).joinToString("|")
         val key = Ed25519PublicKeyParameters(Base64.getUrlDecoder().decode(publicKey), 0)

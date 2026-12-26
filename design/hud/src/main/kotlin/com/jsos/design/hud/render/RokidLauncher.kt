@@ -63,13 +63,13 @@ internal fun RokidLauncher(menu: MenuBar, view: HudView, appNotice: (@Composable
     val home = menu.selected !in menu.items.indices
     val statusLift = hudStatusLift(view.position)
     Box(Modifier.fillMaxSize().testTag(if (home) "rokid-home" else "rokid-apps")) {
-        HudHeader(view.navigation, appNotice, Modifier.align(Alignment.TopCenter))
+        HudHeader(view.navigation, appNotice, Modifier.align(Alignment.TopCenter), routeActive = view.hasActiveNavigation)
         Column(
             modifier = Modifier.align(Alignment.BottomCenter).offset(y = -statusLift),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(13.dp),
         ) {
-            if (!home) FloatingRail(menu, compact = false, jarvis = view.segmentedLauncher)
+            if (!home) FloatingRail(menu, compact = false, arc = view.segmentedLauncher)
             Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
                 AreaGlyph("home", "Home", active = home)
                 AreaGlyph("apps", "Apps", active = !home)
@@ -81,7 +81,7 @@ internal fun RokidLauncher(menu: MenuBar, view: HudView, appNotice: (@Composable
 
 /** Main launcher wraps; an in-app strip shows the real ends and retains the app's own controls. */
 @Composable
-internal fun FloatingRail(menu: MenuBar, compact: Boolean, modifier: Modifier = Modifier, jarvis: Boolean = false) {
+internal fun FloatingRail(menu: MenuBar, compact: Boolean, modifier: Modifier = Modifier, arc: Boolean = false) {
     val items = menu.items
     if (items.isEmpty()) return
     val index = menu.selected.coerceIn(items.indices)
@@ -108,7 +108,7 @@ internal fun FloatingRail(menu: MenuBar, compact: Boolean, modifier: Modifier = 
         Canvas(Modifier.fillMaxWidth().height(iconHeight).testTag("rokid-icons")) {
             val current = motion.value
             val pitch = size.width / when {
-                jarvis && compact -> 3.45f
+                arc && compact -> 3.45f
                 compact -> 5.4f
                 else -> 5.65f
             }
@@ -125,14 +125,14 @@ internal fun FloatingRail(menu: MenuBar, compact: Boolean, modifier: Modifier = 
                 val item = items[Math.floorMod(slot, items.size)]
                 val focus = 1f - distance.coerceAtMost(1f)
                 val diameter = when {
-                    jarvis && compact -> 14.5f + 4.5f * focus
-                    jarvis -> 29f + 12f * focus
+                    arc && compact -> 14.5f + 4.5f * focus
+                    arc -> 29f + 12f * focus
                     compact -> 19f + 6f * focus
                     else -> 33f + 13f * focus
                 }.dp.toPx()
                 val luminance = railIconLuminance(distance)
                 val iconX = center.x + (slot - current) * pitch
-                val iconY = center.y - if (jarvis) 1.dp.toPx() else 0f
+                val iconY = center.y - if (arc) 1.dp.toPx() else 0f
                 // Align the settled rail without snapping the moving icons during a swipe.
                 val origin = Offset(if (settled) iconX.roundToInt().toFloat() else iconX, iconY.roundToInt().toFloat())
                 glyph(item.icon, origin, diameter, colors.green.copy(alpha = luminance), iconStroke)

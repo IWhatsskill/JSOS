@@ -45,4 +45,5 @@
     <string name="hud_render_height_selected">Chathöhe · %1$s</string>
     <string name="hud_render_send_hint">Tippen zum Senden · Doppeltipp zum Abbrechen</string>
     <string name="hud_render_settings_hint">Wischen · Tippen · Doppeltipp zurück</string>
+    <string name="hud_render_route_active">Route aktiv</string>
 </resources>

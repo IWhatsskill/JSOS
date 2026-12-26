@@ -1,0 +1,20 @@
+<resources>
+    <string name="hint_retry_draft">फिर कोशिश से पहले ड्राफ़्ट सहेजें या साफ़ करें।</string>
+    <string name="hint_sending">भेज रहे हैं। ड्राफ़्ट सुरक्षित है।</string>
+    <string name="hint_send_saved">मूल चैट में फिर भेजें।</string>
+    <string name="hint_app_name">ऐप का नाम बताएँ</string>
+    <string name="hint_slot">ऐप और स्लॉट बताएँ</string>
+    <string name="hint_name_conflict">कई ऐप मिले</string>
+    <string name="hint_app_start">खोलने का अनुरोध</string>
+    <string name="hint_no_panel">चैट नहीं दिख रही</string>
+    <string name="hint_end_read">पढ़ना रुका</string>
+    <string name="hint_closed">JSOS बंद</string>
+    <string name="hint_live_on">Live Talk चालू</string>
+    <string name="hint_live_off">Live Talk बंद</string>
+    <string name="hint_no_sessions">कोई सत्र नहीं</string>
+    <string name="hint_no_models">कोई मॉडल नहीं</string>
+    <string name="hint_gateway">गेटवे बदला</string>
+    <string name="hint_changed">कनेक्शन या चैट बदली</string>
+    <string name="hint_saved_error">सहेजा, चश्मे की प्रतीक्षा</string>
+    <string name="hint_photo_unstaged">चैट बदली या फ़ोटो ट्रे भरी है</string>
+</resources>

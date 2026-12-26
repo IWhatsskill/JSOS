@@ -1,5 +1,6 @@
 package com.jsos.phone.hud
 
+import com.jsos.phone.R
 import com.jsos.core.hud.document.HudDocumentLimits
 import com.jsos.core.hud.document.ListPanel
 import com.jsos.core.hud.document.ListRow
@@ -46,7 +47,11 @@ class HudPrompts(
     private val scope: CoroutineScope,
     private val log: (String) -> Unit = {},
     private val voiceConnection: () -> Pair<String, String>?,
+    private val translate: ((Int) -> String)? = null,
+    private val decideVisible: (suspend (PendingApproval, String) -> String?)? = null,
 ) {
+    private fun label(id: Int, fallback: String) = translate?.invoke(id) ?: fallback
+
     /** What the wearer has chosen on the card [id]. */
     private data class Choice(
         val id: String? = null,
@@ -143,14 +148,14 @@ class HudPrompts(
             return
         }
         if (active.expiresAtMs <= System.currentTimeMillis() || voiceConnection() != connection) {
-            choice.value = now.copy(speaking = null, problem = "Diktat verworfen")
+            choice.value = now.copy(speaking = null, problem = label(R.string.hud_prompt_discard, "Diktat verworfen"))
             return
         }
         val questionId = item.questionId
         val words = text?.trim().orEmpty()
         choice.value =
             when {
-                words.isEmpty() -> now.copy(speaking = null, problem = problem ?: "Nichts verstanden")
+                words.isEmpty() -> now.copy(speaking = null, problem = problem ?: label(R.string.hud_prompt_unheard, "Nichts verstanden"))
                 else ->
                     now.copy(
                         speaking = null,
@@ -190,7 +195,7 @@ class HudPrompts(
             choice.value.copy(focused = offered(approval).indexOf(decision), sending = true, problem = null)
         log("hud card approval: $decision")
         scope.launch {
-            val problem = decide(approval.id, decision)
+            val problem = if (decideVisible != null) decideVisible.invoke(approval, decision) else decide(approval.id, decision)
             settleAfter(approval.id, problem)
         }
     }
@@ -208,40 +213,46 @@ class HudPrompts(
         val offered = offered(approval)
         val focused = now.focused.coerceIn(0, offered.lastIndex)
         val where =
-            listOfNotNull(approval.agentId?.let { "AGENT $it" }, approval.host?.let { "HOST $it" })
+            listOfNotNull(approval.agentId?.let { label(R.string.hint_from_agent, "AGENT") + " " + it },
+                approval.host?.let { label(R.string.hint_from_host, "HOST") + " " + it })
                 .joinToString("  ")
                 .ifEmpty { null }
         val command =
             approval.command?.let { "$ $it" }
-                ?: UNREADABLE_COMMAND.takeIf { approval.kind == ApprovalKind.EXEC }
+                ?: label(R.string.hud_prompt_unavailable, UNREADABLE_COMMAND).takeIf { approval.kind == ApprovalKind.EXEC }
         val lines =
             listOfNotNull(
                 where,
                 approval.title,
-                approval.description,
+                approval.description?.let { if (approval.descriptionTruncated) "$it…" else it },
+                if (approval.requiresPhone) label(R.string.hud_full_phone, "Shortened: review on phone")
+                else approval.warning?.let { "! " + if (approval.commandTruncated) label(R.string.hud_prompt_cut, it) else it },
                 command,
-                approval.cwd?.let { "CWD $it" },
-                approval.warning?.let { "! $it" },
-                now.problem?.let { "ERROR ${it.take(MAX_PROBLEM_CHARS)}" },
-                approval.detail,
-                approval.expiresAtMs?.let { "UNTIL ${clockTime(it)}" },
+                approval.cwd?.let { label(R.string.hint_from_dir, "CWD") + " " + it },
+                now.problem?.let { label(R.string.hint_reply_error, "ERROR " + it.take(MAX_PROBLEM_CHARS)) },
+                approval.detail?.let { if (approval.detailTruncated) "$it…" else it },
+                approval.expiresAtMs?.let { label(R.string.hud_prompt_until, "UNTIL") + " " + clockTime(it) },
             ).take(HudDocumentLimits.MAX_CARD_LINES)
         return ListPanel(
             title =
                 when (approval.kind) {
-                    ApprovalKind.EXEC -> "EXEC APPROVAL"
-                    ApprovalKind.SYSTEM_AGENT -> "AGENT APPROVAL"
-                    ApprovalKind.PLUGIN -> "PLUGIN APPROVAL"
+                    ApprovalKind.EXEC -> label(R.string.hud_prompt_exec, "EXEC APPROVAL")
+                    ApprovalKind.SYSTEM_AGENT -> label(R.string.hud_prompt_agent, "AGENT APPROVAL")
+                    ApprovalKind.PLUGIN -> label(R.string.hud_prompt_plugin, "PLUGIN APPROVAL")
                 },
             rows =
                 offered.mapIndexed { index, decision ->
                     ListRow(
-                        primary = if (decision == ApprovalDecisions.DENY) "DENY" else "ALLOW ONCE",
+                        primary = if (decision == ApprovalDecisions.DENY) label(R.string.hud_prompt_deny, "DENY") else label(R.string.hud_prompt_once, "ALLOW ONCE"),
                         selected = index == focused,
                         muted = now.sending,
                     )
                 },
-            hint = if (now.sending) "SENDING DECISION..." else "SWIPE select  TAP confirm  2xTAP deny",
+            hint = when {
+                now.sending -> label(R.string.hud_prompt_sending, "SENDING DECISION...")
+                approval.requiresPhone -> label(R.string.hint_review_wait, "Review on phone")
+                else -> label(R.string.hud_prompt_hint, "SWIPE select  TAP confirm  2xTAP deny")
+            },
             lines = lines,
             alert = true,
         )
@@ -259,7 +270,7 @@ class HudPrompts(
         if (now.speaking != null) {
             // 2.x: a tap, a double tap or a hold stops the listening; swipes wait.
             if (kind in STOPS_LISTENING) {
-                choice.value = now.copy(speaking = null, problem = "Diktat abgebrochen")
+                choice.value = now.copy(speaking = null, problem = label(R.string.hud_prompt_discard, "Diktat abgebrochen"))
                 onStopSpeaking()
             }
             return
@@ -311,13 +322,13 @@ class HudPrompts(
         val id = now.id ?: return
         val connection = voiceConnection()
         if (connection == null) {
-            choice.value = now.copy(problem = "Brille nicht verbunden")
+            choice.value = now.copy(problem = label(R.string.hud_prompt_offline, "Brille nicht verbunden"))
             return
         }
         val attempt = ++voiceAttempt
         choice.value = now.copy(speaking = item.questionId, problem = null)
         if (!onSpeak { text, problem -> heard(attempt, id, item, connection, text, problem) }) {
-            choice.value = now.copy(speaking = null, problem = "Mikrofon nicht verfügbar")
+            choice.value = now.copy(speaking = null, problem = label(R.string.hud_prompt_mic, "Mikrofon nicht verfügbar"))
         }
     }
 
@@ -330,6 +341,12 @@ class HudPrompts(
     ) {
         val item = question.questions[page]
         val onOther = focused >= item.options.size
+        if (LocalHudChoices.owns(question.id) &&
+            answersOf(item, now).singleOrNull() != item.options.getOrNull(focused)?.label
+        ) {
+            choice.value = now.copy(problem = label(R.string.hud_prompt_pick, "Wähle eine Antwort"))
+            return
+        }
         if (onOther && answersOf(item, now).isEmpty()) {
             speak(item, now)
             return
@@ -345,13 +362,13 @@ class HudPrompts(
                 now
             }
         when {
-            answersOf(item, taken).isEmpty() -> choice.value = now.copy(problem = "Wähle eine Antwort")
+            answersOf(item, taken).isEmpty() -> choice.value = now.copy(problem = label(R.string.hud_prompt_pick, "Wähle eine Antwort"))
             page < question.questions.lastIndex ->
                 choice.value = taken.copy(page = page + 1, focused = 0, problem = null)
             else -> {
                 val answers = question.questions.associate { it.questionId to answersOf(it, taken) }
                 if (answers.values.any { it.isEmpty() }) {
-                    choice.value = taken.copy(problem = "Beantworte jede Frage")
+                    choice.value = taken.copy(problem = label(R.string.hud_prompt_all, "Beantworte jede Frage"))
                     return
                 }
                 choice.value = taken.copy(sending = true, problem = null)
@@ -391,11 +408,11 @@ class HudPrompts(
             if (item.isOther) {
                 listOf(
                     ListRow(
-                        primary = "Eigene Antwort",
+                        primary = label(R.string.hud_prompt_custom, "Eigene Antwort"),
                         secondary =
                             when {
-                                now.speaking == item.questionId -> "Ich höre zu …"
-                                own == null -> "Antwort diktieren"
+                                now.speaking == item.questionId -> label(R.string.hud_prompt_listening, "Ich höre zu …")
+                                own == null -> label(R.string.hud_prompt_dictate, "Antwort diktieren")
                                 // A secret is never shown.
                                 item.isSecret -> "****"
                                 else -> own
@@ -416,15 +433,21 @@ class HudPrompts(
             rows = options + other,
             hint =
                 when {
-                    now.sending -> "Antwort wird gesendet …"
-                    now.speaking != null -> "Tippen beendet das Diktat"
-                    else -> "Wischen · Tippen wählt · 2× ${if (lastPage) "senden" else "weiter"} · Halten bricht ab"
+                    now.sending -> label(R.string.hud_prompt_sending, "Antwort wird gesendet …")
+                    now.speaking != null -> label(R.string.hud_prompt_end, "Tippen beendet das Diktat")
+                    else -> if (translate == null) "Wischen · Tippen wählt · 2× ${if (lastPage) "senden" else "weiter"} · Halten bricht ab"
+                    else listOf(translate(R.string.hud_prompt_swipe),
+                        "2× " + translate(if (lastPage) R.string.hud_prompt_send else R.string.hud_prompt_next),
+                        translate(R.string.hud_prompt_cancel)).joinToString(" · ")
                 },
             lines =
                 listOfNotNull(
                     item.question,
-                    now.problem?.take(MAX_PROBLEM_CHARS),
-                    "Bis ${clockTime(question.expiresAtMs)}",
+                    now.problem?.let {
+                        if (translate == null) it.take(MAX_PROBLEM_CHARS)
+                        else label(R.string.hud_prompt_error, "Error") + " · " + it.take(MAX_PROBLEM_CHARS)
+                    },
+                    label(R.string.hud_prompt_until, "Bis") + " " + clockTime(question.expiresAtMs),
                 ),
             alert = true,
             question = true,
@@ -460,7 +483,7 @@ class HudPrompts(
         val now = choice.value
         if (now.id != id) return
         choice.value = now.copy(sending = false, problem = problem)
-        if (problem != null) log("hud card not taken: $problem")
+        if (problem != null) log("hud card not accepted")
     }
 
     private companion object {

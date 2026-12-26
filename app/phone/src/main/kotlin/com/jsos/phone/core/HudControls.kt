@@ -47,6 +47,9 @@ interface HudControls {
 
     fun setWakeOnStream(on: Boolean)
 
+    val quietUntil: StateFlow<Long> get() = kotlinx.coroutines.flow.MutableStateFlow(0L)
+    fun setQuiet(minutes: Int) {}
+
     val talkVisualEnabled: kotlinx.coroutines.flow.Flow<Boolean>
         get() = kotlinx.coroutines.flow.flowOf(false)
 

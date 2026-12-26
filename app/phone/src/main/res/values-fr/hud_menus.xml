@@ -1,0 +1,22 @@
+<resources>
+    <string name="hint_new">+ Nouveau</string>
+    <string name="hint_session">Nouvelle session</string>
+    <string name="hint_show">Afficher la session</string>
+    <string name="hint_hidden">Voir masqués</string>
+    <string name="hint_exit">Quitter JSOS</string>
+    <string name="hint_again">Deux appuis pour quitter</string>
+    <string name="hint_cancel">Autre geste pour annuler</string>
+    <string name="hint_list">Glisser · Appuyer · 2× retour</string>
+    <string name="hint_confirm">Glisser pour lire · Appuyer pour valider</string>
+    <string name="hint_begin">Début de discussion</string>
+    <string name="hint_handoff">Partager le chat</string>
+    <string name="hint_stop">Arrêter</string>
+    <string name="hint_auto">Auto</string>
+    <string name="hint_ask">Demander</string>
+    <string name="hint_notify">Nouveau message</string>
+    <string name="hint_from_agent">Agent</string>
+    <string name="hint_from_host">Hôte</string>
+    <string name="hint_from_dir">Dossier</string>
+    <string name="hint_review_wait">Vérifiez dans Core</string>
+    <string name="hint_reply_error">Décision non confirmée</string>
+</resources>

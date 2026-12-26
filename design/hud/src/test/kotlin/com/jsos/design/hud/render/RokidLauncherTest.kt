@@ -81,7 +81,7 @@ class RokidLauncherTest {
 
     @Test
     @Config(qualifiers = "w320dp-h427dp-hdpi")
-    fun jarvisLauncherKeepsTheMenuCenteredAndShowsOnlyTheSelectedMeasurement() {
+    fun arcLauncherKeepsTheMenuCenteredAndShowsOnlyTheSelectedMeasurement() {
         val selected = mutableStateOf(1)
         val reading = mutableStateOf<com.jsos.core.hud.document.HudMeasurement?>(null)
         val position = mutableStateOf(com.jsos.core.hud.document.ViewPosition.MID)
@@ -115,7 +115,7 @@ class RokidLauncherTest {
             assertTrue(icons.top >= 123f && icons.bottom <= caption.top && caption.bottom <= bottom.top)
             assertTrue("The launcher glyphs keep their size at every position",
                 compactRail.sameAs(compose.onNodeWithTag("rokid-icons").captureToImage().asAndroidBitmap()))
-            if (area == com.jsos.core.hud.document.ViewPosition.FULL) captureIfRequested("jarvis-apps")
+            if (area == com.jsos.core.hud.document.ViewPosition.FULL) captureIfRequested("arc-apps")
         }
         compose.runOnIdle { position.value = com.jsos.core.hud.document.ViewPosition.MID }
         compose.runOnIdle {
@@ -133,7 +133,7 @@ class RokidLauncherTest {
 
     @Test
     @Config(qualifiers = "w320dp-h427dp-hdpi")
-    fun jarvisShowsFiveLauncherGlyphsAndNoDetachedMarks() {
+    fun arcShowsFiveLauncherGlyphsAndNoDetachedMarks() {
         val full = mutableStateOf(true)
         val selected = mutableStateOf(1)
         compose.setContent {

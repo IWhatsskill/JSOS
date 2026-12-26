@@ -45,6 +45,9 @@ class VoiceViewModel(
     private val stt = MutableStateFlow<Stt>(Stt.Idle)
     private val wake = MutableStateFlow(Wake())
     private val partial = MutableStateFlow<String?>(null)
+    private var wakeGeneration = 0L
+    private var wakeFailures = 0
+    private var wakeDelay: kotlinx.coroutines.Job? = null
     private var oneShot: HudPhoneDictationPreview.Turn? = null
     private val ticker =
         flow {
@@ -156,6 +159,7 @@ class VoiceViewModel(
     }
 
     override fun onCleared() {
+        stopWake()
         cancelOneShot()
     }
 
@@ -166,7 +170,15 @@ class VoiceViewModel(
             is SpeechResult.Text ->
                 when (val interpreted = if (result.text.trim() == UtteranceRecognition.HEARING) VoiceResult.Empty else VoiceCommands.interpret(result.text)) {
                     VoiceResult.Empty -> Stt.NoSpeech
-                    is VoiceResult.Command -> Stt.LocalCommand(interpreted.command)
+                    is VoiceResult.Command -> when (interpreted.command) {
+                        "foto", "take photo" -> {
+                            runtime.phoneDictationPreview.end(turn)
+                            oneShot = null
+                            stageVoicePhoto(turn.owner)
+                            return
+                        }
+                        else -> Stt.LocalCommand(interpreted.command)
+                    }
                     is VoiceResult.Text -> {
                         val localId = runtime.phoneDictationPreview.sending(turn, interpreted.text)
                         if (send(interpreted.text, turn.owner, localId)) Stt.Sent else Stt.Error("Not sent")
@@ -178,6 +190,28 @@ class VoiceViewModel(
             stt.value = next
         }
         runtime.phoneDictationPreview.end(turn)
+    }
+
+    private fun stageVoicePhoto(owner: AttachmentOwner?) {
+        if (owner == null || owner != client.currentChatOwner()) {
+            stt.value = Stt.Error("Wähle zuerst einen Chat.")
+            return
+        }
+        val selection = client.selectionStamp
+        val pending = Stt.Photo("Foto wird aufgenommen…")
+        stt.value = pending
+        fun current() = client.selectionStamp == selection && owner == client.currentChatOwner()
+        runtime.captureChatGlassesPhoto(
+            stage = { photo -> current() && runtime.phonePhotoDrafts.offer(owner, photo) },
+            result = { ok, message ->
+                val outcome = when {
+                    !current() -> Stt.Error("Sitzung gewechselt. Foto verworfen.")
+                    ok -> Stt.Photo("Foto im Entwurf. Mit SEND abschicken.")
+                    else -> Stt.Error(message)
+                }
+                stt.compareAndSet(pending, outcome)
+            },
+        )
     }
 
     private suspend fun send(text: String, owner: AttachmentOwner? = null, localMessageId: String? = null): Boolean =
@@ -199,6 +233,8 @@ class VoiceViewModel(
         cancelOneShot()
         runtime.stopLiveTalk()
         runtime.tts.stop()
+        wakeGeneration++
+        wakeFailures = 0
         wake.value = Wake(on = true, status = "ARMED", hint = "say an agent name first")
         viewModelScope.launch { runCatching { client.refreshSessions() } }
         listenForWake()
@@ -207,6 +243,9 @@ class VoiceViewModel(
 
     fun stopWake() {
         if (!wake.value.on) return
+        wakeGeneration++
+        wakeDelay?.cancel()
+        wakeDelay = null
         wake.value = Wake()
         partial.value = null
         runtime.speech.stop()
@@ -214,12 +253,22 @@ class VoiceViewModel(
 
     private fun listenForWake() {
         if (!wake.value.on) return
-        runtime.speech.listen(runtime.speechLanguage, onPartial = { partial.value = it }) { result ->
+        val generation = wakeGeneration
+        runtime.speech.listen(runtime.speechLanguage, onPartial = { if (wakeGeneration == generation) partial.value = it }) { result ->
+            if (generation != wakeGeneration || !wake.value.on) return@listen
             partial.value = null
             handleWake(result)
-            // The platform recogniser is one-shot; chain the next attempt right away (the
-            // Android implementation posts it to the main thread, so this never recurses).
-            if (wake.value.on) listenForWake()
+            if (result is SpeechResult.Error) wakeFailures++ else wakeFailures = 0
+            if (wakeFailures >= 4) {
+                stopWake()
+                wake.update { it.copy(status = "ERROR", hint = "Spracherkennung pausiert. Bitte erneut starten.") }
+            } else if (wake.value.on) {
+                wakeDelay = viewModelScope.launch {
+                    if (wakeFailures > 0) delay(1_000L shl (wakeFailures - 1))
+                    else kotlinx.coroutines.yield()
+                    if (generation == wakeGeneration) listenForWake()
+                }
+            }
         }
     }
 
@@ -291,6 +340,8 @@ class VoiceViewModel(
 
         data object NoSpeech : Stt
 
+        class Photo(val hint: String) : Stt
+
         data class LocalCommand(
             val command: String,
         ) : Stt
@@ -350,6 +401,7 @@ class VoiceViewModel(
                 link.stt is Stt.Error -> "ERROR" to StatusTone.Error
                 link.stt is Stt.Sent -> "SENT" to StatusTone.Ok
                 link.stt is Stt.NoSpeech -> "NO SPEECH" to StatusTone.Busy
+                link.stt is Stt.Photo -> "FOTO" to StatusTone.Ok
                 link.stt is Stt.LocalCommand -> "COMMAND" to StatusTone.Busy
                 else -> "READY" to StatusTone.Ok
             }
@@ -409,6 +461,7 @@ class VoiceViewModel(
                 ) +
                     listOfNotNull(
                         (link.stt as? Stt.Error)?.let { "Voice: ${it.message}" },
+                        (link.stt as? Stt.Photo)?.hint,
                         (link.stt as? Stt.LocalCommand)?.let { "Command \"${it.command}\" is not wired yet." },
                         (link.talk as? TalkState.Error)?.let { "${it.message} · Gespräch erneut starten." },
                     ),

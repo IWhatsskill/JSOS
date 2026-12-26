@@ -1,0 +1,8 @@
+<resources>
+    <string name="reply_picture">Image %1$d</string>
+    <string name="reply_picture_loading">Loading image…</string>
+    <string name="reply_picture_retry">Image unavailable · Retry</string>
+    <string name="reply_picture_close">Close</string>
+    <string name="reply_picture_on_phone">Image · Core</string>
+    <string name="reply_picture_unavailable">Image unavailable</string>
+</resources>

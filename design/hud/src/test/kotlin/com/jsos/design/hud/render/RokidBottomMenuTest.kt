@@ -12,6 +12,8 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import com.jsos.design.hud.hudMonoPreview
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.jsos.core.hud.document.HudDocument
 import com.jsos.core.hud.document.HudLayouts
@@ -46,6 +48,42 @@ class RokidBottomMenuTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
+    fun quietIndicatorLeavesRoomForPulseBatteryAndRoute() {
+        val launcher = MenuBar(
+            listOf(
+                MenuItem("Kamera", "camera"), MenuItem("Mikrofon", "mic"), MenuItem("Bitte nicht stören", "quiet"),
+                MenuItem("HUD-Position", "text-size"), MenuItem("Einstellungen", "settings"),
+            ),
+            selected = 2,
+            launcher = true,
+        )
+        val clock = Clock.fixed(Instant.parse("2026-12-03T09:41:00Z"), ZoneOffset.UTC)
+        compose.setContent {
+            val view = HudView(
+                position = ViewPosition.MID, layout = HudLayouts.ROKID_CHAT,
+                menuStyle = HudMenuStyles.ROKID, segmentedLauncher = true,
+                navigation = HudNavigation("Rechts abbiegen", "right", "120 m"),
+                measurement = HudMeasurement("Puls · R08", "82 bpm", "Einzelmessung"),
+            )
+            CompositionLocalProvider(LocalRokidClock provides clock) {
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.hudMonoPreview()) {
+                    HudDocumentScreen(HudDocument(1, Panel(listOf(launcher), outlined = false), view), battery = 100, quiet = true)
+                }
+            }
+        }
+        compose.onNodeWithText("82 bpm").assertIsDisplayed()
+        compose.onNodeWithText("Bitte nicht stören").assertIsDisplayed()
+        assertTrue(bounds("hud-measurement").right < bounds("hud-quiet").left)
+        assertTrue(bounds("hud-quiet").right < bounds("hud-battery-icon").left)
+        assertTrue(bounds("hud-navigation").bottom <= bounds("rokid-icons").top)
+        System.getenv("JSOS_TEST_PREVIEW_DIR")?.let { dir ->
+            java.io.File(dir, "hud.png").outputStream().use {
+                compose.onRoot().captureToImage().asAndroidBitmap().compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+            }
+        }
+    }
+
+    @Test
     fun menuIsTenPixelsHigherInEveryChatHeight() {
         val position = mutableStateOf(ViewPosition.FULL)
         val height = mutableStateOf(ChatPanelSize.STANDARD)
@@ -77,7 +115,7 @@ class RokidBottomMenuTest {
                 val gap = footer.top - label.bottom
                 if (gap != 13f) errors += "$area/$size caption-to-footer gap: $gap (expected original 3 px plus 10 px lift)"
                 assertTrue("$area/$size menu must not cover the chat frame", frame.bottom <= icons.top)
-                // The selected 19 px Jarvis glyph starts 5 px into its 31 px canvas. The blank lead-in may overlap.
+                // The selected 19 px Arc glyph starts 5 px into its 31 px canvas. The blank lead-in may overlap.
                 assertTrue("$area/$size center glyph must not cover the companion", badge.bottom <= icons.top + 6f)
 
                 if (System.getenv("JSOS_HUD_PRINT_MENU_GEOMETRY") == "1") {

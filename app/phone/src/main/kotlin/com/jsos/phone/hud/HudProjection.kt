@@ -1,9 +1,15 @@
 package com.jsos.phone.hud
 
+import com.jsos.core.openclaw.presentedText
+import com.jsos.phone.R
 import com.jsos.core.hud.document.Emphasis
 import com.jsos.core.hud.document.HudDocument
 import com.jsos.core.hud.document.HudDocumentJson
 import com.jsos.core.hud.document.HudDocumentLimits
+import com.jsos.core.hud.document.HudWork
+import com.jsos.core.hud.document.HudWorkMode
+import com.jsos.phone.ui.label
+import com.jsos.core.openclaw.WorkKind
 import com.jsos.core.hud.document.HudLayouts
 import com.jsos.core.hud.document.HudMenuStyles
 import com.jsos.core.hud.document.HudNode
@@ -29,6 +35,7 @@ import com.jsos.core.hud.document.ViewSize
 import com.jsos.core.hud.document.validate
 import com.jsos.core.openclaw.AgentActivity
 import com.jsos.core.openclaw.ChatMessage
+import com.jsos.core.openclaw.answerIndex
 import com.jsos.core.openclaw.ConnectionState
 import com.jsos.core.openclaw.OpenClawClient
 import com.jsos.phone.core.AttachmentOwner
@@ -127,7 +134,7 @@ class HudProjection(
     private val phoneDictation: StateFlow<HudPhoneDictationLine?>? = null,
     private val weather: Flow<HudWeather?> = flowOf(null),
     private val weatherEnabled: Flow<Boolean> = flowOf(false),
-    private val navigation: Flow<HudNavigation?> = flowOf(null),
+    private val navigation: Flow<MapsRoute> = flowOf(MapsRoute()),
     private val onPhotoViewChanged: (String?) -> Unit = {},
     private val onLeaveConversation: () -> Unit = {},
     private val failedInputs: Flow<Map<AttachmentOwner, StagedInput>> = flowOf(emptyMap()),
@@ -136,6 +143,7 @@ class HudProjection(
     private val liveInputLevel: (() -> Float)? = null,
     private val playout: Flow<HudPlayoutTurns> = flowOf(HudPlayoutTurns()),
     private val outputLevel: ((AttachmentOwner, HudReadingSource?, Long) -> Float)? = null,
+    private val workSupported: () -> Boolean = { false },
 ) {
     private data class FeedEdge(val activity: AgentActivity, val listening: Boolean)
 
@@ -153,7 +161,7 @@ class HudProjection(
     private var view = HudDisplay()
     private var currentWeather: HudWeather? = null
     private var showWeather = false
-    private var currentNavigation: HudNavigation? = null
+    private var currentNavigation = MapsRoute()
 
     /** How many entries the wearer scrolled back; 0 means the newest are on screen. */
     private var offset = 0
@@ -230,6 +238,7 @@ class HudProjection(
                         }
                     link.withoutHidden(sessionKeys) to visibility
                 }
+            val streamCadence = HudStreamCadence(debounceMs)
             combine(
                 combine(links, client.feedSnapshots(), peer, ::Triple),
                 combine(talking, spoken, dictation, ::Triple),
@@ -270,11 +279,12 @@ class HudProjection(
                     displayed.gatewayFingerprint == link.gatewayFingerprint && displayed.sessionKey == link.sessionKey &&
                     displayed.connection == link.connection
                 val edge = FeedEdge(feed.activity, typed.listening)
-                val wait = if (sameChat && previousEdge != null && previousEdge != edge) 0L else debounceMs
+                val flush = sameChat && previousEdge != null && previousEdge != edge
                 previousEdge = edge
-                wait
+                streamCadence.delayFor(streaming = sameChat && feed.activity == AgentActivity.Writing, flush = flush)
             }
                 .collect { (linkAndVisibility, feed, peerSession) ->
+                    streamCadence.published()
                     val (link, visibility) = linkAndVisibility
                     latest = link to feed
                     pickerVisibility = visibility
@@ -285,7 +295,10 @@ class HudProjection(
                         lastLauncher = HudFocus.Apps()
                         focus = HudFocus.Content
                     }
-                    if (link.sessionKey != backlogSession) {
+                    if (link.sessionKey != backlogSession || link.gatewayFingerprint != replyGateway || peerSession != lastPeer) {
+                        replyGateway = link.gatewayFingerprint
+                        replyPage = 0
+                        olderReplyPage = false
                         backlogSession = link.sessionKey
                         backlog = 0
                         historyStart = false
@@ -406,7 +419,7 @@ class HudProjection(
     fun openNamedView(name: String): Boolean? {
         data class Target(val names: List<String>, val unique: Boolean = true, val open: () -> Unit)
         val choices = buildList {
-            add(Target(listOf("Chat", "Jarvis Chat"), open = ::showChat))
+            add(Target(listOf("Chat", "JSOS Chat"), open = ::showChat))
             add(Target(listOf("Home", "Startseite")) { if (rokidMenu) showHome() else toContent() })
             add(Target(listOf("Apps", "Karussell", "Menü", "Menue")) { if (rokidMenu) showApps() else openMenu() })
             fun list(which: HudList, vararg labels: String) {
@@ -432,28 +445,28 @@ class HudProjection(
 
     internal fun selectVoiceSlot(appName: String, slotName: String): Pair<Boolean, String> {
         val matches = matchingVoiceTargets(appName, hudApps, compact = true, names = ExtensionHudApp::voiceNames)
-        val app = matches.singleOrNull() ?: return false to if (matches.isEmpty()) "Diese JSOS-App ist nicht verfügbar."
-            else "Dieser App-Name ist nicht eindeutig."
-        if (hudApps.count { it.id == app.id } != 1) return false to "Dieser App-Name ist nicht eindeutig."
-        val result = app.selectVoiceSlot(slotName) ?: return false to "Diese App bietet keine Slotwahl an."
+        val app = matches.singleOrNull() ?: return false to if (matches.isEmpty()) ui(R.string.hint_unavailable, "Diese JSOS-App ist nicht verfügbar.")
+            else ui(R.string.hint_name_conflict, "Dieser App-Name ist nicht eindeutig.")
+        if (hudApps.count { it.id == app.id } != 1) return false to ui(R.string.hint_name_conflict, "Dieser App-Name ist nicht eindeutig.")
+        val result = app.selectVoiceSlot(slotName) ?: return false to ui(R.string.hint_no_slot, "Diese App bietet keine Slotwahl an.")
         if (result.first) openApp(app.id)
         return result
     }
 
     internal fun openVoiceSession(name: String, hidden: Set<String>, displayedName: (SessionInfo) -> String): Pair<Boolean, String> {
-        if (client.connectionState.value !is ConnectionState.Connected) return false to "Gateway nicht verbunden."
+        if (client.connectionState.value !is ConnectionState.Connected) return false to ui(R.string.hint_gateway_off, "Gateway nicht verbunden.")
         val stamp = client.selectionStamp
-        val gateway = client.currentGatewayFingerprint ?: return false to "Gateway nicht verbunden."
+        val gateway = client.currentGatewayFingerprint ?: return false to ui(R.string.hint_gateway_off, "Gateway nicht verbunden.")
         val matches = matchingVoiceSessions(name, client.sessions.value, client.currentSessionKey.value, hidden, displayedName)
-        val target = matches.singleOrNull() ?: return false to if (matches.isEmpty()) "Keine sichtbare Sitzung mit diesem Namen."
-            else "Dieser Sitzungsname ist nicht eindeutig."
-        if (client.selectionStamp != stamp) return false to "Die Sitzung hat inzwischen gewechselt."
+        val target = matches.singleOrNull() ?: return false to if (matches.isEmpty()) ui(R.string.hint_name_session, "Keine sichtbare Sitzung mit diesem Namen.")
+            else ui(R.string.hint_session_conflict, "Dieser Sitzungsname ist nicht eindeutig.")
+        if (client.selectionStamp != stamp) return false to ui(R.string.hint_changed, "Die Sitzung hat inzwischen gewechselt.")
         if (client.currentSessionKey.value != target.key)
             client.switchSession(target.key, expectedSelection = stamp)
         if (client.currentGatewayFingerprint != gateway || client.currentSessionKey.value != target.key ||
-            client.connectionState.value !is ConnectionState.Connected) return false to "Die Sitzung hat inzwischen gewechselt."
+            client.connectionState.value !is ConnectionState.Connected) return false to ui(R.string.hint_changed, "Die Sitzung hat inzwischen gewechselt.")
         showChat()
-        return true to "Sitzung geöffnet: ${displayedName(target)}"
+        return true to ui(R.string.hint_opened, "Sitzung geöffnet") + " · " + displayedName(target)
     }
 
     internal fun showingPrompt(): Boolean = prompts?.currentPage() != null
@@ -531,14 +544,20 @@ class HudProjection(
         appWatch =
             scope.launch {
                 var old: HudCompanionPhase? = null
-                // The initial document already carried this exact immutable snapshot. The first
-                // different replay (including an update during send) must still publish at once.
+                var wasStreaming = false
+                val streamCadence = HudStreamCadence(debounceMs)
+                // Publish the first changed snapshot and the end of the stream immediately.
                 app.view.dropWhile { it === firstSent }.debounce { next ->
                     val phase = next.displayedVoicePhase()
-                    val wait = if (phase == old) debounceMs else 0L
+                    val streaming = next.busy || next.entries.any { it.streaming }
+                    val flush = phase != old || streaming != wasStreaming
                     old = phase
-                    wait
-                }.collect { if (openApp === app) republish() }
+                    wasStreaming = streaming
+                    streamCadence.delayFor(streaming, flush)
+                }.collect {
+                    streamCadence.published()
+                    if (openApp === app) republish()
+                }
             }
         log("$name view ${app.id} open")
     }
@@ -563,6 +582,7 @@ class HudProjection(
     }
 
     private fun detachApp() {
+        if (openApp != null) onLeaveConversation()
         clearChatHandoff()
         noticeReturn = null
         appWatch?.cancel()
@@ -603,11 +623,19 @@ class HudProjection(
         }
 
     /** Entries the glasses asked for beyond [CONVERSATION_ENTRIES]; back to none with a new session. */
+    private var replyPage = 0
+    private var olderReplyPage = false
+    private var replyGateway: String? = null
     private var backlog = 0
     private var backlogSession: String? = null
 
     private fun moreConversation(): Boolean {
         val (link, feed) = latest ?: return false
+        if (olderReplyPage && fullConversation) {
+            replyPage++
+            publish(link, feed)
+            return true
+        }
         val all = shown(feed)
         backlog += BACKLOG_STEP
         if (conversation(all).size + BACKLOG_STEP > all.size && !loading && !historyStart) {
@@ -669,9 +697,18 @@ class HudProjection(
         }
 
     /** One entry forward; false at the newest entry already. */
-    fun newer(): Boolean = moveTo(offset - 1)
+    fun newer(): Boolean = if (replyPage > 0 && fullConversation && openApp == null) {
+        replyPage--
+        republish()
+        true
+    } else moveTo(offset - 1)
 
-    fun newest(): Boolean = moveTo(0)
+    fun newest(): Boolean {
+        if (replyPage == 0 || openApp != null) return moveTo(0)
+        replyPage = 0
+        republish()
+        return true
+    }
 
     private fun moveTo(target: Int): Boolean {
         val (link, feed) = latest ?: return false
@@ -696,6 +733,15 @@ class HudProjection(
     val chatToolsFocused: Boolean get() = (focus as? HudFocus.Menu)?.chatToolsSelection != null
     private var voiceOnlySelection: HudChatToolsSelection? = null
     val voiceOnly: Boolean get() = voiceOnlySelection?.let { it == chatToolsSelection } == true
+
+    /** Reveal the existing chat in place, including the selected extension and its session. */
+    fun revealChatPanel() {
+        if (showingPrompt()) return
+        voiceOnlySelection = null
+        replyPage = 0
+        offset = 0
+        if (focus == HudFocus.Content) republish() else toContent()
+    }
 
     fun toggleVoiceView() {
         val selection = chatToolsSelection ?: return
@@ -724,6 +770,57 @@ class HudProjection(
         if (returnToNoticeChat()) return
         selectGatewayChat()
         republish()
+    }
+
+    /** Bind an automatic return to one view. A tap, app switch or draft revokes it. */
+    internal fun replyWindow(peer: String, targetApp: String?): Pair<Long, Long>? {
+        if (!hasMenu || lastPeer != peer || showingPrompt() || liveCall || hasInputRow || voiceOnly ||
+            (focus != HudFocus.Home && focus != HudFocus.Content) ||
+            (openApp != null && openApp?.id != targetApp) || openApp?.hasPhoneDraft == true
+        ) return null
+        return windowId to input
+    }
+
+    internal fun openReply(
+        peer: String,
+        expected: Pair<Long, Long>,
+        selection: String,
+        key: String?,
+        appId: String?,
+        conversation: Any?,
+    ): Boolean {
+        if (client.selectionStamp != selection || replyWindow(peer, appId) != expected) return false
+        if (appId != null) {
+            val app = hudApps.singleOrNull { it.id == appId } ?: return false
+            if (conversation == null || app.replyContext != conversation || app.hasPhoneDraft) return false
+            if (openApp !== app) enterApp(app)
+        } else {
+            if (key == null || key in pickerVisibility.sessionKeys ||
+                client.connectionState.value !is ConnectionState.Connected
+            ) return false
+            val current = client.currentSessionKey.value ?: OpenClawClient.MAIN_SESSION
+            if (!client.sameReplySession(key, current)) {
+                if (client.agentActivity.value != AgentActivity.Ready || client.localReplyInProgress != null) return false
+                val next = client.sessions.value.firstOrNull {
+                    client.sameReplySession(key, it.key) && it.key !in pickerVisibility.sessionKeys && SessionNames.shouldShowInPicker(it)
+                } ?: return false
+                client.switchSession(next.key, expectedSelection = selection)
+                if (client.currentSessionKey.value != next.key) return false
+                // Do not publish the previous conversation under the new selection.
+                selectGatewayChat()
+                lastDocument = null
+                lastRoot = null
+                return true
+            }
+            selectGatewayChat()
+        }
+        replyPage = 0
+        olderReplyPage = false
+        offset = 0
+        lastDocument = null
+        lastRoot = null
+        republish()
+        return true
     }
 
     /** A launch opens the current gateway chat, even if a temporary app owned the last display. */
@@ -826,7 +923,9 @@ class HudProjection(
     private fun boxes(): List<HudMenuEntry> = pages().flatten()
 
     private fun chatTools(state: HudMenuState) =
-        HudMenus.chatTools(state, openApp?.supportsChatHandoff == true, regularChat = openApp == null, voiceOnly = voiceOnly)
+        HudMenus.chatTools(state, openApp?.supportsChatHandoff == true,
+            regularChat = openApp == null || state.continuousListening, voiceOnly = voiceOnly,
+            history = openApp == null && view.workMode != HudWorkMode.OFF)
 
     private fun chatToolsStart(tools: List<HudMenuEntry>): Int =
         if (menuState?.continuousListening == true) {
@@ -906,12 +1005,15 @@ class HudProjection(
         list: HudList,
         parent: HudList? = null,
     ) {
-        val rows = rows(list)
         val previous = focus
+        val historyOrigin = if (list == HudList.WORK_HISTORY) {
+            (previous as? HudFocus.Menu)?.takeIf { it.chatToolsSelection != null && ownsChatTools(it) && openApp == null } ?: return
+        } else null
+        val rows = rows(list)
         val parentFocus = (previous as? HudFocus.List)?.takeIf { it.list == parent }
         val launcherOrigin = if (list.isSettings) (previous as? HudFocus.Apps) ?: parentFocus?.launcherOrigin else null
         val opened = HudFocus.List(
-            list, rows.indexOfFirst { it.mark == "*" }.coerceAtLeast(0), parent, parentFocus?.parent, launcherOrigin,
+            list, rows.indexOfFirst { it.mark == "*" }.coerceAtLeast(0), parent, parentFocus?.parent, launcherOrigin, historyOrigin,
         )
         focusOn(opened)
         if (list == HudList.MODELS || list == HudList.THINK || list == HudList.FAST) {
@@ -926,6 +1028,10 @@ class HudProjection(
     /** Back from a list: to the list it came from, or to the menu box that opened it. */
     fun backFromList() {
         val current = focus as? HudFocus.List ?: return
+        current.historyOrigin?.let {
+            if (ownsChatTools(it) && view.workMode != HudWorkMode.OFF) focusOn(it) else toContent()
+            return
+        }
         val parent = current.parent
         if (parent != null) {
             val index = rows(parent).indexOfFirst { opens(it) == current.list }.coerceAtLeast(0)
@@ -1010,7 +1116,9 @@ class HudProjection(
             HudAction.LANGUAGE -> HudList.LANGUAGE
             HudAction.RING_TOOLS -> HudList.RING
             HudAction.TALK_VISUAL -> HudList.TALK_VISUAL
+            HudAction.QUIET -> HudList.QUIET
             HudAction.APP_NOTICES -> HudList.APP_NOTICES
+            HudAction.WORK_MODE -> HudList.WORK_MODE
             HudAction.REVEAL_SESSIONS -> HudList.HIDDEN_SESSIONS
             HudAction.REVEAL_MODELS -> HudList.HIDDEN_MODELS
             HudAction.COMMAND ->
@@ -1023,12 +1131,54 @@ class HudProjection(
             else -> null
         }
 
+    private fun currentWork(): com.jsos.core.openclaw.ChatToolRun? {
+        if (openApp != null || offset != 0 || view.workMode == HudWorkMode.OFF) return null
+        val gateway = client.currentGatewayFingerprint ?: return null
+        val session = client.currentSessionKey.value ?: return null
+        val active = client.toolRun.value
+        val run = active ?: client.messages.value.lastOrNull()?.takeIf { it.role == Role.Assistant }?.work
+        return run?.takeIf { it.gateway == gateway && it.session == session && it.calls.isNotEmpty() }
+    }
+
+    /** Only localized categories, outcomes and times may enter the display document. */
+    private fun workRows(): List<HudRow> {
+        val run = currentWork()
+        fun tool(id: Int, fallback: String) = menuState?.uiResources?.tools?.text(id) ?: fallback
+        if (run == null) return listOf(HudRow(HudAction.WORK_ITEM, tool(R.string.tool_none, "No calls for this reply")))
+        val live = !run.ended && run === client.toolRun.value
+        return run.calls.mapIndexed { index, call ->
+            val category = when (call.name.lowercase()) {
+                "exec", "shell", "terminal", "bash", "exec_command" -> tool(R.string.tool_command, "Command")
+                "read", "read_file", "open_file", "file_read", "cat" -> tool(R.string.tool_read, "Read file")
+                "write", "edit", "write_file", "edit_file", "apply_patch", "patch" -> tool(R.string.tool_edit, "Edit file")
+                "search", "web_search", "file_search", "memory_search", "grep", "find", "rg" -> tool(R.string.tool_search, "Search")
+                "web_fetch", "fetch", "browser" -> tool(R.string.tool_fetch, "Fetch")
+                "ask_user", "approval", "request_approval" -> tool(R.string.tool_wait, "Waiting")
+                else -> tool(R.string.tool_task, "Task")
+            }
+            val outcome = call.outcome(live)
+            val label = tool(outcome.label(), outcome.name)
+            val ms = call.durationMs
+            val duration = when {
+                ms == null -> ""
+                ms < 1000 -> " · $ms ms"
+                else -> " · ${ms / 1000}.${(ms % 1000) / 100} s"
+            }
+            HudRow(
+                HudAction.WORK_ITEM,
+                "${index + 1}  $category",
+                valueLabel = if (label.length + duration.length <= MAX_DETAIL_CHARS) label + duration else label,
+            )
+        }
+    }
+
     /** The rows of [list] right now. */
     fun rows(list: HudList): List<HudRow> =
         when (list) {
             HudList.HANDOFF -> chatHandoff?.page?.value?.choices.orEmpty().map {
                 HudRow(HudAction.CHAT_HANDOFF, it.title, detail = it.detail)
             }
+            HudList.WORK_HISTORY -> workRows()
             HudList.SESSIONS -> sessionRows()
             HudList.MODELS -> modelRows()
             HudList.HIDDEN_SESSIONS -> hiddenSessionRows()
@@ -1049,10 +1199,12 @@ class HudProjection(
             else -> HudMenus.rows(list, menuState ?: HudMenuState(), latest?.second?.models)
         }
 
+    private fun ui(id: Int, fallback: String) = menuState?.text(id, fallback) ?: fallback
+
     private fun sessionRows(): List<HudRow> {
         val (link, _) = latest ?: return emptyList()
         // 2.x's "+ NEW" on top of the list.
-        return listOf(HudRow(HudAction.NEW_SESSION, NEW_SESSION_LABEL, "New session")) +
+        return listOf(HudRow(HudAction.NEW_SESSION, ui(R.string.hint_new, NEW_SESSION_LABEL), ui(R.string.hint_session, "New session"))) +
             pickerSessions(link).map { info ->
                 HudRow(
                     action = HudAction.SESSION,
@@ -1071,7 +1223,7 @@ class HudProjection(
 
     private fun hiddenSessionRows(): List<HudRow> =
         pickerVisibility.hiddenSessions.map { session ->
-            HudRow(HudAction.RESTORE_SESSION, session.name, "Show session", value = session.key)
+            HudRow(HudAction.RESTORE_SESSION, session.name, ui(R.string.hint_show, "Show session"), value = session.key)
         }
 
     private fun modelRows(showHidden: Boolean = false): List<HudRow> {
@@ -1085,7 +1237,7 @@ class HudProjection(
                 HudRow(
                     HudAction.RESTORE_MODEL,
                     option.label,
-                    option.provider.ifBlank { "Show model" },
+                    option.provider.ifBlank { ui(R.string.hint_show_model, "Show model") },
                     value = option.ref.lowercase(),
                 )
             }
@@ -1102,12 +1254,16 @@ class HudProjection(
     }
 
     private fun showHidden(action: HudAction, count: Int): List<HudRow> =
-        if (count == 0) emptyList() else listOf(HudRow(action, "SHOW HIDDEN ($count)"))
+        if (count == 0) emptyList() else listOf(HudRow(action, ui(R.string.hint_hidden, "SHOW HIDDEN") + " ($count)"))
 
     /** Keeps the focus valid when pending photos or the connected surface change. */
     private fun settleFocus() {
         val current = focus
-        if (current is HudFocus.Menu && current.chatToolsSelection != null && !ownsChatTools(current)) {
+        if (current is HudFocus.List && current.historyOrigin != null &&
+            (!ownsChatTools(current.historyOrigin) || view.workMode == HudWorkMode.OFF)
+        ) {
+            focus = HudFocus.Content
+        } else if (current is HudFocus.Menu && current.chatToolsSelection != null && !ownsChatTools(current)) {
             focus = HudFocus.Content
         } else if (current is HudFocus.Input) {
             val last = stagedInput.lastIndex
@@ -1321,10 +1477,27 @@ class HudProjection(
         val appLevel = app?.microphoneLevel?.takeIf { monitorInput }
         val readLevel = if (monitorInput && live != null) liveInputLevel else appLevel?.let { level -> { level.value } }
         val liveTurn = liveInputMeter.bind(owner, appLevel, read = readLevel)
+        val work = if (conversation && offset == 0 && live == null && workSupported()) {
+            when {
+                app != null -> if (appView?.awaitingReply == true) HudWork.THINK else null
+                feed.activity == AgentActivity.Thinking -> when (feed.work) {
+                    WorkKind.SEARCH -> HudWork.SEARCH
+                    WorkKind.READ -> HudWork.READ
+                    WorkKind.WAIT -> HudWork.WAIT
+                    WorkKind.ANALYZE, WorkKind.WORK -> HudWork.WORK
+                    WorkKind.WRITE -> HudWork.WRITE
+                    WorkKind.THINK -> HudWork.THINK
+                }
+                feed.activity == AgentActivity.Writing &&
+                    root.children.filterIsInstance<Message>().none { !it.own && it.tier == MessageKind.STREAMING && it.text.isNotBlank() } ->
+                    HudWork.WRITE
+                else -> null
+            }
+        } else null
         val drawn = HudView(
             view.size, view.position, view.layout,
-            if (view.menuStyle == HudMenuStyles.JARVIS) HudMenuStyles.ROKID else view.menuStyle, identifyWindow(link, prompt),
-            segmentedLauncher = view.menuStyle == HudMenuStyles.JARVIS,
+            if (view.menuStyle == HudMenuStyles.ARC) HudMenuStyles.ROKID else view.menuStyle, identifyWindow(link, prompt),
+            segmentedLauncher = view.menuStyle == HudMenuStyles.ARC,
             measurement = menuState?.measurement,
             microphoneTurn = if (dictation != 0L) dictation else liveTurn,
             companion = phase,
@@ -1335,7 +1508,13 @@ class HudProjection(
                 },
             speakerTurn = speakerTurn(owner, app, source, live, phase),
             chatHeightControl = chatCard && !voiceOnly && (app == null || appView?.conversationControls == true) && offset == 0,
-            awaitingReply = appView?.awaitingReply.takeIf { conversation },
+            awaitingReply = if (work != null) true else appView?.awaitingReply.takeIf { conversation },
+            work = work,
+            workMode = if (conversation && workSupported()) view.workMode else HudWorkMode.BRIEF,
+            workCount = if (work != null && view.workMode == HudWorkMode.DETAIL && app == null) {
+                val run = client.toolRun.value
+                if (run != null && run.gateway == link.gatewayFingerprint && run.session == link.sessionKey) run.calls.size else 0
+            } else 0,
             focusLatestReply = chatCard && app == null,
             chatTools = menuState?.takeIf { chatCard && chatToolsSelection != null }?.let {
                 val tools = chatTools(it)
@@ -1343,13 +1522,26 @@ class HudProjection(
             },
             directPhotoOnTap = app == null && !voiceOnly,
             voiceOnly = chatCard && voiceOnly,
-            continuousListening = app == null && menuState?.continuousListening == true,
+            continuousListening = menuState?.continuousListening == true,
             compactTextSize = view.compactTextSize.takeIf { view.size == ViewSize.COMPACT },
-            weather = currentWeather, navigation = currentNavigation, weatherEnabled = showWeather,
+            weather = currentWeather, navigation = currentNavigation.step, weatherEnabled = showWeather,
+            navigationActive = currentNavigation.active,
         )
-        if (root == lastRoot && drawn == lastView && input == lastInput) return
-        val document = HudDocument(revision = ++revision, root = root, view = drawn, input = input)
-        when (val check = document.validate()) {
+        if (root == lastRoot && drawn == lastView && input == lastInput && replyPage == 0 && !olderReplyPage) return
+        val raw = HudDocument(revision = revision + 1, root = root, view = drawn, input = input)
+        val validation = raw.validate()
+        val pageable = chatCard && app == null && !voiceOnly
+        val window = if (pageable && validation is HudValidation.Invalid) raw.replyWindow(replyPage, validation) else null
+        val document = window?.document ?: raw
+        if (document.root == lastRoot && document.view == lastView && input == lastInput) {
+            if (pageable) {
+                replyPage = window?.page ?: 0
+                olderReplyPage = window?.older == true
+            }
+            return
+        }
+        revision++
+        when (val check = if (document === raw) validation else document.validate()) {
             is HudValidation.Invalid -> log("hud document r$revision dropped: ${check.reason}")
             HudValidation.Valid ->
                 if (deliver(document)) {
@@ -1359,8 +1551,12 @@ class HudProjection(
                     deliveredPrompt = prompt
                     deliveredHandoff = chatHandoff?.page?.value.takeIf { document.handoffPanel != null }
                     deliveredPhotoSelection = client.selectionStamp.takeIf { lastDocument?.offersDirectChatPhoto() == true }
-                    lastRoot = root
-                    lastView = drawn
+                    if (pageable) {
+                        replyPage = window?.page ?: 0
+                        olderReplyPage = window?.older == true
+                    }
+                    lastRoot = document.root as Panel
+                    lastView = document.view
                     lastInput = document.input
                     log("$name document r$revision sent, ${root.children.size} node(s)")
                 } else {
@@ -1392,7 +1588,8 @@ class HudProjection(
         if (current is HudFocus.Exit) {
             return Panel(
                 outlined = false,
-                children = listOf(ListPanel(EXIT_TITLE, listOf(ListRow(EXIT_ROW)), EXIT_HINT)),
+                children = listOf(ListPanel(ui(R.string.hint_exit, EXIT_TITLE),
+                    listOf(ListRow(ui(R.string.hint_again, EXIT_ROW))), ui(R.string.hint_cancel, EXIT_HINT))),
             )
         }
         val online = link.connection is ConnectionState.Connected
@@ -1435,7 +1632,8 @@ class HudProjection(
             }
         // While a call runs the wearer wants to see what was understood, right now, not after
         // the transcript has landed in the feed; once it has landed it must not stand twice.
-        val settled = recent.lastOrNull()?.let { MarkdownLite.plainText(it.content).trim() }
+        val answer = recent.answerIndex()
+        val settled = recent.lastOrNull()?.let { MarkdownLite.plainText(it.presentedText()).trim() }
         val live =
             spokenLine
                 ?.takeIf { offset == 0 && it.second.trim() != settled }
@@ -1458,18 +1656,38 @@ class HudProjection(
             children = buildList {
                 add(strip)
                 addAll(start(feedShown, recent))
-                recent.mapIndexedTo(this) { index, message ->
+                val missingImage = ui(R.string.reply_picture_unavailable, "Image unavailable")
+                recent.forEachIndexed { index, message ->
                     val own = message.role == Role.User
-                    val latest = index == recent.lastIndex
-                    historyMessage(
-                        message.content, session, own, latest, streaming = !own && latest && feed.activity == AgentActivity.Writing,
+                    val latest = if (own) index == recent.lastIndex else index == answer
+                    val streaming = !own && latest && feed.activity == AgentActivity.Writing
+                    val thumbs = if (hasMenu) photosOnMessages[message.id].orEmpty() else emptyList()
+                    val text = message.presentedText(missingImage, streaming)
+                    val visibleText = when {
+                        message.images.isEmpty() || thumbs.isNotEmpty() -> text
+                        hasMenu && photosOnMessages.containsKey(message.id) -> {
+                            if (text.isBlank()) missingImage else "$text\n\n$missingImage"
+                        }
+                        text.isBlank() -> ui(R.string.reply_picture_on_phone, "Image · Core")
+                        else -> text
+                    }
+                    if (hasMenu && fullConversation && !own && !streaming) {
+                        val parts = splitLongHudReply(MarkdownLite.render(visibleText).text)
+                        parts.forEachIndexed { part, text ->
+                            add(Message(session, text, if (latest) MessageKind.RECENT else MessageKind.OLDER,
+                                thumbnails = if (part == 0) thumbs else emptyList()))
+                        }
+                        return@forEachIndexed
+                    }
+                    add(historyMessage(
+                        visibleText, session, own, latest, streaming = streaming,
                         watchLimit = if (hasMenu) null else chars(if (latest) maxCharsLatest else maxCharsOlder),
-                        thumbnails = if (hasMenu) photosOnMessages[message.id].orEmpty() else emptyList(),
-                    )
+                        thumbnails = thumbs,
+                    ))
                 }
                 live?.let(::add)
                 if (offset == 0 && live == null && feed.activity == AgentActivity.Thinking) {
-                    add(Message(session, feed.task?.let { "Working · $it" } ?: "…", MessageKind.STREAMING))
+                    add(Message(session, "…", MessageKind.STREAMING))
                 }
                 if (offset == 0) noticeLine?.let { add(noticeMessage(it)) }
                 phoneLine?.let(::add)
@@ -1644,7 +1862,8 @@ class HudProjection(
                     ListRow(choice.title.take(MAX_ROW_CHARS), choice.detail.take(MAX_DETAIL_CHARS),
                         selected = focus.index == start + index, opensSubmenu = !page.confirmsSend)
                 },
-                hint = if (page.confirmsSend) "Wischen zum Lesen · Tippen bestätigt" else LIST_HINT,
+                hint = if (page.confirmsSend) ui(R.string.hint_confirm, "Wischen zum Lesen · Tippen bestätigt")
+                    else ui(R.string.hint_list, LIST_HINT),
                 lines = listOfNotNull(page.preview.takeIf(String::isNotBlank), page.status.takeIf { page.choices.isEmpty() && it.isNotBlank() }),
                 settings = page.preview.isBlank() && page.choices.isNotEmpty(),
                 handoff = true,
@@ -1674,7 +1893,7 @@ class HudProjection(
                         opensSubmenu = row.appSublist != null || focus.list.isSettings && opens(row) != null,
                     )
                 },
-            hint = LIST_HINT,
+            hint = ui(R.string.hint_list, LIST_HINT),
             settings = focus.list.isSettings,
         )
     }
@@ -1685,7 +1904,7 @@ class HudProjection(
         carried: List<ChatMessage>,
     ): List<HudNode> =
         if (hasMenu && historyStart && carried.size == all.size && all.isNotEmpty()) {
-            listOf(TextBlock(BEGINNING, Emphasis.MUTED))
+            listOf(TextBlock(ui(R.string.hint_begin, BEGINNING), Emphasis.MUTED))
         } else {
             emptyList()
         }

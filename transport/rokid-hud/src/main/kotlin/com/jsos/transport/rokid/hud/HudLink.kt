@@ -61,9 +61,10 @@ class HudLink(
     appNotices: Boolean = false,
     ringMetrics: Boolean = false,
     microphoneLevel: Boolean = false,
+    hudActionsV2: Boolean = false,
 ) {
     private val session = LinkSession(
-        HelloBody(surface = "hud", app = appVersion, talkVisual = talkVisual, watchDisplayControl = watchDisplayControl, appNotices = appNotices, ringMetrics = ringMetrics, microphoneLevel = microphoneLevel),
+        HelloBody(surface = "hud", app = appVersion, talkVisual = talkVisual, watchDisplayControl = watchDisplayControl, appNotices = appNotices, ringMetrics = ringMetrics, microphoneLevel = microphoneLevel, hudActionsV2 = hudActionsV2),
         scope,
         log = log,
     )
@@ -248,10 +249,11 @@ class HudLink(
         prompt: HudPromptTarget? = null,
         noticeId: String? = null,
         photoTarget: HudPhotoTarget? = null,
+        darkChoice: com.jsos.core.protocol.DarkChoice? = null,
     ): Boolean =
         session.send(
             SurfaceTypes.HUD_INPUT,
-            ProtocolJson.codec.encodeToJsonElement(HudInputBody.serializer(), HudInputBody(kind, source, n, prompt, noticeId, photoTarget)),
+            ProtocolJson.codec.encodeToJsonElement(HudInputBody.serializer(), HudInputBody(kind, source, n, prompt, noticeId, photoTarget, darkChoice)),
         )
 
     /** What only the glasses know (the ring), for Core's menus. */

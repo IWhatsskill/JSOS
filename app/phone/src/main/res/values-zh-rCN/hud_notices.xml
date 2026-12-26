@@ -1,0 +1,22 @@
+<resources>
+    <string name="hint_queue">队列无法读取，重发前请查看聊天</string>
+    <string name="hint_phone_voice">使用手机语音</string>
+    <string name="hint_ring_search">正在查找 R08，请将戒指放在附近</string>
+    <string name="hint_ring_drop">正在取消 R08 配对</string>
+    <string name="hint_ring_fail">尚未确认已取消配对</string>
+    <string name="hint_ring_done">已取消 R08 配对</string>
+    <string name="hint_dark_need">请先启用语音控制</string>
+    <string name="hint_dark_ack">请用戒指检查显示</string>
+    <string name="hint_mic_check">语音已暂停，请检查麦克风</string>
+    <string name="hint_unavailable">此界面不可用</string>
+    <string name="hint_connect">请先连接聊天</string>
+    <string name="hint_mic_busy">请先停止使用麦克风</string>
+    <string name="hint_draft">请发送或清空草稿</string>
+    <string name="hint_stop_menu">正在聆听，请在聊天菜单停止</string>
+    <string name="hint_allow_mic">请在 Core 中允许麦克风</string>
+    <string name="hint_speech_missing">语音识别不可用</string>
+    <string name="hint_speech_fail">听写失败</string>
+    <string name="hint_send_retry">发送失败，请检查聊天</string>
+    <string name="hint_live_fail">Live Talk 失败</string>
+    <string name="hint_audio_link">请检查眼镜音频</string>
+</resources>

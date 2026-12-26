@@ -1,7 +1,5 @@
 package com.jsos.design.phone.components
 
-import com.jsos.design.localization.uiString
-import com.jsos.design.phone.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -38,8 +36,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.jsos.design.icons.JsosIcons
+import com.jsos.design.localization.uiString
 import com.jsos.design.phone.JsosPhoneSpacing
 import com.jsos.design.phone.JsosPhoneTheme
+import com.jsos.design.phone.R
 import com.jsos.design.phone.screens.Author
 import com.jsos.design.phone.screens.ChatMessage
 import com.jsos.design.phone.screens.MessageKind
@@ -110,7 +110,10 @@ fun ReadyChip(
 }
 
 @Composable
-fun MessageBubble(message: ChatMessage, conversation: Boolean = false) {
+fun MessageBubble(
+    message: ChatMessage,
+    conversation: Boolean = false,
+) {
     val c = JsosPhoneTheme.colors
     val t = JsosPhoneTheme.typography
     val shape = RoundedCornerShape(JsosPhoneSpacing.bubbleRadius)
@@ -143,7 +146,11 @@ fun MessageBubble(message: ChatMessage, conversation: Boolean = false) {
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (!conversation || message.author == Author.Assistant) Text(message.label, style = t.monoLabel, color = c.accentInk)
+            if (!conversation ||
+                message.author == Author.Assistant
+            ) {
+                Text(message.label, style = t.monoLabel, color = c.accentInk)
+            }
             if (message.streaming) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -205,7 +212,13 @@ fun OlderMessagesHint(
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            if (count != null) uiString(R.string.jsos_phone_older_count, count) else uiString(R.string.jsos_phone_older_messages),
+            if (count !=
+                null
+            ) {
+                uiString(R.string.jsos_phone_older_count, count)
+            } else {
+                uiString(R.string.jsos_phone_older_messages)
+            },
             style = JsosPhoneTheme.typography.monoHint,
             color = JsosPhoneTheme.colors.disabled,
             textAlign = TextAlign.Center,
@@ -218,17 +231,24 @@ fun OlderMessagesHint(
 fun ComposerBar(
     text: String,
     onTextChange: (String) -> Unit = {},
-    onCamera: () -> Unit = {},
-    onMic: () -> Unit = {},
+    onCamera: (() -> Unit)? = null,
+    onMic: (() -> Unit)? = null,
     onSend: () -> Unit = {},
 ) {
     val c = JsosPhoneTheme.colors
     val t = JsosPhoneTheme.typography
-    val field = RoundedCornerShape(14.dp)
-    val button = RoundedCornerShape(12.dp)
+    val field = RoundedCornerShape(26.dp)
+    val button = RoundedCornerShape(24.dp)
     val style = t.primaryButton.copy(fontWeight = FontWeight.Normal, letterSpacing = t.body.letterSpacing)
     Row(
-        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 10.dp),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(
+                    horizontal = 12.dp,
+                    vertical = 8.dp,
+                ).background(c.card, field)
+                .padding(5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -238,8 +258,7 @@ fun ComposerBar(
             modifier =
                 Modifier
                     .weight(1f)
-                    .background(c.card, field)
-                    .border(1.dp, c.accent, field),
+                    .background(c.card, field),
             textStyle = style.copy(color = c.text),
             cursorBrush = SolidColor(c.accent),
             maxLines = 4,
@@ -253,13 +272,18 @@ fun ComposerBar(
                 }
             },
         )
-        ComposerButton(JsosIcons.Camera, onCamera)
-        ComposerButton(JsosIcons.Mic, onMic)
+        onCamera?.let { ComposerButton(JsosIcons.Plus, it) }
+        onMic?.let { ComposerButton(JsosIcons.Mic, it) }
         Box(
             modifier = Modifier.size(44.dp).background(c.accent, button).clickable(onClick = onSend),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(JsosIcons.Send, contentDescription = uiString(R.string.jsos_phone_send), tint = c.onAccent, modifier = Modifier.size(22.dp))
+            Icon(
+                JsosIcons.Send,
+                contentDescription = uiString(R.string.jsos_phone_send),
+                tint = c.onAccent,
+                modifier = Modifier.size(22.dp),
+            )
         }
     }
 }
@@ -275,7 +299,21 @@ private fun ComposerButton(
         modifier = Modifier.size(44.dp).softFill(c.accentSoft, c.card, shape).clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = null, tint = c.accent, modifier = Modifier.size(22.dp))
+        Icon(
+            icon,
+            contentDescription =
+                uiString(
+                    if (icon ==
+                        JsosIcons.Mic
+                    ) {
+                        R.string.jsos_phone_dictate
+                    } else {
+                        R.string.jsos_phone_chat_tools
+                    },
+                ),
+            tint = c.accent,
+            modifier = Modifier.size(22.dp),
+        )
     }
 }
 
@@ -310,7 +348,14 @@ fun ModelPicker(
             if (choices.isEmpty()) MenuHeading(uiString(R.string.jsos_phone_no_models_loaded))
             val groups =
                 choices.groupBy {
-                    it.provider.ifBlank { it.ref.substringBefore('/', "") }.ifBlank { uiString(R.string.jsos_phone_other) }.uppercase()
+                    it.provider
+                        .ifBlank {
+                            it.ref.substringBefore(
+                                '/',
+                                "",
+                            )
+                        }.ifBlank { uiString(R.string.jsos_phone_other) }
+                        .uppercase()
                 }
             groups.forEach { (provider, options) ->
                 val visible = options.filterNot { it.hidden }
@@ -423,7 +468,17 @@ private fun HiddenChoices(
     var revealed by remember(menuOpen) { mutableStateOf(false) }
     DropdownMenuItem(
         text = {
-            val label = (if (revealed) uiString(R.string.jsos_phone_hide_hidden) else uiString(R.string.jsos_phone_show_hidden)) + " ($count)"
+            val label =
+                (
+                    if (revealed) {
+                        uiString(
+                            R.string.jsos_phone_hide_hidden,
+                        )
+                    } else {
+                        uiString(R.string.jsos_phone_show_hidden)
+                    }
+                ) +
+                    " ($count)"
             Text(label, style = t.monoLabel, color = c.muted)
         },
         onClick = { revealed = !revealed },
@@ -457,7 +512,15 @@ private fun VisibilityButton(
     IconButton(onClick = onClick) {
         Icon(
             imageVector = if (hiding) JsosIcons.EyeOff else JsosIcons.Eye,
-            contentDescription = if (hiding) uiString(R.string.jsos_phone_hide_item, label) else uiString(R.string.jsos_phone_show_item, label),
+            contentDescription =
+                if (hiding) {
+                    uiString(
+                        R.string.jsos_phone_hide_item,
+                        label,
+                    )
+                } else {
+                    uiString(R.string.jsos_phone_show_item, label)
+                },
             tint = if (hiding) c.muted else c.accent,
             modifier = Modifier.size(18.dp),
         )

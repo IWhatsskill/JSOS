@@ -1,0 +1,8 @@
+<resources>
+    <string name="hud_work_think">생각 중</string>
+    <string name="hud_work_search">검색 중</string>
+    <string name="hud_work_read">읽는 중</string>
+    <string name="hud_work_work">작업 중</string>
+    <string name="hud_work_write">작성 중</string>
+    <string name="hud_work_wait">응답 대기 중</string>
+</resources>

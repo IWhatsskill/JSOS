@@ -1,0 +1,11 @@
+<resources>
+    <string name="hud_full_phone">已截断 · 请在 Core 查看</string>
+    <string name="review_folder">工作目录</string>
+    <string name="review_host">主机</string>
+    <string name="review_agent">智能体</string>
+    <string name="review_until">到期时间</string>
+    <string name="review_title">审核请求</string>
+    <string name="review_disabled">无法批准</string>
+    <string name="review_scroll">请滚动到底部查看</string>
+    <string name="review_error">未确认决定</string>
+</resources>

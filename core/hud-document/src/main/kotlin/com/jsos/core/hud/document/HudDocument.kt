@@ -129,7 +129,22 @@ data class HudView(
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
     val voiceOnly: Boolean = false,
-)
+    /** Maps can remain active while recalculating and while it has no current maneuver. */
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val navigationActive: Boolean = false,
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val work: HudWork? = null,
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val workMode: HudWorkMode = HudWorkMode.BRIEF,
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val workCount: Int = 0,
+) {
+    val hasActiveNavigation: Boolean get() = navigationActive || navigation != null
+}
 
 /** Backend values for the active conversation. Unknown values stay absent. */
 @Serializable
@@ -141,6 +156,12 @@ data class HudChatHeader(
 
 @Serializable
 enum class HudCompanionPhase { IDLE, LISTENING, THINKING, SPEAKING }
+
+@Serializable
+enum class HudWork { THINK, SEARCH, READ, WORK, WRITE, WAIT }
+
+@Serializable
+enum class HudWorkMode { OFF, ICON, BRIEF, DETAIL }
 
 @Serializable
 data class HudMeasurement(
@@ -173,12 +194,13 @@ object HudMenuStyles {
     const val CLASSIC = "classic"
     const val ROKID = "rokid"
 
-    const val JARVIS = "jarvis"
+    // Beta 2 stores this wire value for the Arc menu. Keep existing preferences readable.
+    const val ARC = "jarvis"
 
-    fun hasCarousel(id: String?): Boolean = id == ROKID || id == JARVIS
+    fun hasCarousel(id: String?): Boolean = id == ROKID || id == ARC
     fun normalize(id: String?): String = when (id) {
         ROKID -> ROKID
-        JARVIS -> JARVIS
+        ARC -> ARC
         else -> CLASSIC
     }
 }

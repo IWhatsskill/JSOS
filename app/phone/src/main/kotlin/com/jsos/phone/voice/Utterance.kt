@@ -72,6 +72,8 @@ class UtteranceDetector(private val dictation: Boolean = false) {
     private var voiced = 0
     private var silent = 0
     private var noiseFloor = INITIAL_NOISE_FLOOR
+    private var backgroundAtStart = INITIAL_NOISE_FLOOR
+    private var peak = 0.0
     private var elapsedMs = 0L
     private var speechMs = 0L
     private var segmentMs = 0L
@@ -88,12 +90,16 @@ class UtteranceDetector(private val dictation: Boolean = false) {
         elapsedMs += frameMs
         val level = rms(frame)
         frameRms = level
+        // Forget a transient in a few hundred milliseconds, even on a long recording.
+        peak = max(peak * PEAK_DECAY, level)
         if (!started) {
             preRoll.addLast(frame)
             while (preRoll.size > PRE_ROLL_FRAMES) preRoll.removeFirst()
-            noiseFloor = noiseFloor * FLOOR_KEEP + level * (1 - FLOOR_KEEP)
-            voiced = if (level >= max(START_MIN_LEVEL, noiseFloor * START_FACTOR)) voiced + 1 else 0
+            val isVoice = level >= max(START_MIN_LEVEL, noiseFloor * START_FACTOR)
+            if (!isVoice) noiseFloor = noiseFloor * FLOOR_KEEP + level * (1 - FLOOR_KEEP)
+            voiced = if (isVoice) voiced + 1 else 0
             if (voiced >= START_FRAMES) {
+                backgroundAtStart = noiseFloor
                 started = true
                 preRoll.forEach(pcm::write)
                 preRoll.clear()
@@ -104,6 +110,12 @@ class UtteranceDetector(private val dictation: Boolean = false) {
         pcm.write(frame)
         speechMs += frameMs
         segmentMs += frameMs
+        // Never learn normal speech as background after a loud first syllable.
+        val ceiling = max(backgroundAtStart, MAX_QUIET_LEVEL / END_FACTOR)
+        if (level < peak * 0.42 || level < MAX_QUIET_LEVEL) {
+            val target = minOf(level, ceiling)
+            noiseFloor += (target - noiseFloor) * if (target > noiseFloor) 0.03 else 0.08
+        }
         silent = if (level < max(END_MIN_LEVEL, noiseFloor * END_FACTOR)) silent + 1 else 0
         if (!dictation && speechMs >= MAX_SPEECH_MS) return Step.TooLong
         if (dictation && speechMs >= MAX_DICTATION_MS) {
@@ -126,6 +138,11 @@ class UtteranceDetector(private val dictation: Boolean = false) {
         }
         return Step.Speaking
     }
+
+    fun finishDraft(): Step.Done = Step.Done(
+        if (started && speechMs >= MIN_SPEECH_MS) takeUtterance() else Utterance(ByteArray(0)),
+        atLimit = true,
+    )
 
     private fun takeUtterance(trimBytes: Int = 0): Utterance {
         val audio = pcm.toByteArray()
@@ -164,6 +181,8 @@ class UtteranceDetector(private val dictation: Boolean = false) {
         const val MIN_SPEECH_MS = 150
         const val INITIAL_NOISE_FLOOR = 120.0
         const val FLOOR_KEEP = 0.97
+        const val PEAK_DECAY = 0.90
+        const val MAX_QUIET_LEVEL = 600.0
         const val START_MIN_LEVEL = 500.0
         const val START_FACTOR = 2.3
         const val END_MIN_LEVEL = 400.0

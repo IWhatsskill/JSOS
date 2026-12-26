@@ -11,6 +11,12 @@ internal fun OpenClawClient.currentChatOwner(): AttachmentOwner? =
 
 /** Only the originating phone conversation can consume or discard its pending images. */
 class PhonePhotoDrafts {
+    /** Exposes no text to the display router. */
+    @Volatile internal var hasTextDraft: Boolean = false
+
+    @Synchronized
+    internal fun busy(): Boolean = hasTextDraft || pending.value.isNotEmpty() || sending.isNotEmpty()
+
     private val pending = MutableStateFlow<Map<AttachmentOwner, List<StagedPhoto>>>(emptyMap())
     val photos = pending.asStateFlow()
 

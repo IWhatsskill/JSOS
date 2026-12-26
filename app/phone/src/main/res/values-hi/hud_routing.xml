@@ -1,0 +1,14 @@
+<resources>
+    <string name="hint_think">तर्क</string>
+    <string name="hint_fast">गति</string>
+    <string name="hint_show_model">मॉडल दिखाएँ</string>
+    <string name="hint_name_session">सत्र नहीं मिला</string>
+    <string name="hint_session_conflict">कई सत्र मिले</string>
+    <string name="hint_opened">सत्र खुला</string>
+    <string name="hint_gateway_off">गेटवे ऑफ़लाइन</string>
+    <string name="hint_no_slot">स्लॉट उपलब्ध नहीं</string>
+    <string name="hint_view">HUD दृश्य</string>
+    <string name="hint_send_failure">भेजने की पुष्टि नहीं हुई। चैट जाँचें।</string>
+    <string name="hint_stop_unknown">रुकने की पुष्टि नहीं</string>
+    <string name="hint_photo_unsure">फ़ोटो की पुष्टि नहीं। ड्राफ़्ट देखें।</string>
+</resources>

@@ -1,0 +1,20 @@
+<resources>
+    <string name="hint_retry_draft">Guarda o borra el borrador antes de reintentar.</string>
+    <string name="hint_sending">Enviando. Borrador guardado.</string>
+    <string name="hint_send_saved">Reintenta en el chat original.</string>
+    <string name="hint_app_name">Indica la app</string>
+    <string name="hint_slot">Indica app y perfil</string>
+    <string name="hint_name_conflict">Varias apps coinciden</string>
+    <string name="hint_app_start">Apertura solicitada</string>
+    <string name="hint_no_panel">No hay panel de chat</string>
+    <string name="hint_end_read">Lectura detenida</string>
+    <string name="hint_closed">JSOS cerrado</string>
+    <string name="hint_live_on">Live Talk activo</string>
+    <string name="hint_live_off">Live Talk apagado</string>
+    <string name="hint_no_sessions">Sin sesiones</string>
+    <string name="hint_no_models">Sin modelos</string>
+    <string name="hint_gateway">Puerta cambiada</string>
+    <string name="hint_changed">Cambió la conexión o el chat</string>
+    <string name="hint_saved_error">Guardado, esperando las gafas</string>
+    <string name="hint_photo_unstaged">Cambió el chat o no caben más fotos</string>
+</resources>

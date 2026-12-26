@@ -1,0 +1,12 @@
+<resources>
+    <string name="dark_light">Hell</string>
+    <string name="dark_listen">Dauer-Zuhören</string>
+    <string name="dark_read">Vorlesen</string>
+    <string name="dark_stop">Stopp</string>
+    <string name="dark_quiet">Nicht stören</string>
+    <string name="dark_on">An</string>
+    <string name="dark_off">Aus</string>
+    <string name="dark_offline">Nicht verfügbar</string>
+    <string name="dark_active">Aktiv</string>
+    <string name="dark_idle">Inaktiv</string>
+</resources>

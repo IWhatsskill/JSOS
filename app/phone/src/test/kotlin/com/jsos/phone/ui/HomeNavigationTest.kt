@@ -95,11 +95,13 @@ class HomeNavigationTest {
     }
 
     @Test
-    fun homeCameraUsesTheChatPhotoRouteWithoutSending() {
+    fun cameraFromTheChatMenuStagesWithoutSending() {
         showHome()
 
-        compose.onNodeWithText("All tools").performClick()
-        compose.onNodeWithText("Take a photo").performClick()
+        compose.onNodeWithText("All tools").assertDoesNotExist()
+        compose.onNodeWithText("Open chat").performClick()
+        compose.onNodeWithContentDescription("Chat tools").performClick()
+        compose.onNodeWithText("Photo with the glasses").performClick()
 
         compose.onNodeWithContentDescription("Session").assertIsDisplayed()
         compose.runOnIdle {
@@ -123,29 +125,33 @@ class HomeNavigationTest {
     }
 
     @Test
-    fun anExtensionSuppliesTheOnlyCodexTile() {
+    fun extensionHasOneDrawerEntryAndNoStatusShortcut() {
         showHome(listOf(screen("sample.codex", "Codex", "Extension content")))
 
+        compose.onNodeWithText("Codex").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Open sidebar").performClick()
         compose.onAllNodes(hasText("Codex") and hasClickAction()).assertCountEquals(1)
         compose.onNodeWithText("Codex").performClick()
         compose.onNodeWithText("Extension content").assertIsDisplayed()
     }
 
     @Test
-    fun equallyNamedExtensionTilesKeepTheirOwnRoutes() {
+    fun equallyNamedExtensionEntriesKeepTheirOwnRoutes() {
         showHome(
             listOf(
-                screen("sample.first", "Tools", "First extension"),
-                screen("sample.second", "Tools", "Second extension"),
+                screen("sample.first", "Example tool", "First extension"),
+                screen("sample.second", "Example tool", "Second extension"),
             ),
         )
 
-        compose.onAllNodesWithText("Tools")[0].performClick()
+        compose.onNodeWithContentDescription("Open sidebar").performClick()
+        compose.onAllNodesWithText("Example tool")[0].performClick()
         compose.onNodeWithText("First extension").assertIsDisplayed()
         compose.onNodeWithText("Close extension").performClick()
         compose.onNodeWithText("Control room").assertIsDisplayed()
 
-        compose.onAllNodesWithText("Tools")[1].performClick()
+        compose.onNodeWithContentDescription("Open sidebar").performClick()
+        compose.onAllNodesWithText("Example tool")[1].performClick()
         compose.onNodeWithText("Second extension").assertIsDisplayed()
         compose.onNodeWithText("First extension").assertDoesNotExist()
     }
@@ -156,6 +162,9 @@ class HomeNavigationTest {
                 override val extensionScreens = screens
             }
         compose.setContent { JsosPhoneTheme { JsosCoreApp(appRuntime) } }
+        compose.onNodeWithContentDescription("Session").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Chat actions").performClick()
+        compose.onNodeWithText("Control room").performClick()
         compose.onNodeWithText("Control room").assertIsDisplayed()
     }
 

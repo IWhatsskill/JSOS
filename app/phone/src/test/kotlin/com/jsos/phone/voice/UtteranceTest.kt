@@ -64,6 +64,38 @@ class UtteranceTest {
     }
 
     @Test
+    fun loudOnsetAndImpulsesNeverTurnContinuedSpeechIntoSilence() {
+        val speech = listOf(1_100, 1_500, 2_000, 2_600, 3_000).map(::frame)
+        val peaks = listOf(6_000, 12_000, 20_000, 30_000).map(::frame)
+        for (long in listOf(false, true)) repeat(300) { sample ->
+            val mic = UtteranceDetector(dictation = long)
+            repeat(24) { mic.feed(quiet) }
+            val high = peaks[sample % peaks.size]
+            repeat(3 + sample % 12) { mic.feed(high) }
+            val regular = speech[sample % speech.size]
+            repeat(190) { index ->
+                val next = if (index == 30 || index == 84 || index == 125) high else regular
+                assertEquals(UtteranceDetector.Step.Speaking, mic.feed(next))
+            }
+            val tail = if (long) 120 else 45
+            repeat(tail - 1) { assertEquals(UtteranceDetector.Step.Speaking, mic.feed(quiet)) }
+            assertTrue(mic.feed(quiet) is UtteranceDetector.Step.Done)
+        }
+    }
+
+    @Test
+    fun aLouderBackgroundBelowSpeechStillEndsTheRecording() {
+        for (long in listOf(false, true)) {
+            val mic = UtteranceDetector(dictation = long)
+            repeat(25) { mic.feed(quiet) }
+            repeat(54) { mic.feed(loud) }
+            val background = frame(760)
+            val end = (1..200).firstOrNull { mic.feed(background) is UtteranceDetector.Step.Done }
+            assertTrue(end != null && end >= if (long) 120 else 45)
+        }
+    }
+
+    @Test
     fun `the WAV carries 24 kHz mono 16-bit PCM with consistent sizes`() {
         val wav = Utterance(ByteArray(4_800)).wav()
         val header = ByteBuffer.wrap(wav).order(ByteOrder.LITTLE_ENDIAN)

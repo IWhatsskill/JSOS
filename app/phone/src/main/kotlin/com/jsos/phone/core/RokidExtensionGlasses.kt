@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.stateIn
 internal class RokidExtensionGlasses(
     private val connection: () -> GlassesLinkManager,
     scope: CoroutineScope,
+    private val onTarget: ((String, String, Any) -> Unit)? = null,
     private val onIncomingReply: (String) -> Unit,
 ) : ExtensionGlasses {
     // Binding an extension during Core construction must not start the glasses link.
@@ -21,6 +22,9 @@ internal class RokidExtensionGlasses(
     }
     override val cameraMedia: ExtensionCameraMedia by lazy { CameraMedia(connection()) }
     override fun incomingReply(displayName: String) = onIncomingReply(displayName)
+
+    override fun incomingReply(displayName: String, appId: String, conversation: Any) =
+        onTarget?.invoke(displayName, appId, conversation) ?: onIncomingReply(displayName)
 
     override fun takePhoto(width: Int, height: Int, quality: Int, onResult: (ByteArray?, String?) -> Unit) {
         val camera = connection().camera ?: return onResult(null, "the glasses are not linked")

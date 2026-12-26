@@ -47,6 +47,7 @@ sealed interface HudLinkState {
         val appNotices: Boolean = false,
         val ringMetrics: Boolean = false,
         val microphoneLevel: Boolean = false,
+        val hudActionsV2: Boolean = false,
     ) : HudLinkState
 
     /** The selected link dropped; the next attempt is scheduled. */
@@ -80,6 +81,7 @@ class GlassesLinkManager(
     private val maxDelayMs: Long = RECONNECT_MAX_DELAY_MS,
     private val attemptTimeoutMs: Long = ATTEMPT_TIMEOUT_MS,
     private val hudStartDelayMs: Long = HUD_START_DELAY_MS,
+    private val allowAutomaticStart: () -> Boolean = { true },
 ) {
     private val session = LinkSession(self, scope, clock, log)
     private val _state = MutableStateFlow<HudLinkState>(HudLinkState.Off)
@@ -621,6 +623,7 @@ class GlassesLinkManager(
                     state.peer.appNotices,
                     state.peer.ringMetrics,
                     state.peer.microphoneLevel,
+                    state.peer.hudActionsV2,
                 )
             }
             is LinkState.Handshaking -> {
@@ -649,7 +652,7 @@ class GlassesLinkManager(
         startJob =
             scope.launch {
                 delay(hudStartDelayMs)
-                if (session.state.value !is LinkState.Handshaking) return@launch
+                if (session.state.value !is LinkState.Handshaking || !allowAutomaticStart()) return@launch
                 hudStarted = true
                 log("hud link: no HUD on the glasses yet, starting it")
                 control.startHud { ok -> log("hud link: HUD start ${if (ok) "accepted" else "refused"}") }
@@ -693,6 +696,19 @@ class GlassesLinkManager(
                     CarrierKind.HI_ROKID -> attachHiRokid()
                 }
             }
+    }
+
+    /** Bluetooth recovered during a wait. Never restart a manually stopped link. */
+    fun bluetoothReady() {
+        val waiting = state.value as? HudLinkState.Waiting ?: return
+        if (stopped || current != waiting.carrier || store.preferredCarrier != current) return
+        retryJob?.cancel()
+        retryJob = null
+        attempt = 0
+        when (waiting.carrier) {
+            CarrierKind.DIRECT -> attachDirect()
+            CarrierKind.HI_ROKID -> attachHiRokid()
+        }
     }
 
     companion object {

@@ -1,0 +1,11 @@
+<resources>
+    <string name="hud_full_phone">Recortado · revisa en Core</string>
+    <string name="review_folder">Carpeta</string>
+    <string name="review_host">Servidor</string>
+    <string name="review_agent">Agente</string>
+    <string name="review_until">Caduca</string>
+    <string name="review_title">Revisar solicitud</string>
+    <string name="review_disabled">Permiso no disponible</string>
+    <string name="review_scroll">Revisa hasta el final</string>
+    <string name="review_error">Decisión sin confirmar</string>
+</resources>

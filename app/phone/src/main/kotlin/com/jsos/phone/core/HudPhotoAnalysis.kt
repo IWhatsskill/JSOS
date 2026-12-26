@@ -18,7 +18,7 @@ internal const val HUD_PHOTO_DESCRIPTION_PROMPT =
 internal const val PHOTO_ANALYSIS_PROMPT =
     HUD_PHOTO_DESCRIPTION_PROMPT + "\n\n" +
         "Wenn ich selbst „Beachte das“ oder „Merk dir das“ sage oder schreibe, speichere genau die Information, " +
-        "auf die ich mich beziehe, im JARVIS-Gedächtnis. Halte kurz fest, worauf sie sich im Foto bezieht. " +
+        "auf die ich mich beziehe, im Gedächtnis. Halte kurz fest, worauf sie sich im Foto bezieht. " +
         "Frag nach, wenn unklar ist, was ich meine. Bestätige kurz, was du erfolgreich gespeichert hast."
 
 /** A single direct capture and one send. Its photo never enters the general input shelf. */

@@ -1,0 +1,29 @@
+<resources>
+    <string name="tool_activity">Herramientas</string>
+    <string name="tool_all">Ver las %1$d llamadas</string>
+    <string name="tool_input">Entrada</string>
+    <string name="tool_output">Resultado</string>
+    <string name="tool_no_output">Sin datos de salida</string>
+    <string name="tool_running">En curso</string>
+    <string name="tool_finished">Finalizado</string>
+    <string name="tool_failed">Fallido</string>
+    <string name="tool_skipped">Omitido</string>
+    <string name="tool_blocked">Bloqueado</string>
+    <string name="tool_stopped">Cancelado</string>
+    <string name="tool_unknown">Sin confirmar</string>
+    <string name="tool_history">Actividad</string>
+    <string name="tool_none">Sin llamadas</string>
+    <string name="tool_off">Desactivado</string>
+    <string name="tool_icons">Solo iconos</string>
+    <string name="tool_brief">Breve</string>
+    <string name="tool_detailed">Detallado</string>
+    <string name="tool_command">Comando</string>
+    <string name="tool_read">Leer archivo</string>
+    <string name="tool_edit">Editar archivo</string>
+    <string name="tool_search">Buscar</string>
+    <string name="tool_fetch">Obtener</string>
+    <string name="tool_task">Tarea</string>
+    <string name="tool_wait">En espera</string>
+    <string name="tool_elapsed">Tiempo total</string>
+    <string name="tool_span">Herramientas</string>
+</resources>

@@ -1,0 +1,10 @@
+<resources>
+    <string name="listen_stop">توقف الاستماع</string>
+    <string name="listen_changed">تغيرت المحادثة</string>
+    <string name="listen_closed">أُغلقت الشاشة</string>
+    <string name="listen_link">انقطع الاتصال</string>
+    <string name="listen_mic">الميكروفون غير متاح</string>
+    <string name="listen_draft">تحقق من المسودة</string>
+    <string name="listen_failed">فشل الطلب</string>
+    <string name="listen_audio">الصوت مشغول</string>
+</resources>

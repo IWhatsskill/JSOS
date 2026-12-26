@@ -1,0 +1,22 @@
+<resources>
+    <string name="hint_queue">Cola ilegible. Revisa el chat antes de reenviar.</string>
+    <string name="hint_phone_voice">Voz del teléfono</string>
+    <string name="hint_ring_search">Buscando R08. Acerca el anillo.</string>
+    <string name="hint_ring_drop">Desvinculando R08…</string>
+    <string name="hint_ring_fail">Desvinculación sin confirmar</string>
+    <string name="hint_ring_done">R08 desvinculado</string>
+    <string name="hint_dark_need">Activa el control por voz</string>
+    <string name="hint_dark_ack">Comprueba con el anillo</string>
+    <string name="hint_mic_check">Voz en pausa. Revisa el micro.</string>
+    <string name="hint_unavailable">No disponible aquí</string>
+    <string name="hint_connect">Conecta el chat primero</string>
+    <string name="hint_mic_busy">Detén el micro activo</string>
+    <string name="hint_draft">Envía o borra el borrador</string>
+    <string name="hint_stop_menu">Escuchando. Para en el menú.</string>
+    <string name="hint_allow_mic">Permite el micrófono en Core</string>
+    <string name="hint_speech_missing">Reconocimiento no disponible</string>
+    <string name="hint_speech_fail">Falló el dictado</string>
+    <string name="hint_send_retry">Error al enviar. Revisa el chat.</string>
+    <string name="hint_live_fail">Error de Live Talk</string>
+    <string name="hint_audio_link">Revisa el audio de las gafas</string>
+</resources>

@@ -1,0 +1,7 @@
+<resources>
+    <string name="storage_unreadable">Storage unreadable</string>
+    <string name="storage_start">Start over</string>
+    <string name="storage_keep">Keep the original separately and start with empty storage? Images stay on the device.</string>
+    <string name="storage_confirm">Keep and start over</string>
+    <string name="storage_retry">Storage changed or unavailable. Reopen this page.</string>
+</resources>

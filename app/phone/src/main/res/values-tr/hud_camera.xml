@@ -1,0 +1,21 @@
+<resources>
+    <string name="hint_connect_photo">Gözlüğü ve sohbeti bağla</string>
+    <string name="hint_taking">Fotoğraf çekiliyor…</string>
+    <string name="hint_busy">Kamera meşgul</string>
+    <string name="hint_capture_fail">Fotoğraf çekilemedi</string>
+    <string name="hint_photo_changed">Sohbet değişti, fotoğraf iptal</string>
+    <string name="hint_photo_fail">Fotoğraf gönderilmedi</string>
+    <string name="hint_sent">Fotoğraf analize gönderildi</string>
+    <string name="hint_ready">Fotoğraf hazır</string>
+    <string name="hint_full">Fotoğraf alanı dolu</string>
+    <string name="hint_requested">Fotoğraf istendi</string>
+    <string name="hint_cam_off">Kamera bağlı değil</string>
+    <string name="hint_hud_wait">HUD hazır değil</string>
+    <string name="hint_card">Önce soruyu yanıtla</string>
+    <string name="hint_brightness">Parlaklık</string>
+    <string name="hint_saved">Uyanış için kaydedildi</string>
+    <string name="hint_applied">Gözlüğe gönderildi</string>
+    <string name="hint_missing">Kullanılamıyor</string>
+    <string name="hint_pin">Sabitleme istendi</string>
+    <string name="hint_unpin">Kaldırma istendi</string>
+</resources>

@@ -46,6 +46,8 @@ data class GatewayConfig(
     val token: String,
     val locale: String = "de-DE",
     val clientVersion: String = "3.0.0",
+    /** A personal login must never be attempted with the shared gateway credential. */
+    val personalLoginSlot: String? = null,
 ) {
     val webSocketUrl: String get() = GatewayUrl.webSocketUrl(host, port)
     val originUrl: String get() = GatewayUrl.originUrl(webSocketUrl)

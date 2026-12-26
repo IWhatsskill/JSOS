@@ -152,7 +152,11 @@ private fun clipped(input: CharSequence?, limit: Int): String {
 }
 
 /** Subscribe only for this ready peer, and re-check the user's selection before sending an event. */
-internal fun GlassesLinkManager.forwardAppNotices(scope: CoroutineScope, store: HudNotificationStore) {
+internal fun GlassesLinkManager.forwardAppNotices(
+    scope: CoroutineScope,
+    store: HudNotificationStore,
+    quiet: () -> Boolean = { false },
+) {
     scope.launch {
         state.collectLatest { link ->
             val ready = link as? HudLinkState.Ready ?: return@collectLatest
@@ -160,7 +164,7 @@ internal fun GlassesLinkManager.forwardAppNotices(scope: CoroutineScope, store: 
             val owner = localSession
             MapsNavigationListener.hudNotices.collect { notice ->
                 if (state.value !== ready || localSession != owner || !notice.isValid()) return@collect
-                if (!notice.removed && (!store.enabled || notice.remainingMs(System.currentTimeMillis()) <= 0)) return@collect
+                if (!notice.removed && (quiet() || !store.enabled || notice.remainingMs(System.currentTimeMillis()) <= 0)) return@collect
                 val packet = HudAppNoticePacket(owner, ready.peerSession, notice)
                 send(HudAppNoticePacket.TYPE, ProtocolJson.codec.encodeToJsonElement(HudAppNoticePacket.serializer(), packet))
             }

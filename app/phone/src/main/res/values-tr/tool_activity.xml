@@ -1,0 +1,29 @@
+<resources>
+    <string name="tool_activity">Araç etkinliği</string>
+    <string name="tool_all">%1$d çağrının tümünü göster</string>
+    <string name="tool_input">Girdi</string>
+    <string name="tool_output">Sonuç</string>
+    <string name="tool_no_output">Çıktı alınmadı</string>
+    <string name="tool_running">Çalışıyor</string>
+    <string name="tool_finished">Bitti</string>
+    <string name="tool_failed">Başarısız</string>
+    <string name="tool_skipped">Atlandı</string>
+    <string name="tool_blocked">Engellendi</string>
+    <string name="tool_stopped">Durduruldu</string>
+    <string name="tool_unknown">Onaylanmadı</string>
+    <string name="tool_history">İşlem geçmişi</string>
+    <string name="tool_none">Çağrı yok</string>
+    <string name="tool_off">Kapalı</string>
+    <string name="tool_icons">Yalnız simge</string>
+    <string name="tool_brief">Kısa</string>
+    <string name="tool_detailed">Ayrıntılı</string>
+    <string name="tool_command">Komut</string>
+    <string name="tool_read">Dosya oku</string>
+    <string name="tool_edit">Dosya düzenle</string>
+    <string name="tool_search">Ara</string>
+    <string name="tool_fetch">Getir</string>
+    <string name="tool_task">Görev</string>
+    <string name="tool_wait">Bekliyor</string>
+    <string name="tool_elapsed">Toplam süre</string>
+    <string name="tool_span">Araçlar</string>
+</resources>

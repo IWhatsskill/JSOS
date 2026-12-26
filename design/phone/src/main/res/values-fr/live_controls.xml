@@ -1,0 +1,4 @@
+<resources>
+    <string name="pause_input">Suspendre la transmission audio</string>
+    <string name="resume_input">Reprendre la transmission audio</string>
+</resources>

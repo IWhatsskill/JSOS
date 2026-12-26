@@ -113,10 +113,30 @@ fun HudDocumentView(
     speakerLevel: State<Float>? = null,
     appNotice: (@Composable () -> Unit)? = null,
 ) {
+    CompositionLocalProvider(
+        LocalHudWork provides document.view.work,
+        LocalWorkMode provides document.view.workMode,
+        LocalWorkCount provides document.view.workCount,
+    ) {
+        HudDocumentContents(document, scroll, chatPinned, chatPanelSize, chatHeightMode, microphoneLevel, speakerLevel, appNotice)
+    }
+}
+
+@Composable
+private fun HudDocumentContents(
+    document: HudDocument,
+    scroll: HudConversationScroll,
+    chatPinned: Boolean?,
+    chatPanelSize: ChatPanelSize,
+    chatHeightMode: ChatHeightMode?,
+    microphoneLevel: State<Float>?,
+    speakerLevel: State<Float>?,
+    appNotice: (@Composable () -> Unit)?,
+) {
     val root = document.root
     if (root !is Panel || root.outlined) {
         Column(Modifier.fillMaxSize()) {
-            HudHeader(document.view.navigation, appNotice, Modifier.padding(bottom = HudChatGap))
+            HudHeader(document.view.navigation, appNotice, Modifier.padding(bottom = HudChatGap), routeActive = document.view.hasActiveNavigation)
             HudNodeView(root)
         }
         return
@@ -136,7 +156,7 @@ fun HudDocumentView(
                 ViewPosition.BOTTOM -> Alignment.BottomCenter
             }
             Column(Modifier.fillMaxSize().padding(bottom = hudStatusLift(ViewPosition.FULL))) {
-                HudHeader(document.view.navigation, appNotice)
+                HudHeader(document.view.navigation, appNotice, routeActive = document.view.hasActiveNavigation)
                 Box(
                     Modifier.fillMaxWidth().weight(1f).padding(horizontal = 12.dp, vertical = 10.dp),
                     contentAlignment = alignment,
@@ -148,7 +168,7 @@ fun HudDocumentView(
             return
         }
         Column(Modifier.fillMaxSize()) {
-            if (document.card == null) HudHeader(document.view.navigation, appNotice)
+            if (document.card == null) HudHeader(document.view.navigation, appNotice, routeActive = document.view.hasActiveNavigation)
             Box(
                 modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 12.dp, vertical = 12.dp),
                 contentAlignment = Alignment.Center,
@@ -174,7 +194,8 @@ fun HudDocumentView(
         explicitThinking,
         awaitingReply = document.view.awaitingReply,
     )
-    val showThinking = reply.thinking && phase != HudCompanionPhase.LISTENING && phase != HudCompanionPhase.SPEAKING
+    val showThinking = reply.thinking && document.view.workMode != com.jsos.core.hud.document.HudWorkMode.OFF &&
+        phase != HudCompanionPhase.LISTENING && phase != HudCompanionPhase.SPEAKING
     val indicatorAfter = reply.indicatorAfter(showThinking)
     if (HudLayouts.isRokidConversation(layout) && status != null) {
         val heightEnabled = document.view.chatHeightControl
@@ -229,7 +250,7 @@ fun HudDocumentView(
         Layout(
             modifier = Modifier.fillMaxSize().clipToBounds(),
             content = {
-                HudHeader(document.view.navigation, appNotice, chat = document.view.chatHeader)
+                HudHeader(document.view.navigation, appNotice, chat = document.view.chatHeader, routeActive = document.view.hasActiveNavigation)
                 // Keep the transcript inside the area between the route and the controls.
                 Box(Modifier.fillMaxWidth().clipToBounds(), contentAlignment = Alignment.TopCenter) {
                     RokidChatConversation(
@@ -313,7 +334,7 @@ fun HudDocumentView(
     }
     val hasStatusFooter = document.view.weatherEnabled || document.view.weather != null || document.view.measurement != null
     Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.5.dp)) {
-        HudHeader(document.view.navigation, appNotice, Modifier.padding(bottom = HudChatGap - 4.5.dp))
+        HudHeader(document.view.navigation, appNotice, Modifier.padding(bottom = HudChatGap - 4.5.dp), routeActive = document.view.hasActiveNavigation)
         top.forEach { HudNodeView(it, headerCharge = !hasStatusFooter) }
         val transcript = Modifier.weight(1f).clipToBounds()
         if (layout == HudLayouts.CLASSIC || top.isEmpty() || reply.entries.none { it is Message }) {
@@ -418,6 +439,8 @@ fun HudDocumentScreen(
     microphoneLevel: State<Float>? = null,
     speakerLevel: State<Float>? = null,
     appNotice: (@Composable () -> Unit)? = null,
+    navigationOnly: Boolean = false,
+    quiet: Boolean = false,
     contentOverride: (@Composable () -> Unit)? = null,
 ) {
     val panel = document.root as? Panel
@@ -429,6 +452,7 @@ fun HudDocumentScreen(
     val useFullSafeArea = useFullChatArea || (contentOverride == null && (rokidList || document.handoffPanel != null))
     CompositionLocalProvider(
         LocalHudBattery provides battery,
+        LocalHudQuiet provides quiet,
         LocalHudBatteryMark provides batteryMark,
         LocalHudWoke provides woke,
         LocalHudWakeLabel provides wakeLabel,
@@ -443,8 +467,12 @@ fun HudDocumentScreen(
                     position = if (useFullSafeArea) HudPosition.FULL else document.view.position.toPosition(),
                     extendBottomHeader = hasChatStrip && !useFullChatArea,
                 ) {
-                    HudWindowEntrance(document.windowKey, covered = contentOverride != null) {
-                        if (contentOverride == null) HudDocumentView(document, scroll, chatPinned, chatPanelSize, chatHeightMode, microphoneLevel, speakerLevel, appNotice) else contentOverride()
+                    HudWindowEntrance(document.windowKey, covered = contentOverride != null || navigationOnly) {
+                        when {
+                            navigationOnly -> HudHeader(view.navigation, appNotice = null, routeActive = view.hasActiveNavigation)
+                            contentOverride != null -> contentOverride()
+                            else -> HudDocumentView(document, scroll, chatPinned, chatPanelSize, chatHeightMode, microphoneLevel, speakerLevel, appNotice)
+                        }
                     }
                 }
             }
@@ -454,6 +482,7 @@ fun HudDocumentScreen(
 
 /** The glasses' own battery in percent, shown at the end of the status strip (2.x); null: unknown. */
 val LocalHudBattery = compositionLocalOf<Int?> { null }
+internal val LocalHudQuiet = compositionLocalOf { false }
 internal val LocalHudBatteryMark = compositionLocalOf { HudBatteryMark.NONE }
 
 /** True for a moment after the glasses woke their display for new content: the strip says WAKE (2.x). */
@@ -511,7 +540,7 @@ internal fun HudNodeView(node: HudNode, showStagedTranscript: Boolean = true, ro
             )
         is MenuBar -> {
             if (rokidMenu && node.selected in node.items.indices) {
-                FloatingRail(node, compact = true, jarvis = segmented)
+                FloatingRail(node, compact = true, arc = segmented)
             } else {
                 val (items, selected) = node.page()
                 HudMenuBar(

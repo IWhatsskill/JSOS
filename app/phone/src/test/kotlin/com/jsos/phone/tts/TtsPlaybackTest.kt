@@ -29,6 +29,24 @@ import org.junit.Test
 import java.util.concurrent.CopyOnWriteArrayList
 
 class TtsPlaybackTest {
+    @Test
+    fun longAnswersKeepTheLastSyllableAndStopDoesNotContinue() {
+        for (size in listOf(3999, 4000, 4001, 11128)) {
+            val text = "a".repeat(3899) + "\uD83D\uDE00" + "b".repeat(size - 3901) + " Endwort"
+            val parts = speechParts(text)
+            assertEquals(text, parts.joinToString(""))
+            assertTrue(parts.all { it.length <= 3900 && !it.last().isHighSurrogate() })
+        }
+        val text = "First sentence. ".repeat(600) + "Endwort"
+        runtime.tts.read(text)
+        assertEquals(1, runtime.ttsEngine.spoken.size)
+        runtime.ttsEngine.finish()
+        assertEquals(2, runtime.ttsEngine.spoken.size)
+        runtime.tts.stop()
+        runtime.ttsEngine.finish()
+        assertEquals(2, runtime.ttsEngine.spoken.size)
+    }
+
     @get:Rule
     val main = MainDispatcherRule()
 
@@ -57,6 +75,15 @@ class TtsPlaybackTest {
         withTimeout(5_000) { client.connectionState.first { it is com.jsos.core.openclaw.ConnectionState.Connected } }
         assertTrue(client.sendMessage(text))
         gateway.awaitRequest(Methods.CHAT_SEND)
+    }
+
+    @Test
+    fun automaticReadingSkipsTheLocalImageLineButKeepsBothParagraphs() = runBlocking<Unit> {
+        runtime.tts.setEnabled(true)
+        connectAndAsk("Bildprobe")
+        gateway.pushChatEvent("run-1", "final", "Anfang.\n\nMEDIA:/example/photos/demo.png\n\nEnde.")
+        awaitSpoken()
+        assertEquals(listOf("Anfang. Ende."), runtime.ttsEngine.spoken)
     }
 
     @Test
@@ -337,42 +364,119 @@ class TtsPlaybackTest {
         }
 
     @Test
-    fun `speak mode reads replies to this device, not runs started elsewhere`() =
-        runBlocking<Unit> {
-            runtime.tts.setEnabled(true)
-            runtime.saveSettings(GatewaySettings.forGateway(gateway))
-            runtime.connect()
-            withTimeout(
-                5_000,
-            ) { client.connectionState.first { it is com.jsos.core.openclaw.ConnectionState.Connected } }
-            gateway.awaitRequest(Methods.SESSIONS_MESSAGES_SUBSCRIBE)
+    fun newRepliesFromCoreAndWebReadInOrderOnceWithOneContinuousBusyState() = runBlocking<Unit> {
+        runtime.tts.setEnabled(true)
+        connectAndAsk("eins")
+        gateway.pushChatEvent("run-1", "final", "Erste Antwort")
+        awaitSpoken()
 
-            gateway.pushChatEvent("run-terminal", "final", "aus dem Terminal")
-            delay(500)
-            assertTrue(runtime.ttsEngine.spoken.isEmpty())
-            assertFalse(runtime.tts.speaking.value)
+        gateway.pushChatEvent("run-web", "final", "Zweite Antwort")
+        gateway.pushRaw("""{"type":"event","event":"session.message","payload":{"sessionKey":"${gateway.mainSessionKey}","runId":"run-web","messageId":"web-message","message":{"role":"assistant","content":"Zweite Antwort"}}}""")
+        gateway.pushChatEvent("run-other", "final", "Anderer Chat", sessionKey = "agent:lab:other")
+        gateway.pushRaw("""{"type":"event","event":"session.message","payload":{"sessionKey":"${gateway.mainSessionKey}","runId":"run-delivered","messageId":"delivered-message","message":{"role":"assistant","content":"Dritte Antwort"}}}""")
+        delay(300)
+        assertEquals(listOf("Erste Antwort"), runtime.ttsEngine.spoken)
+        assertTrue(runtime.tts.speaking.value)
+        assertEquals(0, runtime.ttsEngine.stops)
 
-            assertTrue(client.sendMessage("hallo"))
-            gateway.awaitRequest(Methods.CHAT_SEND)
-            gateway.pushChatEvent("run-1", "final", "fuer dich")
-
-            awaitSpoken()
-            assertEquals(listOf("fuer dich"), runtime.ttsEngine.spoken)
-        }
+        runtime.ttsEngine.finish()
+        assertTrue(runtime.tts.speaking.value)
+        assertEquals(listOf("Erste Antwort", "Zweite Antwort"), runtime.ttsEngine.spoken)
+        runtime.ttsEngine.finish()
+        assertTrue(runtime.tts.speaking.value)
+        assertEquals(listOf("Erste Antwort", "Zweite Antwort", "Dritte Antwort"), runtime.ttsEngine.spoken)
+        runtime.ttsEngine.finish()
+        assertFalse(runtime.tts.speaking.value)
+    }
 
     @Test
-    fun `a new reply or a stop cuts the current utterance`() =
+    fun quietModeAllowsDirectAnswersButSuppressesUnsolicitedSpeechAndOldQueue() = runBlocking<Unit> {
+        val silent = java.util.concurrent.atomic.AtomicBoolean(true)
+        val reader = TtsPlayback(client, runtime.talk, runtime.ttsEngine, scope, enabledInitially = true, quiet = silent::get)
+        connectAndAsk("eine Frage")
+        gateway.pushChatEvent("run-1", "final", "Erste Antwort")
+        awaitSpoken()
+        gateway.pushChatEvent("run-external", "final", "Stille Meldung")
+        delay(300)
+        runtime.ttsEngine.finish()
+        assertEquals(listOf("Erste Antwort"), runtime.ttsEngine.spoken)
+        assertFalse(reader.speaking.value)
+        silent.set(false)
+        gateway.pushChatEvent("run-unmuted", "final", "Neue Meldung")
+        withTimeout(5_000) { reader.speaking.first { it } }
+        gateway.pushChatEvent("run-waiting", "final", "In der Warteschlange")
+        delay(200)
+        silent.set(true)
+        reader.quietChanged()
+        assertFalse(reader.speaking.value)
+        silent.set(false)
+        runtime.ttsEngine.finish()
+        assertEquals(listOf("Erste Antwort", "Neue Meldung"), runtime.ttsEngine.spoken)
+        assertTrue(reader.enabled.value)
+    }
+
+    @Test
+    fun switchingTheChatDiscardsAutomaticRepliesAndStopsTheOldChatAudio() = runBlocking<Unit> {
+        runtime.tts.setEnabled(true)
+        connectAndAsk("eins")
+        gateway.pushChatEvent("run-1", "final", "Erste Antwort")
+        awaitSpoken()
+        gateway.pushChatEvent("run-web", "final", "Wartende Antwort")
+        delay(300)
+        assertEquals(listOf("Erste Antwort"), runtime.ttsEngine.spoken)
+        client.switchSession("agent:lab:other", loadHistory = false)
+        withTimeout(5_000) { runtime.tts.speaking.first { !it } }
+        runtime.ttsEngine.finish()
+        assertEquals(listOf("Erste Antwort"), runtime.ttsEngine.spoken)
+        assertEquals(1, runtime.ttsEngine.stops)
+    }
+
+    @Test
+    fun temporarySpeechDoesNotOptIntoWebReplies() = runBlocking<Unit> {
+        runtime.tts.setForcedEnabled(true)
+        connectAndAsk("eins")
+        gateway.pushChatEvent("run-1", "final", "Eigene Antwort")
+        awaitSpoken()
+        gateway.pushChatEvent("run-web", "final", "Web-Antwort")
+        delay(300)
+        runtime.ttsEngine.finish()
+        assertEquals(listOf("Eigene Antwort"), runtime.ttsEngine.spoken)
+        assertFalse(runtime.tts.speaking.value)
+    }
+
+    @Test
+    fun `stop cuts the current utterance and discards queued replies`() =
         runBlocking<Unit> {
             runtime.tts.setEnabled(true)
             connectAndAsk("eins")
             gateway.pushChatEvent("run-1", "final", "erste Antwort")
-            withTimeout(5_000) { runtime.tts.speaking.first { it } }
+            awaitSpoken()
+            gateway.pushChatEvent("run-web-stop", "final", "Wartende Antwort")
+            delay(300)
+            assertEquals(listOf("erste Antwort"), runtime.ttsEngine.spoken)
 
             runtime.tts.stop()
+            runtime.ttsEngine.finish()
 
             assertFalse(runtime.tts.speaking.value)
+            assertEquals(listOf("erste Antwort"), runtime.ttsEngine.spoken)
             assertEquals(1, runtime.ttsEngine.stops)
             runtime.tts.setEnabled(false)
             assertEquals(false, runtime.ttsEnabledSaved)
         }
+
+    @Test fun explicitReadOnceDoesNotChangeTheSavedModeAndUsesTheGlasses() {
+        val routes = mutableListOf<TtsOutput?>()
+        val playback = TtsPlayback(client, runtime.talk, runtime.ttsEngine, scope,
+            enabledInitially = false, output = { TtsOutput.OFF }, route = routes::add,
+            onEnabledChanged = { error("one-shot changed stored setting") })
+        assertFalse(playback.readOnceOnGlasses(HudReadingSource.Chat("test"), " "))
+        assertTrue(playback.readOnceOnGlasses(HudReadingSource.Chat("test"), "Einmal"))
+        assertEquals(listOf("Einmal"), runtime.ttsEngine.spoken)
+        assertFalse(playback.enabled.value)
+        assertEquals(TtsOutput.GLASSES, routes.last())
+        playback.stop()
+        assertFalse(playback.speaking.value)
+        assertEquals(null, routes.last())
+    }
 }

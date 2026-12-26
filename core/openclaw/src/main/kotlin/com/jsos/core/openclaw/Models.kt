@@ -27,6 +27,9 @@ enum class AgentActivity { Ready, Thinking, Writing }
 
 enum class Role { User, Assistant }
 
+/** The state of a submitted question. Acceptance alone never proves a reply. */
+enum class FollowUpState { Queued, Processing, Checking, Failed, Answered }
+
 data class ChatMessage(
     val id: String,
     val role: Role,
@@ -36,7 +39,17 @@ data class ChatMessage(
     val voice: Boolean = false,
     val timestampKnown: Boolean = true,
     val work: ChatToolRun? = null,
+    val gatewayMessageId: String? = null,
+    val truncated: Boolean = false,
+    val followUp: FollowUpState? = null,
+    val replyRunId: String? = null,
+    val images: List<ReplyImage> = emptyList(),
 )
+
+/** A pending user echo does not take the streaming cursor away from the answering agent. */
+fun List<ChatMessage>.answerIndex(): Int = indexOfLast {
+    it.role == Role.Assistant || it.followUp == null
+}.takeIf { it >= 0 && this[it].role == Role.Assistant } ?: -1
 
 data class SessionInfo(
     val key: String,
@@ -120,11 +133,15 @@ sealed interface ChatEvent {
         val messageId: String,
     ) : ChatEvent
 
-    /** A finished message; [observed] marks a reply to a run another client started. */
+    /** [observed] marks a run another client started. Interrupted turns can retain their draft. */
     data class Message(
         val message: ChatMessage,
         val observed: Boolean = false,
         val sessionKey: String? = null,
+        val selectionStamp: String? = null,
+        val replyRunId: String? = null,
+        val completed: Boolean = true,
+        val localInsertion: Boolean = false,
     ) : ChatEvent
 
     data class History(

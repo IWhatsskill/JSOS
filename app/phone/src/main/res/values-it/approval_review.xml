@@ -1,0 +1,11 @@
+<resources>
+    <string name="hud_full_phone">Ridotto · apri Core</string>
+    <string name="review_folder">Cartella</string>
+    <string name="review_host">Host</string>
+    <string name="review_agent">Agente</string>
+    <string name="review_until">Scadenza</string>
+    <string name="review_title">Verifica richiesta</string>
+    <string name="review_disabled">Autorizzazione non disponibile</string>
+    <string name="review_scroll">Scorri fino alla fine</string>
+    <string name="review_error">Decisione non confermata</string>
+</resources>

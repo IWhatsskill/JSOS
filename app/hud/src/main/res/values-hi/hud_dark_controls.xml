@@ -1,0 +1,12 @@
+<resources>
+    <string name="dark_light">HUD दिखाएँ</string>
+    <string name="dark_listen">लगातार सुनें</string>
+    <string name="dark_read">पढ़कर सुनाएँ</string>
+    <string name="dark_stop">रोकें</string>
+    <string name="dark_quiet">परेशान न करें</string>
+    <string name="dark_on">चालू</string>
+    <string name="dark_off">बंद</string>
+    <string name="dark_offline">अनुपलब्ध</string>
+    <string name="dark_active">सक्रिय</string>
+    <string name="dark_idle">निष्क्रिय</string>
+</resources>

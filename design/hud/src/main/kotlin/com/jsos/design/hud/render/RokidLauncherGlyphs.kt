@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.vector.PathParser
 /** Single-colour outlines, designed on a common 24-unit grid for the glasses' waveguide. */
 internal object RokidLauncherGlyphs {
     private val paths = mapOf(
+        "quiet" to "M20.7 14.3A9 9 0 1 1 9.7 3.3C7.2 10.3 13.7 16.8 20.7 14.3Z",
         "chat" to "M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-7l-6 4v-4H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z M7 9h10 M7 12.5h6",
         "camera" to "M3 7h4l2-3h6l2 3h4v12H3z M16 12.5a4 4 0 1 1-8 0 4 4 0 1 1 8 0z",
         "photo-analysis" to "M3 7h4l2-3h6l2 3h4v12H3z M8 13h8 M12 9v8",

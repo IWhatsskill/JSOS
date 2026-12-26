@@ -1,5 +1,13 @@
 package com.jsos.design.hud.render
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.drawscope.rotate
+import com.jsos.core.hud.document.HudWork
+import com.jsos.core.hud.document.HudWorkMode
+import kotlinx.coroutines.delay
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -32,7 +40,7 @@ import com.jsos.core.hud.document.MessageKind
 import com.jsos.core.hud.document.Pulse
 import com.jsos.design.hud.JsosHudTheme
 import com.jsos.design.hud.R
-import com.jsos.design.localization.uiString
+import com.jsos.design.localization.toolString
 
 internal data class RokidReplyPresentation(val entries: List<HudNode>, val thinking: Boolean)
 
@@ -44,7 +52,13 @@ internal fun rokidReplyPresentation(
     awaitingReply: Boolean? = null,
 ): RokidReplyPresentation {
     if (pulse != Pulse.THINK) return RokidReplyPresentation(entries, false)
-    if (awaitingReply != null) return RokidReplyPresentation(entries, awaitingReply)
+    if (awaitingReply != null) {
+        val filtered = if (!awaitingReply) entries else entries.filterNot {
+            it is Message && !it.own && it.tier == MessageKind.STREAMING && it.thumbnails.isEmpty() &&
+                (it.text == "…" || it.text.isBlank())
+        }
+        return RokidReplyPresentation(filtered, awaitingReply)
+    }
     // HudProjection carries an active assistant as STREAMING, for both its wait marker and its first words.
     // Notices and handset dictation previews can follow that row in the same document.
     val streaming = entries.indexOfLast { it is Message && !it.own && it.tier == MessageKind.STREAMING }
@@ -73,8 +87,17 @@ internal fun newestHudReply(entries: List<HudNode>, waiting: Boolean): List<HudN
     }
     val latestOwn = entries.indexOfLast { it is Message && it.own }
     val focus = if (latestAnswer < 0 || waiting && latestOwn > latestAnswer) latestOwn else latestAnswer
+    val focusedReply = entries.getOrNull(focus) as? Message
+    var start = focus
+    if (focusedReply?.own == false && focusedReply.tier == MessageKind.RECENT) {
+        while (start > 0) {
+            val part = entries[start - 1] as? Message ?: break
+            if (part.own || part.tier != MessageKind.RECENT || part.label != focusedReply.label) break
+            start--
+        }
+    }
     return entries.filterIndexed { index, entry ->
-        index == focus || index > focus && entry is Message &&
+        index in start..focus || index > focus && entry is Message &&
             (entry.label == "JSOS" || entry.own && entry.tier == MessageKind.STREAMING)
     }
 }
@@ -86,16 +109,67 @@ internal fun RokidReplyPresentation.indicatorAfter(show: Boolean): Int? {
         .takeIf { it >= 0 } ?: entries.lastIndex
 }
 
+internal val LocalWorkMode = androidx.compose.runtime.compositionLocalOf { HudWorkMode.BRIEF }
+internal val LocalWorkCount = androidx.compose.runtime.compositionLocalOf { 0 }
+internal val LocalHudWork = androidx.compose.runtime.compositionLocalOf<HudWork?> { null }
+
+internal data class IndicatorFrame(val stage: HudWork, val since: Long) {
+    fun delayFor(next: HudWork, now: Long) =
+        if (stage == next) 0L else (since + 1_000L - now).coerceIn(0L, 1_000L)
+
+    fun elapsed(now: Long): String {
+        val seconds = ((now - since) / 1_000L).coerceAtLeast(0)
+        return if (seconds < 10) "" else " " + (seconds / 60) + ":" + (seconds % 60).toString().padStart(2, '0')
+    }
+}
+
 @Composable
 internal fun HudThinkingIndicator() {
+    val mode = LocalWorkMode.current
+    if (mode == HudWorkMode.OFF) return
+    val target = LocalHudWork.current ?: HudWork.THINK
+    var frame by remember { mutableStateOf(IndicatorFrame(target, android.os.SystemClock.elapsedRealtime())) }
+    LaunchedEffect(target) {
+        if (target != frame.stage) {
+            delay(frame.delayFor(target, android.os.SystemClock.elapsedRealtime()))
+            frame = IndicatorFrame(target, android.os.SystemClock.elapsedRealtime())
+        }
+    }
+    var suffix by remember(frame) { mutableStateOf("") }
+    LaunchedEffect(frame, mode) {
+        if (mode == HudWorkMode.ICON) return@LaunchedEffect
+        delay(10_000L)
+        while (true) {
+            suffix = frame.elapsed(android.os.SystemClock.elapsedRealtime())
+            delay(1_000L)
+        }
+    }
+    val count = LocalWorkCount.current
+    val extra = if (mode == HudWorkMode.DETAIL && count > 0) " · ×$count" else ""
+    WorkSymbol(frame.stage, extra + suffix, symbolOnly = mode == HudWorkMode.ICON)
+}
+
+@Composable
+internal fun WorkSymbol(stage: HudWork, suffix: String = "", still: Boolean = false, symbolOnly: Boolean = false) {
     val ink = JsosHudTheme.colors.green
-    val reducedMotion = (rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f) == 0f
-    val pulse = if (reducedMotion) null else rememberInfiniteTransition(label = "Thinking lamp").animateFloat(
-        initialValue = .70f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(740), RepeatMode.Reverse),
-        label = "Light",
+    val reduced = (rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f) == 0f
+    val moving = stage in setOf(HudWork.THINK, HudWork.SEARCH, HudWork.WORK)
+    val motion = if (!moving || still || reduced) null else rememberInfiniteTransition(label = "Work").animateFloat(
+        initialValue = 0f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            tween(if (stage == HudWork.WORK) 6500 else 900, easing = androidx.compose.animation.core.LinearEasing),
+            if (stage == HudWork.WORK) RepeatMode.Restart else RepeatMode.Reverse,
+        ),
+        label = "Activity",
     )
+    val label = when (stage) {
+        HudWork.THINK -> R.string.hud_work_think
+        HudWork.SEARCH -> R.string.hud_work_search
+        HudWork.READ -> R.string.hud_work_read
+        HudWork.WORK -> R.string.hud_work_work
+        HudWork.WRITE -> R.string.hud_work_write
+        HudWork.WAIT -> R.string.hud_work_wait
+    }
     val outline = remember {
         Path().apply {
             moveTo(8.5f, 16.5f)
@@ -117,14 +191,73 @@ internal fun HudThinkingIndicator() {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        Canvas(Modifier.size(18.dp).testTag("hud-thinking-bulb")) {
-            val scale = size.width / 24f
-            scale(scale, scale, Offset.Zero) {
-                drawPath(outline, ink.copy(alpha = pulse?.value ?: 1f),
-                    style = Stroke(width = 1.8f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        Canvas(Modifier.size(18.dp).testTag(if (stage == HudWork.THINK) "hud-thinking-bulb" else "hud-work-" + stage.name)) {
+            val m = motion?.value ?: .5f
+            val stroke = Stroke(width = 1.8f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            fun line(x: Float, y: Float, u: Float, v: Float, width: Float = 1.8f) =
+                drawLine(ink, Offset(x, y), Offset(u, v), width, StrokeCap.Round)
+            scale(size.width / 24f, size.height / 24f, Offset.Zero) {
+                when (stage) {
+                    HudWork.THINK -> drawPath(outline, ink.copy(alpha = if (motion == null) 1f else .70f + .30f * m), style = stroke)
+                    HudWork.SEARCH -> {
+                        val x = 9f + 2f * m
+                        drawCircle(ink, 6.7f, Offset(x, 9.5f), style = stroke)
+                        line(x + 5f, 14.5f, x + 11f, 20.5f, 2.7f)
+                    }
+                    HudWork.READ -> {
+                        drawPath(Path().apply {
+                            moveTo(12f, 7f)
+                            quadraticTo(7f, 3f, 2f, 5f)
+                            lineTo(2f, 18f)
+                            quadraticTo(7f, 16f, 12f, 20f)
+                            quadraticTo(17f, 16f, 22f, 18f)
+                            lineTo(22f, 5f)
+                            quadraticTo(17f, 3f, 12f, 7f)
+                            close()
+                        }, ink, style = stroke)
+                        line(12f, 7f, 12f, 20f)
+                    }
+                    HudWork.WORK -> rotate(m * 360f, Offset(12f, 12f)) {
+                        drawCircle(ink, 7.6f, Offset(12f, 12f), style = stroke)
+                        drawCircle(ink, 3f, Offset(12f, 12f), style = stroke)
+                        repeat(8) { i -> rotate(i * 45f, Offset(12f, 12f)) { line(12f, 2f, 12f, 4f, 3f) } }
+                    }
+                    HudWork.WRITE -> {
+                        drawPath(Path().apply {
+                            moveTo(3f, 21f)
+                            lineTo(4.5f, 15f)
+                            lineTo(17f, 2.5f)
+                            lineTo(21.5f, 7f)
+                            lineTo(9f, 19.5f)
+                            close()
+                        }, ink, style = stroke)
+                        line(14f, 6f, 18f, 10f)
+                        line(13f, 21f, 21f, 21f)
+                    }
+                    HudWork.WAIT -> {
+                        drawPath(Path().apply {
+                            moveTo(8f, 20f)
+                            lineTo(2.5f, 13f)
+                            cubicTo(1f, 10f, 4f, 9f, 7f, 13f)
+                            lineTo(7f, 5.5f)
+                            cubicTo(7f, 3f, 10f, 3f, 10f, 5.5f)
+                            lineTo(10f, 11f)
+                            lineTo(10.5f, 3.5f)
+                            cubicTo(10.5f, 1f, 14f, 1f, 14f, 4f)
+                            lineTo(14f, 11f)
+                            lineTo(14.5f, 5f)
+                            cubicTo(14.5f, 2.7f, 17.5f, 3f, 17.5f, 5.5f)
+                            lineTo(17.5f, 12f)
+                            lineTo(18f, 8f)
+                            cubicTo(18f, 6f, 21f, 6f, 21f, 8.5f)
+                            lineTo(21f, 14f)
+                            cubicTo(21f, 21f, 13f, 24f, 8f, 20f)
+                        }, ink, style = stroke)
+                    }
+                }
             }
         }
-        Text(uiString(R.string.hud_render_thinking), color = ink.copy(alpha = .80f), maxLines = 1,
+        if (!symbolOnly) Text(toolString(label) + suffix, color = ink.copy(alpha = .80f), maxLines = 1,
             style = JsosHudTheme.typography.meta.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium))
     }
 }

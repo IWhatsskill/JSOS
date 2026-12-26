@@ -73,12 +73,15 @@ class HudInputRouter(
     private val onManualDarkChanged: (Boolean) -> Unit = {},
     private val onDarkVoice: () -> Unit = {},
     private val onTalkVisualEnabled: (Boolean) -> Unit = {},
+    private val onQuiet: (Int) -> Unit = {},
     private val onAppNoticesEnabled: (Boolean) -> Unit = {},
     private val onMeasurement: (String?) -> Unit = {},
     private val onUiLanguage: (String) -> Unit = {},
     private val onAppNoticeAction: (id: String, open: Boolean) -> Unit = { _, _ -> },
+    private val onReplyVisibility: (String, Boolean) -> Unit = { _, _ -> },
     private val readyHudPeer: () -> String? = { null },
     private val localHudSession: () -> String? = { null },
+    private val onDarkChoice: (com.jsos.core.protocol.DarkChoice) -> Unit = {},
 ) {
     fun handle(envelope: Envelope) {
         if (envelope.type != SurfaceTypes.HUD_INPUT) return
@@ -88,7 +91,20 @@ class HudInputRouter(
                     log("hud input malformed")
                     return
                 }
+        if (input.kind == HudInputKinds.DARK_CHOICE || input.darkChoice != null) {
+            if (input.kind == HudInputKinds.DARK_CHOICE && input.source == HudInputSources.HUD &&
+                input.prompt == null && input.noticeId == null && input.photoTarget == null && input.n == 0L
+            ) input.darkChoice?.let(onDarkChoice)
+            return
+        }
         log("hud input ${input.kind} from ${input.source}")
+        if (input.kind == HudInputKinds.REPLY_OPEN || input.kind == HudInputKinds.REPLY_STAY) {
+            val id = input.noticeId
+            if (input.source == HudInputSources.HUD && input.prompt == null && input.photoTarget == null &&
+                id != null && id.length == 36 && input.n == 0L
+            ) onReplyVisibility(id, input.kind == HudInputKinds.REPLY_OPEN)
+            return
+        }
         if (input.kind == HudInputKinds.APP_NOTICE_OPEN || input.kind == HudInputKinds.APP_NOTICE_DISMISS) {
             val id = input.noticeId
             if (input.source == HudInputSources.RING && id != null &&
@@ -276,8 +292,10 @@ class HudInputRouter(
                 onContinuousListen()
             }
             HudAction.VOICE_VIEW -> projection.toggleVoiceView()
+            HudAction.WORK_HISTORY -> projection.openList(HudList.WORK_HISTORY)
             HudAction.AR_TOOLS -> projection.openList(HudList.AR)
             HudAction.SIZE -> onDisplay(HudAction.SIZE)
+            HudAction.QUIET -> projection.openList(HudList.QUIET)
             HudAction.MEASUREMENTS -> projection.openList(HudList.MEASUREMENTS)
             HudAction.MORE -> projection.openList(HudList.OPTIONS)
             HudAction.COMMANDS -> projection.openList(HudList.COMMANDS)
@@ -327,6 +345,7 @@ class HudInputRouter(
         log("hud list ${row.action}")
         when (row.action) {
             // Settings that stay in their list, so the change shows at once.
+            HudAction.WORK_ITEM -> projection.backFromList()
             HudAction.TTS -> onTts()
             HudAction.TTS_SOURCE -> onTtsSource()
             HudAction.SEND_MODE -> onSendMode()
@@ -334,6 +353,10 @@ class HudInputRouter(
             HudAction.DARK_HUD_VOICE -> onDarkHudVoice()
             HudAction.SELECT_LANGUAGE -> onUiLanguage(row.value)
             HudAction.SELECT_MEASUREMENT -> onMeasurement(row.value.takeIf { it.isNotBlank() })
+            HudAction.QUIET_SET -> row.value.toIntOrNull()?.let { minutes ->
+                onQuiet(minutes)
+                projection.backFromList()
+            }
             HudAction.APP_NOTICES_ON -> onAppNoticesEnabled(true)
             HudAction.APP_NOTICES_OFF -> onAppNoticesEnabled(false)
             HudAction.TALK_VISUAL_ON -> onTalkVisualEnabled(true)
@@ -420,6 +443,10 @@ class HudInputRouter(
                 HudAction.TEXT_COMFORTABLE,
                 HudAction.TEXT_LARGE,
                 HudAction.OWN_MESSAGES,
+            HudAction.WORK_OFF,
+            HudAction.WORK_ICON,
+            HudAction.WORK_BRIEF,
+            HudAction.WORK_DETAIL,
             )
     }
 }

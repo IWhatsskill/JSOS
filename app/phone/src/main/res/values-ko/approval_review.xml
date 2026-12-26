@@ -1,0 +1,11 @@
+<resources>
+    <string name="hud_full_phone">요약됨 · Core에서 확인</string>
+    <string name="review_folder">폴더</string>
+    <string name="review_host">호스트</string>
+    <string name="review_agent">에이전트</string>
+    <string name="review_until">만료 시간</string>
+    <string name="review_title">요청 검토</string>
+    <string name="review_disabled">승인 불가</string>
+    <string name="review_scroll">끝까지 스크롤하세요</string>
+    <string name="review_error">결정 확인 실패</string>
+</resources>

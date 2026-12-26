@@ -1,0 +1,11 @@
+<resources>
+    <string name="hud_full_phone">Abreviado · ver Core</string>
+    <string name="review_folder">Pasta</string>
+    <string name="review_host">Servidor</string>
+    <string name="review_agent">Agente</string>
+    <string name="review_until">Expira</string>
+    <string name="review_title">Verificar pedido</string>
+    <string name="review_disabled">Permissão indisponível</string>
+    <string name="review_scroll">Role até o fim</string>
+    <string name="review_error">Decisão não confirmada</string>
+</resources>

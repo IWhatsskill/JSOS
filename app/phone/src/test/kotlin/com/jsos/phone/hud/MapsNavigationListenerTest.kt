@@ -18,7 +18,9 @@ import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Before
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -37,12 +39,18 @@ class MapsNavigationListenerTest {
     private val ready = MutableStateFlow(false)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
     private var current: HudNavigation? = null
+    private var routeActive = false
 
     @Before
     fun connect() {
         ShadowAlarmManager.setAutoSchedule(true)
         listener.onListenerConnected()
-        scope.launch { MapsNavigationListener.whileConnected(ready).collect { current = it } }
+        scope.launch {
+            MapsNavigationListener.routesWhileConnected(ready).collect {
+                current = it.step
+                routeActive = it.active
+            }
+        }
         ready.value = true
         shadowOf(Looper.getMainLooper()).idle()
     }
@@ -100,11 +108,13 @@ class MapsNavigationListenerTest {
         listener.onNotificationPosted(original)
         listener.onNotificationPosted(notification("120 m", "Route wird neu berechnet"))
         assertNull(current)
+        assertTrue(routeActive)
         listener.onNotificationPosted(replacement)
         listener.onNotificationRemoved(original)
         assertEquals(HudNavigation("200 ft · Turn left", "left", "200 ft"), current)
         listener.onNotificationRemoved(replacement)
         assertNull(current)
+        assertFalse(routeActive)
     }
 
     @Test
@@ -118,6 +128,7 @@ class MapsNavigationListenerTest {
         listener.onNotificationPosted(notification())
         listener.onListenerDisconnected()
         assertNull(current)
+        assertFalse(routeActive)
     }
 
     @Test

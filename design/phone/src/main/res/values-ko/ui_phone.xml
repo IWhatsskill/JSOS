@@ -237,4 +237,22 @@
     <string name="jsos_phone_hud_settings_summary">화면 깨우기, 밝기 및 알림</string>
     <string name="jsos_phone_appearance_settings_summary">테마, 언어 및 HUD</string>
     <string name="jsos_phone_permissions_and_diagnostics">권한 및 진단</string>
+    <string name="jsos_phone_steer_reply">답변 방향 지정</string>
+    <string name="jsos_phone_stop_reply">답변 중지</string>
+    <string name="jsos_phone_follow_up_queued">대기 중</string>
+    <string name="jsos_phone_follow_up_processing">처리 중</string>
+    <string name="jsos_phone_follow_up_checking">미확인</string>
+    <string name="jsos_phone_follow_up_failed">미완료</string>
+    <string name="jsos_phone_follow_up_answered">답변 완료</string>
+    <string name="jsos_phone_quiet">방해 금지</string>
+    <string name="jsos_phone_quiet_off">끄기</string>
+    <string name="jsos_phone_quiet_half">30분</string>
+    <string name="jsos_phone_quiet_one">1시간</string>
+    <string name="jsos_phone_quiet_two">2시간</string>
+    <string name="jsos_phone_quiet_always">직접 끌 때까지</string>
+    <string name="jsos_phone_quiet_until">%1$s까지</string>
+    <string name="jsos_phone_identity_locked">휴대전화 잠금을 해제하고 기기 ID를 다시 읽어 보세요.</string>
+    <string name="jsos_phone_repair_device">다시 연결</string>
+    <string name="jsos_phone_repair_info">Core가 ID를 다시 확인합니다. 읽지 못하면 암호화된 기존 ID를 따로 보관하고 새 ID를 만듭니다. 게이트웨이에서 다시 승인해야 할 수 있습니다. 설정은 유지됩니다.</string>
+    <string name="jsos_phone_repair_failed">복원하지 못했습니다. 휴대전화 잠금을 해제하고 다시 시도하세요.</string>
 </resources>

@@ -237,4 +237,22 @@
     <string name="jsos_phone_hud_settings_summary">Wake, brightness and notifications</string>
     <string name="jsos_phone_appearance_settings_summary">Theme, language and HUD</string>
     <string name="jsos_phone_permissions_and_diagnostics">Permissions and diagnostics</string>
+    <string name="jsos_phone_steer_reply">Steer reply</string>
+    <string name="jsos_phone_stop_reply">Stop reply</string>
+    <string name="jsos_phone_follow_up_queued">Queued</string>
+    <string name="jsos_phone_follow_up_processing">Processing</string>
+    <string name="jsos_phone_follow_up_checking">Unconfirmed</string>
+    <string name="jsos_phone_follow_up_failed">Not completed</string>
+    <string name="jsos_phone_follow_up_answered">Answered</string>
+    <string name="jsos_phone_quiet">Do not disturb</string>
+    <string name="jsos_phone_quiet_off">Off</string>
+    <string name="jsos_phone_quiet_half">30 minutes</string>
+    <string name="jsos_phone_quiet_one">1 hour</string>
+    <string name="jsos_phone_quiet_two">2 hours</string>
+    <string name="jsos_phone_quiet_always">Until turned off</string>
+    <string name="jsos_phone_quiet_until">Until %1$s</string>
+    <string name="jsos_phone_identity_locked">Unlock your phone and try reading the device identity again.</string>
+    <string name="jsos_phone_repair_device">Pair again</string>
+    <string name="jsos_phone_repair_info">Core will check the existing identity again. If it is still unreadable, Core keeps the encrypted record separately and creates a new device identity. You may need to approve this phone on the gateway again. Settings stay in place.</string>
+    <string name="jsos_phone_repair_failed">The device identity could not be restored. Unlock the phone and try again.</string>
 </resources>

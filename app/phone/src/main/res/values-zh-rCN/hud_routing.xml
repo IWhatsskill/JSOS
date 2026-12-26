@@ -1,0 +1,14 @@
+<resources>
+    <string name="hint_think">思考</string>
+    <string name="hint_fast">速度</string>
+    <string name="hint_show_model">显示模型</string>
+    <string name="hint_name_session">无匹配会话</string>
+    <string name="hint_session_conflict">多个会话匹配</string>
+    <string name="hint_opened">会话已打开</string>
+    <string name="hint_gateway_off">网关离线</string>
+    <string name="hint_no_slot">无可选槽位</string>
+    <string name="hint_view">HUD 视图</string>
+    <string name="hint_send_failure">发送未确认，请检查聊天</string>
+    <string name="hint_stop_unknown">停止未确认</string>
+    <string name="hint_photo_unsure">照片未确认，请检查草稿</string>
+</resources>

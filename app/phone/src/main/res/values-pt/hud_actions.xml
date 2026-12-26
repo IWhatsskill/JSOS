@@ -1,0 +1,20 @@
+<resources>
+    <string name="hint_retry_draft">Salve ou limpe o rascunho antes de tentar.</string>
+    <string name="hint_sending">Enviando. Rascunho salvo.</string>
+    <string name="hint_send_saved">Tente na conversa original.</string>
+    <string name="hint_app_name">Diga o nome do app</string>
+    <string name="hint_slot">Indique app e perfil</string>
+    <string name="hint_name_conflict">Vários apps correspondem</string>
+    <string name="hint_app_start">Abertura solicitada</string>
+    <string name="hint_no_panel">Sem conversa visível</string>
+    <string name="hint_end_read">Leitura encerrada</string>
+    <string name="hint_closed">JSOS fechado</string>
+    <string name="hint_live_on">Live Talk ativo</string>
+    <string name="hint_live_off">Live Talk desativado</string>
+    <string name="hint_no_sessions">Sem sessões</string>
+    <string name="hint_no_models">Sem modelos</string>
+    <string name="hint_gateway">Gateway alterado</string>
+    <string name="hint_changed">Conexão ou conversa alterada</string>
+    <string name="hint_saved_error">Salvo, aguardando os óculos</string>
+    <string name="hint_photo_unstaged">Conversa alterada ou limite de fotos</string>
+</resources>

@@ -1,0 +1,20 @@
+<resources>
+    <string name="hint_retry_draft">Keep or clear the draft before retrying.</string>
+    <string name="hint_sending">Sending. Draft saved.</string>
+    <string name="hint_send_saved">Send failed. Retry in the original chat.</string>
+    <string name="hint_app_name">Name the app</string>
+    <string name="hint_slot">Name the app and slot</string>
+    <string name="hint_name_conflict">More than one app matches</string>
+    <string name="hint_app_start">Launch requested</string>
+    <string name="hint_no_panel">No chat panel in view</string>
+    <string name="hint_end_read">Reading stopped</string>
+    <string name="hint_closed">JSOS closed</string>
+    <string name="hint_live_on">Live Talk active</string>
+    <string name="hint_live_off">Live Talk off</string>
+    <string name="hint_no_sessions">No sessions</string>
+    <string name="hint_no_models">No models</string>
+    <string name="hint_gateway">Gateway changed</string>
+    <string name="hint_changed">Connection or chat changed</string>
+    <string name="hint_saved_error">Saved, waiting for glasses</string>
+    <string name="hint_photo_unstaged">Chat changed or photo tray full</string>
+</resources>

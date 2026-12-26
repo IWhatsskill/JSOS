@@ -1,0 +1,21 @@
+<resources>
+    <string name="hint_connect_photo">Brille und Chat verbinden</string>
+    <string name="hint_taking">Foto wird aufgenommen …</string>
+    <string name="hint_busy">Kamera beschäftigt</string>
+    <string name="hint_capture_fail">Aufnahme fehlgeschlagen</string>
+    <string name="hint_photo_changed">Foto nach Chatwechsel abgebrochen</string>
+    <string name="hint_photo_fail">Foto nicht gesendet</string>
+    <string name="hint_sent">Foto zur Analyse gesendet</string>
+    <string name="hint_ready">Foto bereit</string>
+    <string name="hint_full">Fotoablage voll</string>
+    <string name="hint_requested">Foto angefordert</string>
+    <string name="hint_cam_off">Kamera nicht verbunden</string>
+    <string name="hint_hud_wait">HUD noch nicht bereit</string>
+    <string name="hint_card">Erst offene Frage beantworten</string>
+    <string name="hint_brightness">Helligkeit</string>
+    <string name="hint_saved">Zum Wecken gespeichert</string>
+    <string name="hint_applied">An Brille gesendet</string>
+    <string name="hint_missing">Nicht verfügbar</string>
+    <string name="hint_pin">Anpinnen angefordert</string>
+    <string name="hint_unpin">Lösen angefordert</string>
+</resources>

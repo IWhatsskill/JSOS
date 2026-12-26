@@ -77,4 +77,47 @@ class HudContinuousConversationTest {
         )
         assertEquals(listOf("Langer Satz"), drafts)
     }
+    @Test fun pauseResumeLongAnswerAndChangeOfOwner() = runTest {
+        val gate = kotlinx.coroutines.flow.MutableStateFlow(listeningGate(true, true, false))
+        val reasons = mutableListOf<ListeningEnd>()
+        var starts = 0
+        var live = 0
+        val job = launch {
+            guardListening(gate, { reasons.add(it) }) {
+                starts++
+                live++
+                try { awaitCancellation() } finally { live-- }
+            }
+        }
+        runCurrent()
+        testScheduler.advanceTimeBy(360_000)
+        assertEquals(1, live)
+        gate.value = listeningGate(true, true, true)
+        runCurrent()
+        assertEquals(0, live)
+        gate.value = ListeningGate.OPEN
+        runCurrent()
+        gate.value = listeningGate(true, false, false)
+        runCurrent()
+        assertEquals(0, live)
+        testScheduler.advanceTimeBy(10_000)
+        gate.value = ListeningGate.OPEN
+        runCurrent()
+        assertEquals(3, starts)
+        assertEquals(1, live)
+        gate.value = listeningGate(false, true, false)
+        runCurrent()
+        assertEquals(listOf(ListeningEnd.CHANGED), reasons)
+        assertEquals(0, live)
+        job.cancelAndJoin()
+    }
+
+    @Test fun longLinkLossEndsWithoutAnyFurtherCapture() = runTest {
+        val end = CompletableDeferred<ListeningEnd>()
+        val gate = kotlinx.coroutines.flow.MutableStateFlow(ListeningGate.LINK)
+        val job = launch { guardListening(gate, { end.complete(it) }) { error("mic") } }
+        testScheduler.advanceTimeBy(30_001)
+        assertEquals(ListeningEnd.LINK, end.await())
+        job.cancelAndJoin()
+    }
 }

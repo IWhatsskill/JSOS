@@ -1,0 +1,10 @@
+<resources>
+    <string name="listen_stop">聴き取りを終了</string>
+    <string name="listen_changed">チャットを変更</string>
+    <string name="listen_closed">HUDを終了</string>
+    <string name="listen_link">接続が切れました</string>
+    <string name="listen_mic">マイク利用不可</string>
+    <string name="listen_draft">下書きを確認</string>
+    <string name="listen_failed">要求に失敗</string>
+    <string name="listen_audio">音声使用中</string>
+</resources>

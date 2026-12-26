@@ -1,0 +1,22 @@
+<resources>
+    <string name="hint_queue">Coda illeggibile. Controlla prima di reinviare.</string>
+    <string name="hint_phone_voice">Voce del telefono</string>
+    <string name="hint_ring_search">Ricerca R08. Tienilo vicino.</string>
+    <string name="hint_ring_drop">Rimozione R08…</string>
+    <string name="hint_ring_fail">Rimozione non confermata</string>
+    <string name="hint_ring_done">R08 rimosso</string>
+    <string name="hint_dark_need">Attiva i comandi vocali</string>
+    <string name="hint_dark_ack">Verifica con l’anello</string>
+    <string name="hint_mic_check">Voce in pausa. Verifica il microfono.</string>
+    <string name="hint_unavailable">Non disponibile qui</string>
+    <string name="hint_connect">Collega prima la chat</string>
+    <string name="hint_mic_busy">Ferma il microfono attivo</string>
+    <string name="hint_draft">Invia o svuota la bozza</string>
+    <string name="hint_stop_menu">Ascolto attivo. Stop nel menu.</string>
+    <string name="hint_allow_mic">Abilita il microfono in Core</string>
+    <string name="hint_speech_missing">Riconoscimento non disponibile</string>
+    <string name="hint_speech_fail">Dettatura fallita</string>
+    <string name="hint_send_retry">Invio fallito. Controlla la chat.</string>
+    <string name="hint_live_fail">Errore Live Talk</string>
+    <string name="hint_audio_link">Verifica audio occhiali</string>
+</resources>

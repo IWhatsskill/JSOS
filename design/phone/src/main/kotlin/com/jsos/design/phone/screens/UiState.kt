@@ -55,6 +55,8 @@ data class ChatMessage(
     val streaming: Boolean = false,
     val id: String? = null,
     val sentAtMillis: Long? = null,
+    val delivery: String? = null,
+    val hasReplyImages: Boolean = false,
 )
 
 /**
@@ -182,6 +184,8 @@ data class GatewayFormState(
     val sessionList: String? = null,
     val alternateChatName: String? = null,
     val useChatAlias: Boolean = false,
+    val identityFailures: Int = 0,
+    val identityRepairFailed: Boolean = false,
 )
 
 /** How Core reaches the glasses; mirrors the transport's carrier kinds. */
@@ -221,6 +225,7 @@ data class HudLinkFormState(
     val deploymentMessage: String? = null,
     /** 2.x "Wake on Stream". */
     val wakeOnStream: Boolean = true,
+    val quietUntil: Long? = null,
     val darkHudVoice: Boolean = false,
     /** Display brightness 0..[brightnessMax] (direct link only); null hides the row. */
     val brightness: Int? = null,
@@ -359,6 +364,8 @@ data class ChatActions(
     val onSelectAgent: (String) -> Unit = {},
     /** Read this conversation's latest draft when a delayed screen snapshot arrives. */
     val latestComposerText: (() -> String)? = null,
+    val onSteer: () -> Unit = {},
+    val onStopReply: () -> Unit = {},
 )
 
 data class VoiceActions(
@@ -380,6 +387,7 @@ data class SettingsActions(
     val onRow: (String) -> Unit = {},
     val onRetryNow: () -> Unit = {},
     val onWakeOnStream: (Boolean) -> Unit = {},
+    val onQuiet: (Int) -> Unit = {},
     val onDarkHudVoice: (Boolean) -> Unit = {},
     val onBrightness: (Int) -> Unit = {},
     val onForget: () -> Unit = {},
@@ -406,4 +414,5 @@ data class SettingsActions(
     val onCancelInstallHud: () -> Unit = {},
     val onChatAlias: (Boolean) -> Unit = {},
     val onLanguage: (String) -> Unit = {},
+    val onRecoverDevice: () -> Unit = {},
 )

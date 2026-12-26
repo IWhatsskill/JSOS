@@ -43,6 +43,7 @@ class AgentWakeTest {
     @Test
     fun `text without a name and without an active session is a no match`() {
         val decision = AgentWake.route("wie spät ist es", sessions, null)
+assertEquals(AgentWake.Action.NoMatch, AgentWake.route("Mein Zug kommt", sessions, null).action)
 
         assertEquals(AgentWake.Action.NoMatch, decision.action)
         assertNull(decision.session)

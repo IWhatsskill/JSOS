@@ -1,0 +1,11 @@
+<resources>
+    <string name="hud_full_phone">Shortened · review in Core</string>
+    <string name="review_folder">Folder</string>
+    <string name="review_host">Host</string>
+    <string name="review_agent">Agent</string>
+    <string name="review_until">Expires</string>
+    <string name="review_title">Review request</string>
+    <string name="review_disabled">Approval unavailable</string>
+    <string name="review_scroll">Scroll to the end to review</string>
+    <string name="review_error">Decision not confirmed</string>
+</resources>

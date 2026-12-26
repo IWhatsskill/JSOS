@@ -16,6 +16,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -62,4 +64,40 @@ fun JsosTextField(
             },
         )
     }
+}
+
+@Composable
+fun CoreSearch(
+    value: String,
+    hint: String,
+    change: (String) -> Unit,
+) {
+    val c = JsosPhoneTheme.colors
+    val style = JsosPhoneTheme.typography.body
+    BasicTextField(
+        value = value,
+        onValueChange = change,
+        singleLine = true,
+        textStyle = style.copy(color = c.text),
+        cursorBrush = SolidColor(c.accent),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .background(c.cardAlt, RoundedCornerShape(28.dp))
+                .semantics { contentDescription = hint },
+        decorationBox = { inner ->
+            androidx.compose.foundation.layout.Row(
+                Modifier.defaultMinSize(minHeight = 48.dp).padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                androidx.compose.material3.Icon(com.jsos.design.icons.JsosIcons.Search, null, tint = c.mutedStrong)
+                Box(Modifier.weight(1f)) {
+                    if (value.isEmpty()) Text(hint, color = c.muted, style = style)
+                    inner()
+                }
+                if (value.isNotEmpty()) androidx.compose.material3.TextButton(onClick = { change("") }) { Text("×") }
+            }
+        },
+    )
 }

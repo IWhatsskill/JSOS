@@ -86,6 +86,14 @@ class TestRuntime(
     override val uiLanguage: StateFlow<String> = MutableStateFlow("en")
     override val deviceId: String = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
     override val clientVersion: String = "3.0.0-test"
+    override val identityReadFailures = MutableStateFlow(0)
+    var repairs = 0
+    override suspend fun recoverDeviceIdentity(): Boolean {
+        repairs++
+        identityReadFailures.value = 0
+        return true
+    }
+
     var connects = 0
     var disconnects = 0
 

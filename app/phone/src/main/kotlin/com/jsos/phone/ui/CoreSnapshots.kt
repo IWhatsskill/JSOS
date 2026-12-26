@@ -29,6 +29,7 @@ internal data class FeedSnapshot(
     val models: ModelOptions,
     /** Tool the agent is running ("exec"), from the gateway's agent events. */
     val task: String? = null,
+    val work: com.jsos.core.openclaw.WorkKind = com.jsos.core.openclaw.WorkKind.THINK,
 )
 
 internal fun OpenClawClient.linkSnapshots(
@@ -39,7 +40,9 @@ internal fun OpenClawClient.linkSnapshots(
     }
 
 internal fun OpenClawClient.feedSnapshots(): Flow<FeedSnapshot> =
-    combine(messages, agentActivity, modelOptions, agentTask, ::FeedSnapshot)
+    combine(messages, agentActivity, modelOptions, agentTask, toolRun) { rows, state, models, name, tools ->
+        FeedSnapshot(rows, state, models, name, com.jsos.core.openclaw.activeWork(name, tools))
+    }
 
 /** The link without the sessions hidden on this phone; the open session always stays. */
 internal fun LinkSnapshot.withoutHidden(hidden: Set<String>): LinkSnapshot =
@@ -60,7 +63,8 @@ internal fun OpenClawClient.linkNow(
     )
 
 internal fun OpenClawClient.feedNow(): FeedSnapshot =
-    FeedSnapshot(messages.value, agentActivity.value, modelOptions.value, agentTask.value)
+    FeedSnapshot(messages.value, agentActivity.value, modelOptions.value, agentTask.value,
+        com.jsos.core.openclaw.activeWork(agentTask.value, toolRun.value))
 
 /** "Idle", "Thinking", "Writing" or "Working · exec" for status rows and chips. */
 internal fun agentStatusLabel(

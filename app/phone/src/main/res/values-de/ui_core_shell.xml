@@ -62,7 +62,7 @@
     <string name="jsos_core_shell_navigation">Navigation</string>
     <string name="jsos_core_shell_new_address">Neue Adresse</string>
     <string name="jsos_core_shell_new_group">Neue Gruppe</string>
-    <string name="jsos_core_shell_new_session">Neue Sitzung</string>
+    <string name="jsos_core_shell_new_session">Neuer Chat</string>
     <string name="jsos_core_shell_no_active_session">Keine aktive Sitzung</string>
     <string name="jsos_core_shell_no_matching_sessions">Keine passenden Sitzungen</string>
     <string name="jsos_core_shell_no_patch_lines">Keine Patch-Zeilen übermittelt.</string>
@@ -90,9 +90,9 @@
     <string name="jsos_core_shell_save">Speichern</string>
     <string name="jsos_core_shell_scroll_down">Seite runter</string>
     <string name="jsos_core_shell_scroll_up">Seite hoch</string>
-    <string name="jsos_core_shell_search_sessions">Sitzung suchen</string>
+    <string name="jsos_core_shell_search_sessions">Chats suchen</string>
     <string name="jsos_core_shell_select_end_line">Jetzt Endzeile antippen</string>
-    <string name="jsos_core_shell_sessions">Sitzungen</string>
+    <string name="jsos_core_shell_sessions">Zuletzt</string>
     <string name="jsos_core_shell_share_tab">Tab in dieser Sitzung teilen</string>
     <string name="jsos_core_shell_shared_tab_image">Livebild des gemeinsamen Tabs</string>
     <string name="jsos_core_shell_show_less">Weniger anzeigen</string>
@@ -103,7 +103,7 @@
     <string name="jsos_core_shell_tab_in_session">Browser dieser Sitzung</string>
     <string name="jsos_core_shell_tabs">Tabs</string>
     <string name="jsos_core_shell_to_line">Bis Zeile …</string>
-    <string name="jsos_core_shell_tools">Werkzeuge</string>
+    <string name="jsos_core_shell_tools">Erweiterungen</string>
     <string name="jsos_core_shell_uncommitted">Uncommitted</string>
     <string name="jsos_core_shell_unpin">Anheften lösen</string>
     <string name="jsos_core_shell_weather_location">Standortwetter braucht den ungefähren Standort.</string>

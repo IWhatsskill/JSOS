@@ -1,0 +1,22 @@
+<resources>
+    <string name="hint_new">+ جديد</string>
+    <string name="hint_session">جلسة جديدة</string>
+    <string name="hint_show">إظهار الجلسة</string>
+    <string name="hint_hidden">عرض المخفي</string>
+    <string name="hint_exit">خروج من JSOS</string>
+    <string name="hint_again">انقر مرتين للخروج</string>
+    <string name="hint_cancel">أي حركة أخرى تلغي</string>
+    <string name="hint_list">اسحب · انقر · مرتان للرجوع</string>
+    <string name="hint_confirm">اسحب للقراءة · انقر للتأكيد</string>
+    <string name="hint_begin">بداية المحادثة</string>
+    <string name="hint_handoff">مشاركة المحادثة</string>
+    <string name="hint_stop">إيقاف</string>
+    <string name="hint_auto">تلقائي</string>
+    <string name="hint_ask">اسأل</string>
+    <string name="hint_notify">رسالة جديدة</string>
+    <string name="hint_from_agent">الوكيل</string>
+    <string name="hint_from_host">المضيف</string>
+    <string name="hint_from_dir">المجلد</string>
+    <string name="hint_review_wait">راجع في Core</string>
+    <string name="hint_reply_error">لم يتم تأكيد القرار</string>
+</resources>

@@ -1,0 +1,8 @@
+<resources>
+    <string name="reply_picture">Görsel %1$d</string>
+    <string name="reply_picture_loading">Görsel yükleniyor…</string>
+    <string name="reply_picture_retry">Görsel yok · Tekrar dene</string>
+    <string name="reply_picture_close">Kapat</string>
+    <string name="reply_picture_on_phone">Görsel · Core</string>
+    <string name="reply_picture_unavailable">Görsel kullanılamıyor</string>
+</resources>

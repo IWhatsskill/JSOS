@@ -78,13 +78,16 @@ class ChatViewModelTest {
             assertEquals("Typed on Pixel spoken words", client.messages.value.single { it.id == echoId }.content)
             assertEquals(null, runtime.phoneDictationPreview.state.value)
 
-            // The first reply is still active, so the second send cannot start yet.
+            // A follow-up can be sent while the first reply is active; a refusal restores the draft.
             vm.dictate()
             runtime.speech.deliver(SpeechResult.Text("spoken words"))
             withTimeout(5_000) { runtime.phoneDictationPreview.state.first { it?.text == "spoken words" } }
             vm.send()
-            withTimeout(5_000) { runtime.phoneDictationPreview.state.first { it?.text == "spoken words" } }
-            assertEquals("spoken words", vm.state.first { it.composerText == "spoken words" }.composerText)
+            val followUp = gateway.awaitRequest(Methods.CHAT_SEND)
+            val followUpId = followUp.getValue("id").jsonPrimitive.content
+            gateway.pushRaw("""{"type":"res","id":"$followUpId","ok":false,"error":{"code":"INVALID_REQUEST","message":"Rejected"}}""")
+            val failed = withTimeout(5_000) { vm.state.first { !it.sendPending && it.sendProblem != null } }
+            assertEquals("spoken words", failed.composerText)
             assertEquals(null, runtime.phoneDictationPreview.state.value?.localMessageId)
         }
 
@@ -170,6 +173,21 @@ class ChatViewModelTest {
     }
 
     @Test
+    fun imageHistoryHidesTheTransportLineInThePhoneBubble() = runBlocking<Unit> {
+        gateway.history = listOf(kotlinx.serialization.json.Json.parseToJsonElement(
+            """{"role":"assistant","id":"img","content":[{"type":"text","text":"Before.\n\nMEDIA:/example/sample.png\n\nAfter."},{"type":"image","artifactId":"sample"}]}""",
+        ).jsonObject)
+        runtime.saveSettings(GatewaySettings.forGateway(gateway))
+        val vm = ChatViewModel(runtime)
+        runtime.connect()
+        val bubble = withTimeout(5_000) {
+            vm.state.first { it.messages.any { row -> row.hasReplyImages } }.messages.first { it.hasReplyImages }
+        }
+        assertEquals("Before.\n\nAfter.", bubble.text)
+        assertTrue(bubble.hasReplyImages)
+    }
+
+    @Test
     fun `sending streams the reply into the feed and clears the composer`() =
         runBlocking<Unit> {
             runtime.saveSettings(GatewaySettings.forGateway(gateway))
@@ -211,6 +229,55 @@ class ChatViewModelTest {
             assertFalse(done.messages.last().streaming)
             assertFalse(done.hasOlder)
         }
+
+    @Test
+    fun steerSendsExactlyOnceAndTypedStopTargetsTheOriginalTurn() = runBlocking<Unit> {
+        runtime.saveSettings(GatewaySettings.forGateway(gateway))
+        val vm = ChatViewModel(runtime)
+        runtime.connect()
+        withTimeout(5_000) { vm.state.first { it.sessionReady && it.sessionKey != null } }
+        vm.setComposer("First")
+        vm.send()
+        withTimeout(5_000) { vm.state.first { !it.sessionReady && !it.sendPending && it.composerText.isEmpty() } }
+        gateway.pushChatEvent("run-1", "delta", "Reading")
+        withTimeout(5_000) { vm.state.first { it.messages.any { m -> m.text == "Reading" } } }
+        vm.setComposer("Adjust")
+        vm.send(steer = true)
+        withTimeout(5_000) { vm.state.first { !it.sendPending && it.messages.any { m -> m.text == "Adjust" } } }
+        assertEquals(2, gateway.chatSends.size)
+        assertEquals("steer", gateway.chatSends.last().getValue("queueMode").jsonPrimitive.content)
+        assertTrue(gateway.chatAborts.isEmpty())
+        vm.setComposer("/stop")
+        vm.send()
+        withTimeout(5_000) { vm.state.first { !it.sendPending && it.composerText.isEmpty() &&
+            (gateway.chatAborts.isNotEmpty() || gateway.chatSends.size > 2) } }
+        assertEquals(2, gateway.chatSends.size)
+        assertEquals("run-1", gateway.chatAborts.single().getValue("runId").jsonPrimitive.content)
+        assertTrue(vm.state.value.messages.none { it.text == "/stop" })
+        gateway.pushChatEvent("run-1", "aborted", "")
+        withTimeout(5_000) { vm.state.first { it.sessionReady } }
+    }
+
+    @Test
+    fun rejectedStopKeepsTheDraftAndDoesNotInterruptTheStream() = runBlocking<Unit> {
+        runtime.saveSettings(GatewaySettings.forGateway(gateway))
+        val vm = ChatViewModel(runtime)
+        runtime.connect()
+        withTimeout(5_000) { vm.state.first { it.sessionReady && it.sessionKey != null } }
+        vm.setComposer("First")
+        vm.send()
+        withTimeout(5_000) { vm.state.first { !it.sessionReady && !it.sendPending && it.composerText.isEmpty() } }
+        gateway.abortResult = false
+        vm.setComposer("/stop")
+        vm.send()
+        val state = withTimeout(5_000) { vm.state.first { !it.sendPending && it.sendProblem != null } }
+        assertEquals("/stop", state.composerText)
+        assertFalse(state.sessionReady)
+        assertEquals(1, gateway.chatAborts.size)
+        assertEquals(1, gateway.chatSends.size)
+        gateway.pushChatEvent("run-1", "final", "complete")
+        withTimeout(5_000) { vm.state.first { it.sessionReady && it.messages.any { m -> m.text == "complete" } } }
+    }
 
     @Test
     fun `slash commands are sent and rendered as commands`() =
@@ -495,4 +562,32 @@ class ChatViewModelTest {
             vm.dropPhoto()
             withTimeout(5_000) { vm.state.first { it.pendingPhotos == 0 } }
         }
+
+    @Test fun pendingQuestionDoesNotStealTheAssistantStreamingCursor() = runBlocking<Unit> {
+        val vm = ChatViewModel(runtime)
+        runtime.saveSettings(GatewaySettings.forGateway(gateway))
+        runtime.connect()
+        withTimeout(5_000) { vm.state.first { !it.offline && it.sessionReady } }
+        vm.setComposer("First")
+        vm.send()
+        withTimeout(5_000) { vm.state.first { it.composerText.isEmpty() && !it.sendPending } }
+        gateway.pushChatEvent("run-1", "delta", "Working")
+        withTimeout(5_000) { vm.state.first { state -> state.messages.any { it.text == "Working" && it.streaming } } }
+        vm.setComposer("Another question")
+        vm.send()
+        vm.send()
+        withTimeout(5_000) { vm.state.first { state -> state.messages.any { it.text == "Another question" } } }
+        gateway.pushChatEvent("run-1", "delta", "Working further")
+        val state = withTimeout(5_000) { vm.state.first { feed -> feed.messages.any { it.text == "Working further" } } }
+        assertTrue(state.messages.single { it.text == "Working further" }.streaming)
+        assertEquals("Queued", state.messages.single { it.text == "Another question" }.delivery)
+        vm.setComposer("Not submitted")
+        gateway.pushChatEvent("run-1", "final", "First answer")
+        gateway.pushChatEvent("run-2", "final", "Second answer")
+        val done = withTimeout(5_000) { vm.state.first { feed -> feed.messages.any { it.text == "Second answer" } } }
+        assertEquals("Not submitted", done.composerText)
+        assertEquals(2, gateway.chatSends.size)
+        assertEquals("followup", gateway.chatSends.last()["queueMode"]?.jsonPrimitive?.content)
+        assertEquals("Answered", done.messages.single { it.text == "Another question" }.delivery)
+    }
 }

@@ -1,0 +1,8 @@
+<resources>
+    <string name="hud_work_think">思考中</string>
+    <string name="hud_work_search">搜索中</string>
+    <string name="hud_work_read">阅读中</string>
+    <string name="hud_work_work">处理中</string>
+    <string name="hud_work_write">撰写中</string>
+    <string name="hud_work_wait">等待你回复</string>
+</resources>

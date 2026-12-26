@@ -10,8 +10,8 @@ android {
         // watch app carries Core's application id; the namespace stays com.jsos.watch.
         applicationId = "com.jsos.phone"
         // 3.0.0 -> 3_000_000: must stay above every JSOS 2.x code (2.0.0-rc1 shipped as 2000001).
-        versionCode = 3_000_065
-        versionName = "3.0.0-beta.2"
+        versionCode = 3_000_066
+        versionName = "3.0.0-beta.3"
     }
     buildFeatures {
         buildConfig = true

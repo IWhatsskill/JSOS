@@ -37,9 +37,43 @@ Find the **JSOS V2 Beta** pre-release on [GitHub Releases](https://github.com/IW
 </tr>
 </table>
 
-The images and video use the Android app screens with sample data.
+The screenshots and video show the Android apps with sample conversations.
 
 Pick your phone’s colors under **Core → Settings → Appearance → Color theme**. The Rokid HUD uses a monochrome display. [Compare Core themes and HUD views](docs/SHOWCASE.md#compare-core-color-themes)
+
+## While your agent is working
+
+You ask for a walking route. Halfway through the answer you remember you need to be back by noon. Type that in Core and tap **Steer reply** to add it to the request already in progress. If you also want to know when the train leaves, send that as a follow-up. It waits its turn.
+
+<table>
+<tr>
+<td align="center" width="48%"><img src="design/phone/src/test/roborazzi/com.jsos.design.phone.screens.ChatScreenScreenshotTest.steerDuringReply.png" alt="Core with a reply in progress, a queued question about a train and a new time constraint ready to send" width="285"></td>
+<td align="center" width="52%"><img src="design/hud/src/test/roborazzi/com.jsos.design.hud.render.HudDocumentRendererTest.rendersQuietHours.png" alt="Rokid HUD showing the Do not disturb durations with one hour in focus" width="380"></td>
+</tr>
+<tr>
+<td align="center">Steer the current reply or queue your next question.</td>
+<td align="center">Choose how long the glasses should stay quiet.</td>
+</tr>
+</table>
+
+Tap the moon in Core or open **Settings → Chat & notifications → Do not disturb** on the glasses. Pick a duration or leave it on until you turn it off. You can still open the conversation yourself.
+
+If you’re reading an older message when the answer comes in, Core keeps your place. Tap **New messages** to jump to the end. When you return to the chat after locking your phone, Core checks the conversation again.
+
+### See the work behind a reply
+
+Ask your agent for a chart. On the train, you can glance at the preview on your glasses. When you have your phone out, tap the chart in Core to see it full size. If a number looks off, expand **Tool activity** above the answer. Select a step to check the input and output your gateway shared.
+
+<table>
+<tr>
+<td align="center" width="46%"><img src="docs/images/v2-tool-activity.png" alt="Core showing a chart of weekday rides with the command and its output expanded" width="292"></td>
+<td align="center"><img src="docs/images/v2-image-reply.png" alt="The same weekly chart and one-sentence answer in the framed monochrome HUD" width="420"></td>
+</tr>
+</table>
+
+On the glasses, open **Work history** at the end of the chat tools. You’ll see what ran and how it went. Command lines and file paths stay on the phone. Choose how much appears during a reply under **Settings → Chat & notifications → Tool activity**.
+
+[Beta 3 notes](docs/BETA_3.md) · [Try the chat controls](docs/GETTING_STARTED.md#while-an-answer-is-coming-in) · [Compare the two HUD views](docs/SHOWCASE.md#read-a-chart-on-the-go)
 
 ## Work with OpenClaw, Codex, and Claude
 
@@ -73,7 +107,7 @@ Use the framed chat for a visible panel or **Open view** for text without the ou
 
 Sometimes your agent needs an answer before it can carry on. Open the **Ask User** card on the glasses, swipe to your choice, and tap the ring. Some questions also let you dictate an answer.
 
-If the agent needs permission to run an action, the **Approval** card shows what it wants to do. Read it and choose a response. Your gateway supplies the options, such as **Allow once** or **Deny**, and applies your decision.
+If the agent needs permission to run an action, the **Approval** card shows what it wants to do. Read it and choose a response. Your gateway supplies the options, such as **Allow once** or **Deny**, and applies your decision. If the HUD says **Shortened · review in Core**, read the full request on your phone before deciding.
 
 <table>
 <tr>

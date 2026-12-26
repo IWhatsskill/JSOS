@@ -1,0 +1,7 @@
+<resources>
+    <string name="storage_unreadable">Speicher nicht lesbar</string>
+    <string name="storage_start">Neu anfangen</string>
+    <string name="storage_keep">Den bisherigen Stand getrennt aufbewahren und leer anfangen? Bilder bleiben auf dem Gerät.</string>
+    <string name="storage_confirm">Aufbewahren und neu anfangen</string>
+    <string name="storage_retry">Speicher geändert oder nicht verfügbar. Ansicht neu öffnen.</string>
+</resources>

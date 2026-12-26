@@ -1,0 +1,20 @@
+<resources>
+    <string name="hint_retry_draft">احفظ المسودة أو امسحها قبل إعادة المحاولة.</string>
+    <string name="hint_sending">جارٍ الإرسال. حُفظت المسودة.</string>
+    <string name="hint_send_saved">أعد المحاولة في المحادثة الأصلية.</string>
+    <string name="hint_app_name">اذكر التطبيق</string>
+    <string name="hint_slot">اذكر التطبيق والخانة</string>
+    <string name="hint_name_conflict">هناك عدة تطبيقات مطابقة</string>
+    <string name="hint_app_start">طُلب فتح التطبيق</string>
+    <string name="hint_no_panel">لا تظهر محادثة</string>
+    <string name="hint_end_read">توقفت القراءة</string>
+    <string name="hint_closed">أُغلق JSOS</string>
+    <string name="hint_live_on">Live Talk نشط</string>
+    <string name="hint_live_off">Live Talk متوقف</string>
+    <string name="hint_no_sessions">لا جلسات</string>
+    <string name="hint_no_models">لا نماذج</string>
+    <string name="hint_gateway">تغيّرت البوابة</string>
+    <string name="hint_changed">تغير الاتصال أو المحادثة</string>
+    <string name="hint_saved_error">حُفظ، بانتظار النظارة</string>
+    <string name="hint_photo_unstaged">تغيرت المحادثة أو امتلأت الصور</string>
+</resources>

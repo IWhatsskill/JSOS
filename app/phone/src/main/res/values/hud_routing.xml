@@ -1,0 +1,14 @@
+<resources>
+    <string name="hint_think">Reasoning</string>
+    <string name="hint_fast">Speed</string>
+    <string name="hint_show_model">Show model</string>
+    <string name="hint_name_session">No matching session</string>
+    <string name="hint_session_conflict">Several sessions match</string>
+    <string name="hint_opened">Session opened</string>
+    <string name="hint_gateway_off">Gateway offline</string>
+    <string name="hint_no_slot">No slots here</string>
+    <string name="hint_view">HUD view</string>
+    <string name="hint_send_failure">Delivery unconfirmed. Check chat.</string>
+    <string name="hint_stop_unknown">Stop unconfirmed</string>
+    <string name="hint_photo_unsure">Photo unconfirmed. Check draft.</string>
+</resources>

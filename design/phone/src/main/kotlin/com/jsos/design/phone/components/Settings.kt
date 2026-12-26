@@ -1,8 +1,5 @@
 package com.jsos.design.phone.components
 
-import com.jsos.design.localization.uiString
-import com.jsos.design.phone.R
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,7 +10,6 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,8 +23,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.jsos.design.icons.JsosIcons
-import com.jsos.design.phone.JsosPhoneSpacing
+import com.jsos.design.localization.uiString
 import com.jsos.design.phone.JsosPhoneTheme
+import com.jsos.design.phone.R
 import com.jsos.design.phone.screens.GatewayFormState
 import com.jsos.design.phone.screens.HudCarrier
 import com.jsos.design.phone.screens.HudLinkFormState
@@ -51,7 +48,16 @@ fun SettingsRow(
     val t = JsosPhoneTheme.typography
     JsosCard(
         emphasized = row.emphasized,
-        modifier = Modifier.defaultMinSize(minHeight = 68.dp).then(if (onClick == null) Modifier else Modifier.clickable(onClick = onClick)),
+        modifier =
+            Modifier.defaultMinSize(minHeight = 68.dp).then(
+                if (onClick ==
+                    null
+                ) {
+                    Modifier
+                } else {
+                    Modifier.clickable(onClick = onClick)
+                },
+            ),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -61,7 +67,7 @@ fun SettingsRow(
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
                     row.section,
-                    style = t.monoMeta.copy(letterSpacing = t.sectionLabel.letterSpacing),
+                    style = t.bodySmall.copy(letterSpacing = t.sectionLabel.letterSpacing),
                     color = c.accentInk,
                 )
                 Text(row.title, style = t.cardTitle.copy(fontSize = t.primaryButton.fontSize), color = c.text)
@@ -91,24 +97,31 @@ fun HudLinkCard(
 ) {
     val c = JsosPhoneTheme.colors
     val t = JsosPhoneTheme.typography
-    JsosCard(emphasized = true) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(
-                    uiString(R.string.jsos_phone_hud_link),
-                    style = t.monoMeta.copy(letterSpacing = t.sectionLabel.letterSpacing),
-                    color = c.accentInk,
-                )
-                Text(uiString(R.string.jsos_phone_rokid_glasses), style = t.cardTitle.copy(fontSize = t.primaryButton.fontSize), color = c.text)
+    Column(Modifier.fillMaxWidth()) {
+        val german =
+            com.jsos.design.localization
+                .uiLocale()
+                .language == "de"
+        val status =
+            when (form.status) {
+                "ONLINE" -> uiString(R.string.jsos_phone_online)
+                "OFFLINE" -> uiString(R.string.jsos_phone_offline)
+                else -> form.status
             }
-            ReadyChip(label = form.status, tone = form.tone)
-        }
-        Column(modifier = Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(form.detail, style = t.monoMeta, color = c.muted)
+        OptionRow(uiString(R.string.jsos_phone_rokid_glasses), JsosIcons.Hud, status)
+        Column(modifier = Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            val detail =
+                if (german) {
+                    form.detail
+                        .replace("not connected", "nicht verbunden")
+                        .replace("CXR-M direct", "CXR-M direkt")
+                        .replace("retry in", "neuer Versuch in")
+                        .replace("attempt ", "Versuch ")
+                } else {
+                    form.detail
+                }
+            Text(detail, style = t.bodySmall, color = c.mutedStrong)
+            androidx.compose.material3.HorizontalDivider(color = c.borderSubtle)
             if (form.editingKeys) {
                 // Both keys stay masked while typing; SHOW reveals them on purpose only.
                 JsosTextField(
@@ -127,9 +140,20 @@ fun HudLinkCard(
                     secret = !form.keysRevealed,
                     keyboardType = KeyboardType.Password,
                 )
-                FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     PillButton(
-                        label = if (form.keysRevealed) uiString(R.string.jsos_phone_hide) else uiString(R.string.jsos_phone_show),
+                        label =
+                            if (form.keysRevealed) {
+                                uiString(
+                                    R.string.jsos_phone_hide,
+                                )
+                            } else {
+                                uiString(R.string.jsos_phone_show)
+                            },
                         onClick = actions.onToggleKeysVisible,
                     )
                     PillButton(
@@ -137,7 +161,12 @@ fun HudLinkCard(
                         selected = true,
                         onClick = actions.onSaveCredentials,
                     )
-                    if (form.credentialsSaved) PillButton(label = uiString(R.string.jsos_phone_cancel), onClick = actions.onCancelKeys)
+                    if (form.credentialsSaved) {
+                        PillButton(
+                            label = uiString(R.string.jsos_phone_cancel),
+                            onClick = actions.onCancelKeys,
+                        )
+                    }
                 }
             } else {
                 Row(
@@ -147,7 +176,7 @@ fun HudLinkCard(
                 ) {
                     Text(
                         uiString(R.string.jsos_phone_saved_keys),
-                        style = t.monoMeta,
+                        style = t.bodySmall,
                         color = c.muted,
                         modifier = Modifier.weight(1f),
                     )
@@ -157,14 +186,35 @@ fun HudLinkCard(
             ChoiceField(
                 label = uiString(R.string.jsos_phone_connection),
                 value = form.carrier.name,
-                options = HudCarrier.entries.map { VoiceOption(it.name, it.label) },
+                options =
+                    HudCarrier.entries.map {
+                        VoiceOption(
+                            it.name,
+                            if (!german) {
+                                it.label
+                            } else if (it ==
+                                HudCarrier.Direct
+                            ) {
+                                "Direkt"
+                            } else {
+                                "Hi Rokid"
+                            },
+                        )
+                    },
                 onSelect = { id -> HudCarrier.entries.firstOrNull { it.name == id }?.let(actions.onCarrier) },
             )
             when (form.carrier) {
                 HudCarrier.Direct -> {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         PillButton(
-                            label = if (form.scanning) uiString(R.string.jsos_phone_stop_scan) else uiString(R.string.jsos_phone_scan),
+                            label =
+                                if (form.scanning) {
+                                    uiString(
+                                        R.string.jsos_phone_stop_scan,
+                                    )
+                                } else {
+                                    uiString(R.string.jsos_phone_scan)
+                                },
                             modifier = Modifier.weight(1f),
                             selected = !form.scanning,
                             onClick = if (form.scanning) actions.onStopScan else actions.onScan,
@@ -186,55 +236,65 @@ fun HudLinkCard(
                     }
                 }
                 HudCarrier.HiRokid ->
-                    PillButton(
-                        label = if (form.hiRokidInstalled) uiString(R.string.jsos_phone_authorize_hirokid) else uiString(R.string.jsos_phone_hiroki_not_installed),
-                        modifier = Modifier.fillMaxWidth(),
-                        selected = form.hiRokidInstalled,
-                        onClick = { if (form.hiRokidInstalled) actions.onHiRokid() },
-                    )
+                    if (form.hiRokidInstalled) {
+                        OptionRow(
+                            uiString(R.string.jsos_phone_authorize_hirokid),
+                            JsosIcons.Link,
+                            action = actions.onHiRokid,
+                        )
+                    } else {
+                        OptionRow(uiString(R.string.jsos_phone_hiroki_not_installed), JsosIcons.Link)
+                    }
             }
             if (form.canDeploy || form.deploying) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PillButton(
-                        label = uiString(R.string.jsos_phone_start_hud),
-                        modifier = Modifier.weight(1f),
-                        onClick = actions.onStartHud,
-                    )
-                    PillButton(
-                        label = if (form.deploying) uiString(R.string.jsos_phone_stop_waiting) else uiString(R.string.jsos_phone_install_hud),
-                        modifier = Modifier.weight(1f),
-                        onClick = if (form.deploying) actions.onCancelInstallHud else actions.onInstallHud,
-                    )
-                }
+                OptionRow(uiString(R.string.jsos_phone_start_hud), JsosIcons.Power, action = actions.onStartHud)
+                OptionRow(
+                    if (form.deploying) {
+                        uiString(
+                            R.string.jsos_phone_stop_waiting,
+                        )
+                    } else {
+                        uiString(R.string.jsos_phone_install_hud)
+                    },
+                    JsosIcons.Layers,
+                    action = if (form.deploying) actions.onCancelInstallHud else actions.onInstallHud,
+                )
             } else {
                 HudActionAvailability(
                     title = uiString(R.string.jsos_phone_hud_deployment_actions),
-                    reason = uiString(
-                        when {
-                            form.carrier == HudCarrier.Direct -> R.string.jsos_phone_hud_deploy_use_hi_rokid
-                            !form.hiRokidInstalled -> R.string.jsos_phone_hud_deploy_install_hi_rokid
-                            else -> R.string.jsos_phone_hud_deploy_connect_hi_rokid
-                        },
-                    ),
+                    reason =
+                        uiString(
+                            when {
+                                form.carrier == HudCarrier.Direct -> R.string.jsos_phone_hud_deploy_use_hi_rokid
+                                !form.hiRokidInstalled -> R.string.jsos_phone_hud_deploy_install_hi_rokid
+                                else -> R.string.jsos_phone_hud_deploy_connect_hi_rokid
+                            },
+                        ),
                 )
             }
-            form.deploymentMessage?.let { Text(it, color = JsosPhoneTheme.colors.text, style = JsosPhoneTheme.typography.bodySmall) }
-            PillButton(
-                label = uiString(R.string.jsos_phone_setting_with_state, uiString(R.string.jsos_phone_wake_on_stream), if (form.wakeOnStream) uiString(R.string.jsos_phone_on) else uiString(R.string.jsos_phone_off)),
-                modifier = Modifier.fillMaxWidth(),
-                selected = form.wakeOnStream,
-                onClick = { actions.onWakeOnStream(!form.wakeOnStream) },
-            )
-            PillButton(
-                label = uiString(R.string.jsos_phone_setting_with_state, uiString(R.string.jsos_phone_dark_hud_voice), if (form.darkHudVoice) uiString(R.string.jsos_phone_on) else uiString(R.string.jsos_phone_off)),
-                modifier = Modifier.fillMaxWidth(),
-                selected = form.darkHudVoice,
-                onClick = { actions.onDarkHudVoice(!form.darkHudVoice) },
-            )
+            form.deploymentMessage?.let {
+                Text(it, color = JsosPhoneTheme.colors.text, style = JsosPhoneTheme.typography.bodySmall)
+            }
+            androidx.compose.material3.HorizontalDivider(color = c.borderSubtle)
+            form.quietUntil?.let { until ->
+                var quietMenu by remember { mutableStateOf(false) }
+                OptionRow(
+                    uiString(R.string.jsos_phone_quiet),
+                    JsosIcons.Quiet,
+                    com.jsos.design.phone.screens.quietSummary(until),
+                ) { quietMenu = true }
+                com.jsos.design.phone.screens.QuietSheet(quietMenu, until, { quietMenu = false }, actions.onQuiet)
+            }
+            OptionRow(uiString(R.string.jsos_phone_wake_on_stream), JsosIcons.Settings, checked = form.wakeOnStream) {
+                actions.onWakeOnStream(!form.wakeOnStream)
+            }
+            OptionRow(uiString(R.string.jsos_phone_dark_hud_voice), JsosIcons.Mic, checked = form.darkHudVoice) {
+                actions.onDarkHudVoice(!form.darkHudVoice)
+            }
             if (form.darkHudVoice) {
                 Text(
                     uiString(R.string.jsos_phone_dark_hud_hint),
-                    style = t.monoMeta,
+                    style = t.bodySmall,
                     color = c.muted,
                 )
             }
@@ -247,24 +307,35 @@ fun HudLinkCard(
                 )
             } ?: HudActionAvailability(
                 title = uiString(R.string.jsos_phone_brightness),
-                reason = uiString(
-                    if (form.carrier == HudCarrier.HiRokid) R.string.jsos_phone_hud_brightness_use_direct
-                    else R.string.jsos_phone_hud_brightness_no_value,
-                ),
+                reason =
+                    uiString(
+                        if (form.carrier == HudCarrier.HiRokid) {
+                            R.string.jsos_phone_hud_brightness_use_direct
+                        } else {
+                            R.string.jsos_phone_hud_brightness_no_value
+                        },
+                    ),
             )
             if (form.connected) {
-                PillButton(
-                    label = uiString(R.string.jsos_phone_disconnect),
-                    modifier = Modifier.fillMaxWidth(),
-                    destructive = true,
-                    onClick = actions.onHudDisconnect,
+                OptionRow(
+                    uiString(R.string.jsos_phone_disconnect),
+                    JsosIcons.Link,
+                    danger = true,
+                    action = actions.onHudDisconnect,
                 )
             }
             if (form.canForget) {
                 // 2.x asks first ("Clear pairing data?"); here the second tap confirms.
                 var confirm by remember { mutableStateOf(false) }
                 PillButton(
-                    label = if (confirm) uiString(R.string.jsos_phone_tap_again_forget) else uiString(R.string.jsos_phone_forget_glasses),
+                    label =
+                        if (confirm) {
+                            uiString(
+                                R.string.jsos_phone_tap_again_forget,
+                            )
+                        } else {
+                            uiString(R.string.jsos_phone_forget_glasses)
+                        },
                     modifier = Modifier.fillMaxWidth(),
                     destructive = true,
                     onClick = {
@@ -275,10 +346,14 @@ fun HudLinkCard(
             } else {
                 HudActionAvailability(
                     title = uiString(R.string.jsos_phone_forget_glasses),
-                    reason = uiString(
-                        if (form.carrier == HudCarrier.HiRokid) R.string.jsos_phone_hud_forget_use_direct
-                        else R.string.jsos_phone_hud_no_direct_pairing,
-                    ),
+                    reason =
+                        uiString(
+                            if (form.carrier == HudCarrier.HiRokid) {
+                                R.string.jsos_phone_hud_forget_use_direct
+                            } else {
+                                R.string.jsos_phone_hud_no_direct_pairing
+                            },
+                        ),
                 )
             }
         }
@@ -286,7 +361,10 @@ fun HudLinkCard(
 }
 
 @Composable
-private fun HudActionAvailability(title: String, reason: String) {
+private fun HudActionAvailability(
+    title: String,
+    reason: String,
+) {
     val colors = JsosPhoneTheme.colors
     val typography = JsosPhoneTheme.typography
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -307,12 +385,22 @@ fun ReplyModeCard(
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
                 uiString(R.string.jsos_phone_replies),
-                style = t.monoMeta.copy(letterSpacing = t.sectionLabel.letterSpacing),
+                style = t.bodySmall.copy(letterSpacing = t.sectionLabel.letterSpacing),
                 color = c.accentInk,
             )
-            Text(uiString(R.string.jsos_phone_agent_replies), style = t.cardTitle.copy(fontSize = t.primaryButton.fontSize), color = c.text)
             Text(
-                if (mode == ReplyMode.Speak) uiString(R.string.jsos_phone_text_plus_audio) else uiString(R.string.jsos_phone_text_only),
+                uiString(R.string.jsos_phone_agent_replies),
+                style = t.cardTitle.copy(fontSize = t.primaryButton.fontSize),
+                color = c.text,
+            )
+            Text(
+                if (mode ==
+                    ReplyMode.Speak
+                ) {
+                    uiString(R.string.jsos_phone_text_plus_audio)
+                } else {
+                    uiString(R.string.jsos_phone_text_only)
+                },
                 style = t.monoChip.copy(fontWeight = FontWeight.Normal),
                 color = c.muted,
             )
@@ -320,7 +408,11 @@ fun ReplyModeCard(
         ChoiceField(
             label = uiString(R.string.jsos_phone_replies),
             value = mode.name,
-            options = listOf(VoiceOption(ReplyMode.Text.name, uiString(R.string.jsos_phone_text_only)), VoiceOption(ReplyMode.Speak.name, uiString(R.string.jsos_phone_text_voice))),
+            options =
+                listOf(
+                    VoiceOption(ReplyMode.Text.name, uiString(R.string.jsos_phone_text_only)),
+                    VoiceOption(ReplyMode.Speak.name, uiString(R.string.jsos_phone_text_voice)),
+                ),
             onSelect = { id -> ReplyMode.entries.firstOrNull { it.name == id }?.let(onSelect) },
         )
     }
@@ -334,7 +426,7 @@ fun GatewayLinkCard(
 ) {
     val c = JsosPhoneTheme.colors
     val t = JsosPhoneTheme.typography
-    JsosCard(emphasized = true) {
+    JsosCard(emphasized = false) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -343,10 +435,14 @@ fun GatewayLinkCard(
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
                     uiString(R.string.jsos_phone_system_link),
-                    style = t.monoMeta.copy(letterSpacing = t.sectionLabel.letterSpacing),
+                    style = t.bodySmall.copy(letterSpacing = t.sectionLabel.letterSpacing),
                     color = c.accentInk,
                 )
-                Text(uiString(R.string.jsos_phone_openclaw_gateway), style = t.cardTitle.copy(fontSize = t.primaryButton.fontSize), color = c.text)
+                Text(
+                    uiString(R.string.jsos_phone_openclaw_gateway),
+                    style = t.cardTitle.copy(fontSize = t.primaryButton.fontSize),
+                    color = c.text,
+                )
             }
             ReadyChip(label = form.status, tone = form.tone)
         }
@@ -370,20 +466,60 @@ fun GatewayLinkCard(
                 ChoiceField(
                     label = uiString(R.string.jsos_phone_chat_names),
                     value = if (form.useChatAlias) "alias" else "gateway",
-                    options = listOf(VoiceOption("gateway", uiString(R.string.jsos_phone_from_gateway)), VoiceOption("alias", alternate)),
+                    options =
+                        listOf(
+                            VoiceOption("gateway", uiString(R.string.jsos_phone_from_gateway)),
+                            VoiceOption("alias", alternate),
+                        ),
                     onSelect = { actions.onChatAlias(it == "alias") },
                 )
             }
-            Text(uiString(R.string.jsos_phone_device_transport, form.deviceId, form.transport), style = t.monoMeta, color = c.muted)
+            Text(
+                uiString(R.string.jsos_phone_device_transport, form.deviceId, form.transport),
+                style = t.bodySmall,
+                color = c.muted,
+            )
+            if (form.identityFailures != 0) {
+                Text(
+                    uiString(if (form.identityRepairFailed) R.string.jsos_phone_repair_failed else R.string.jsos_phone_identity_locked),
+                    style = t.bodySmall,
+                    color = c.warnInk,
+                )
+                PillButton(label = uiString(R.string.jsos_phone_retry_now), onClick = actions.onRetryNow)
+                if (form.identityFailures >= 2) {
+                    var confirmIdentity by remember(form.deviceId) { mutableStateOf(false) }
+                    val repair = uiString(R.string.jsos_phone_repair_device)
+                    PillButton(label = repair, destructive = true, onClick = { confirmIdentity = true })
+                    if (confirmIdentity) {
+                        androidx.compose.material3.AlertDialog(
+                            onDismissRequest = { confirmIdentity = false },
+                            title = { Text(repair, color = c.text) },
+                            text = { Text(uiString(R.string.jsos_phone_repair_info), color = c.text) },
+                            containerColor = c.card,
+                            confirmButton = {
+                                PillButton(label = repair, destructive = true, onClick = {
+                                    confirmIdentity = false
+                                    actions.onRecoverDevice()
+                                })
+                            },
+                            dismissButton = {
+                                PillButton(label = uiString(R.string.jsos_phone_cancel), onClick = { confirmIdentity = false })
+                            },
+                        )
+                    }
+                }
+            }
             // A refused list keeps the old one on screen; this says why (2.x).
-            form.sessionList?.let { reason -> Text(uiString(R.string.jsos_phone_session_list, reason), style = t.monoMeta, color = c.warnInk) }
+            form.sessionList?.let { reason ->
+                Text(uiString(R.string.jsos_phone_session_list, reason), style = t.bodySmall, color = c.warnInk)
+            }
             form.retry?.let { retry ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(retry, style = t.monoMeta, color = c.muted, modifier = Modifier.weight(1f))
+                    Text(retry, style = t.bodySmall, color = c.muted, modifier = Modifier.weight(1f))
                     PillButton(label = uiString(R.string.jsos_phone_retry_now), onClick = actions.onRetryNow)
                 }
             }
@@ -395,7 +531,11 @@ fun GatewayLinkCard(
                     onClick = actions.onSave,
                 )
                 if (form.connected) {
-                    PillButton(label = uiString(R.string.jsos_phone_disconnect), destructive = true, onClick = actions.onDisconnect)
+                    PillButton(
+                        label = uiString(R.string.jsos_phone_disconnect),
+                        destructive = true,
+                        onClick = actions.onDisconnect,
+                    )
                 }
             }
         }
@@ -417,10 +557,14 @@ fun VoiceCard(
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
                 uiString(R.string.jsos_phone_voice_caps),
-                style = t.monoMeta.copy(letterSpacing = t.sectionLabel.letterSpacing),
+                style = t.bodySmall.copy(letterSpacing = t.sectionLabel.letterSpacing),
                 color = c.accentInk,
             )
-            Text(uiString(R.string.jsos_phone_reading_voice), style = t.cardTitle.copy(fontSize = t.primaryButton.fontSize), color = c.text)
+            Text(
+                uiString(R.string.jsos_phone_reading_voice),
+                style = t.cardTitle.copy(fontSize = t.primaryButton.fontSize),
+                color = c.text,
+            )
             Text(form.status, style = t.monoChip.copy(fontWeight = FontWeight.Normal), color = c.muted)
         }
         ChoiceField(
@@ -437,12 +581,24 @@ fun VoiceCard(
             ) {
                 if (form.outputs.isNotEmpty()) {
                     Box(modifier = Modifier.weight(1f)) {
-                        ChoiceField(uiString(R.string.jsos_phone_output), form.output, form.outputs.map { VoiceOption(it, it) }, actions.onOutput)
+                        ChoiceField(
+                            uiString(R.string.jsos_phone_output),
+                            form.output,
+                            form.outputs.map {
+                                VoiceOption(it, it)
+                            },
+                            actions.onOutput,
+                        )
                     }
                 }
                 if (form.speeds.isNotEmpty()) {
                     Box(modifier = Modifier.weight(1f)) {
-                        ChoiceField(uiString(R.string.jsos_phone_speed), form.speed, form.speeds.map { VoiceOption(it, it) }, actions.onSpeed)
+                        ChoiceField(
+                            uiString(R.string.jsos_phone_speed),
+                            form.speed,
+                            form.speeds.map { VoiceOption(it, it) },
+                            actions.onSpeed,
+                        )
                     }
                 }
             }
@@ -453,7 +609,14 @@ fun VoiceCard(
                     value = form.apiKey,
                     onValueChange = actions.onKeyChange,
                     label = uiString(R.string.jsos_phone_api_key),
-                    placeholder = if (form.keyStored) uiString(R.string.jsos_phone_stored_key) else uiString(R.string.jsos_phone_provider_key, form.provider.title),
+                    placeholder =
+                        if (form.keyStored) {
+                            uiString(
+                                R.string.jsos_phone_stored_key,
+                            )
+                        } else {
+                            uiString(R.string.jsos_phone_provider_key, form.provider.title)
+                        },
                     secret = true,
                     keyboardType = KeyboardType.Password,
                 )
@@ -474,7 +637,12 @@ fun VoiceCard(
                     )
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (form.canLoadVoices) PillButton(label = uiString(R.string.jsos_phone_load_voices), onClick = actions.onLoadVoices)
+                    if (form.canLoadVoices) {
+                        PillButton(
+                            label = uiString(R.string.jsos_phone_load_voices),
+                            onClick = actions.onLoadVoices,
+                        )
+                    }
                     PillButton(
                         label = uiString(R.string.jsos_phone_save),
                         modifier = Modifier.weight(1f),
@@ -509,10 +677,14 @@ fun RecognitionCard(
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
                 uiString(R.string.jsos_phone_recognition_caps),
-                style = t.monoMeta.copy(letterSpacing = t.sectionLabel.letterSpacing),
+                style = t.bodySmall.copy(letterSpacing = t.sectionLabel.letterSpacing),
                 color = c.accentInk,
             )
-            Text(uiString(R.string.jsos_phone_speech_to_text), style = t.cardTitle.copy(fontSize = t.primaryButton.fontSize), color = c.text)
+            Text(
+                uiString(R.string.jsos_phone_speech_to_text),
+                style = t.cardTitle.copy(fontSize = t.primaryButton.fontSize),
+                color = c.text,
+            )
             Text(form.status, style = t.monoChip.copy(fontWeight = FontWeight.Normal), color = c.muted)
         }
         ChoiceField(uiString(R.string.jsos_phone_provider), form.choice, form.options, actions.onChoice)
@@ -522,7 +694,14 @@ fun RecognitionCard(
                     value = form.apiKey,
                     onValueChange = actions.onKeyChange,
                     label = uiString(R.string.jsos_phone_api_key),
-                    placeholder = if (form.keyStored) uiString(R.string.jsos_phone_stored_key) else uiString(R.string.jsos_phone_provider_key, form.keyFor),
+                    placeholder =
+                        if (form.keyStored) {
+                            uiString(
+                                R.string.jsos_phone_stored_key,
+                            )
+                        } else {
+                            uiString(R.string.jsos_phone_provider_key, form.keyFor)
+                        },
                     secret = true,
                     keyboardType = KeyboardType.Password,
                 )
@@ -551,42 +730,19 @@ internal fun ChoiceField(
     options: List<VoiceOption>,
     onSelect: (String) -> Unit,
 ) {
-    val c = JsosPhoneTheme.colors
-    val t = JsosPhoneTheme.typography
-    var open by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(JsosPhoneSpacing.panelRadius)
-    Box {
-        Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = 44.dp)
-                    .border(1.dp, c.border, shape)
-                    .clickable { open = true }
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text(label, style = t.monoLabel.copy(fontSize = t.monoMeta.fontSize), color = c.muted)
-            Text(
-                options.firstOrNull { it.id == value }?.name ?: value.ifBlank { uiString(R.string.jsos_phone_select) },
-                style = t.body,
-                color = c.text,
-                modifier = Modifier.weight(1f),
-            )
-            Icon(JsosIcons.ChevronDown, contentDescription = null, tint = c.muted, modifier = Modifier.size(18.dp))
-        }
-        if (open) {
-            DeckChoiceSheet(
-                title = label,
-                choices = options.map { DeckChoice(id = it.id, label = it.name, detail = it.detail, selected = it.id == value) },
-                onDismiss = { open = false },
-                onSelect = { id ->
-                    open = false
-                    onSelect(id)
-                },
-                searchable = options.size > 7,
-            )
-        }
-    }
+    DeckChoiceField(
+        title = label,
+        choices =
+            options.map {
+                DeckChoice(
+                    id = it.id,
+                    label = it.name,
+                    detail = it.detail,
+                    selected = it.id == value,
+                )
+            },
+        placeholder = value.ifBlank { uiString(R.string.jsos_phone_select) },
+        searchable = options.size > 7,
+        onSelect = onSelect,
+    )
 }

@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.core.content.edit
 import com.jsos.core.hud.document.HudLayouts
 import com.jsos.core.hud.document.HudMenuStyles
+import com.jsos.core.hud.document.HudWorkMode
 import com.jsos.core.hud.document.ViewCompactTextSize
 import com.jsos.core.hud.document.ViewPosition
 import com.jsos.core.hud.document.ViewSize
@@ -23,6 +24,7 @@ class HudDisplayStore(
                 size = enumOr(prefs.getString(KEY_SIZE, ViewSize.COMPACT.name), ViewSize.NORMAL),
                 position = enumOr(prefs.getString(KEY_POSITION, null), ViewPosition.FULL),
                 showOwn = prefs.getBoolean(KEY_SHOW_OWN, true),
+                workMode = enumOr(prefs.getString(KEY_WORK_MODE, null), HudWorkMode.BRIEF),
                 layout = HudLayouts.normalize(prefs.getString(KEY_LAYOUT, HudLayouts.ROKID_CHAT)),
                 menuStyle = HudMenuStyles.normalize(prefs.getString(KEY_MENU_STYLE, HudMenuStyles.ROKID)),
                 compactTextSize = ViewCompactTextSize.entries.firstOrNull {
@@ -35,9 +37,14 @@ class HudDisplayStore(
                 putString(KEY_COMPACT_TEXT_SIZE, value.compactTextSize?.name)
                 putString(KEY_POSITION, value.position.name)
                 putBoolean(KEY_SHOW_OWN, value.showOwn)
+                putString(KEY_WORK_MODE, value.workMode.name)
                 putString(KEY_LAYOUT, HudLayouts.normalize(value.layout))
                 putString(KEY_MENU_STYLE, HudMenuStyles.normalize(value.menuStyle))
             }
+
+    var quietUntil: Long
+        get() = prefs.getLong("quiet_until", 0L)
+        set(value) = prefs.edit { putLong("quiet_until", value) }
 
     var talkVisualEnabled: Boolean
         get() = prefs.getBoolean("talk_visual_enabled", true)
@@ -69,6 +76,7 @@ class HudDisplayStore(
         const val KEY_COMPACT_TEXT_SIZE = "compact_text_size"
         const val KEY_POSITION = "position"
         const val KEY_SHOW_OWN = "show_own"
+        const val KEY_WORK_MODE = "work_mode"
         const val KEY_LAYOUT = "layout"
         const val KEY_MENU_STYLE = "menu_style"
         const val KEY_WAKE_ON_STREAM = "wake_on_stream"

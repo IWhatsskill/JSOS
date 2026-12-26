@@ -1,17 +1,13 @@
 package com.jsos.phone
 
-import com.jsos.design.localization.uiString
-import com.jsos.design.localization.ProvideUiLanguage
-import com.jsos.design.localization.UiResources
-
 import android.Manifest
 import android.app.NotificationManager
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
-import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -24,47 +20,49 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.jsos.design.icons.JsosIcons
+import com.jsos.design.localization.ProvideUiLanguage
+import com.jsos.design.localization.UiResources
+import com.jsos.design.localization.uiString
 import com.jsos.design.phone.components.JsosTab
-import com.jsos.design.phone.components.QuickAction
+import com.jsos.design.phone.components.SettingsRow
 import com.jsos.design.phone.screens.ChatActions
 import com.jsos.design.phone.screens.ChatScreen
 import com.jsos.design.phone.screens.ChatWorkPage
-import com.jsos.phone.data.hasApproximateLocation
-import com.jsos.phone.ui.HudNotificationPreferences
-import com.jsos.phone.ui.SessionDiffPanel
-import com.jsos.phone.ui.SharedBrowserDialog
-import com.jsos.phone.ui.ToolActivityRow
-import com.jsos.phone.ui.rememberPhoneChatAttachments
 import com.jsos.design.phone.screens.HomeActions
 import com.jsos.design.phone.screens.HomeScreen
 import com.jsos.design.phone.screens.PhoneSettingsLink
 import com.jsos.design.phone.screens.PhoneSettingsPage
 import com.jsos.design.phone.screens.RecognitionCardActions
 import com.jsos.design.phone.screens.SettingsActions
+import com.jsos.design.phone.screens.SettingsRowState
 import com.jsos.design.phone.screens.SettingsScreen
 import com.jsos.design.phone.screens.VoiceActions
 import com.jsos.design.phone.screens.VoiceCardActions
 import com.jsos.design.phone.screens.VoiceScreen
 import com.jsos.extension.phone.ExtensionNavigation
-import com.jsos.design.phone.components.SettingsRow
-import com.jsos.design.phone.screens.SettingsRowState
-import com.jsos.phone.hud.MapsNavigationListener
 import com.jsos.phone.core.CoreRuntime
+import com.jsos.phone.data.hasApproximateLocation
+import com.jsos.phone.hud.MapsNavigationListener
 import com.jsos.phone.ui.ChatViewModel
+import com.jsos.phone.ui.CoreDiagnostics
 import com.jsos.phone.ui.CoreMenuShell
 import com.jsos.phone.ui.HomeViewModel
-import com.jsos.phone.ui.CoreDiagnostics
+import com.jsos.phone.ui.HudNotificationPreferences
 import com.jsos.phone.ui.RecognitionSettingsViewModel
+import com.jsos.phone.ui.SessionDiffPanel
 import com.jsos.phone.ui.SettingsViewModel
+import com.jsos.phone.ui.SharedBrowserDialog
+import com.jsos.phone.ui.ToolActivityRow
 import com.jsos.phone.ui.VoiceSettingsViewModel
 import com.jsos.phone.ui.VoiceViewModel
+import com.jsos.phone.ui.rememberPhoneChatAttachments
 import com.jsos.transport.rokid.HiRokidAuthorization
 
 /**
@@ -76,15 +74,22 @@ fun JsosCoreApp(runtime: CoreRuntime) {
     val uiLanguage by runtime.uiLanguage.collectAsStateWithLifecycle()
     ProvideUiLanguage(uiLanguage, mirrorLayout = true) {
         JsosCoreAppContent(runtime, uiLanguage)
+        runtime.approvals?.let { PhoneApprovalCard(it) }
     }
 }
 
 @Composable
-private fun JsosCoreAppContent(runtime: CoreRuntime, uiLanguage: String) {
-    var tab by rememberSaveable { mutableStateOf(JsosTab.Home) }
+private fun JsosCoreAppContent(
+    runtime: CoreRuntime,
+    uiLanguage: String,
+) {
+    val connectionSettings by runtime.settings.collectAsStateWithLifecycle()
+    var tab by rememberSaveable { mutableStateOf(if (connectionSettings.isConfigured) JsosTab.Chat else JsosTab.Home) }
     var chatEntry by remember { mutableIntStateOf(0) }
     // A screen a private overlay added (docs/decisions/0004), open over the tabs; none in the public app.
     var extensionScreen by rememberSaveable { mutableStateOf<String?>(null) }
+    var returnToTool by rememberSaveable { mutableStateOf(false) }
+    var configuring by rememberSaveable { mutableStateOf(false) }
     var settingsPage by rememberSaveable { mutableStateOf(PhoneSettingsPage.Overview) }
     var settingsOrigin by rememberSaveable { mutableStateOf<JsosTab?>(null) }
     var originTool by rememberSaveable { mutableStateOf<String?>(null) }
@@ -110,6 +115,7 @@ private fun JsosCoreAppContent(runtime: CoreRuntime, uiLanguage: String) {
         settingsPage = page
         tab = JsosTab.Settings
     }
+
     fun openDiagnosticsTarget(page: PhoneSettingsPage) {
         settingsReturnPage = settingsPage
         settingsPage = page
@@ -128,12 +134,21 @@ private fun JsosCoreAppContent(runtime: CoreRuntime, uiLanguage: String) {
             originPage = PhoneSettingsPage.Overview
         }
     }
-    BackHandler(enabled = extensionScreen != null || tab != JsosTab.Home) {
+    BackHandler(
+        enabled =
+            extensionScreen != null || tab != JsosTab.Chat && (tab != JsosTab.Home || connectionSettings.isConfigured),
+    ) {
         when {
+            extensionScreen != null && configuring && returnToTool -> {
+                configuring = false
+                returnToTool = false
+            }
             extensionScreen != null -> extensionScreen = null
-            tab == JsosTab.Settings && settingsPage == PhoneSettingsPage.HudNotifications -> settingsPage = PhoneSettingsPage.Hud
+            tab == JsosTab.Settings && settingsPage == PhoneSettingsPage.HudNotifications ->
+                settingsPage =
+                    PhoneSettingsPage.Hud
             tab == JsosTab.Settings && settingsPage != PhoneSettingsPage.Overview -> settingsBack()
-            else -> onTab(JsosTab.Home)
+            else -> onTab(if (connectionSettings.isConfigured) JsosTab.Chat else JsosTab.Home)
         }
     }
     val home: HomeViewModel = viewModel { HomeViewModel(runtime) }
@@ -143,19 +158,19 @@ private fun JsosCoreAppContent(runtime: CoreRuntime, uiLanguage: String) {
     val voiceSettings: VoiceSettingsViewModel = viewModel { VoiceSettingsViewModel(runtime) }
     val recognitionSettings: RecognitionSettingsViewModel = viewModel { RecognitionSettingsViewModel(runtime) }
     val context = LocalContext.current
-    val weatherPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
-        runtime.hud.setWeatherEnabled(allowed)
-        if (!allowed) android.widget.Toast.makeText(context, UiResources(context, runtime.uiLanguage.value).text(R.string.jsos_core_shell_weather_location), android.widget.Toast.LENGTH_SHORT).show()
-    }
-    val primaryTool = stringResource(R.string.jsos_home_primary_tool)
-    val secondaryTool = stringResource(R.string.jsos_home_secondary_tool)
-    val featuredOrder = remember(primaryTool, secondaryTool) { listOf(primaryTool, secondaryTool).filter(String::isNotBlank) }
+    val weatherPermission =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+            runtime.hud.setWeatherEnabled(allowed)
+            if (!allowed) {
+                android.widget.Toast
+                    .makeText(
+                        context,
+                        UiResources(context, runtime.uiLanguage.value).text(R.string.jsos_core_shell_weather_location),
+                        android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+            }
+        }
     val tools = runtime.extensionScreens
-    val quickActions = remember(tools, featuredOrder) {
-        tools.filter { it.showInTools }
-            .sortedBy { tool -> featuredOrder.indexOf(tool.id).takeIf { it >= 0 } ?: Int.MAX_VALUE }
-            .map { QuickAction(it.label, it.icon, id = "extension:${it.id}") }
-    }
     LaunchedEffect(Unit) {
         voice.setMicGranted(
             ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
@@ -179,8 +194,9 @@ private fun JsosCoreAppContent(runtime: CoreRuntime, uiLanguage: String) {
             if (granted && action != null) runMicAction(action)
         }
     val withMicrophone: (PhoneMicAction) -> Unit = { action ->
-        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
-            PackageManager.PERMISSION_GRANTED
+        val granted =
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED
         voice.setMicGranted(granted)
         if (granted) {
             runMicAction(action)
@@ -210,235 +226,385 @@ private fun JsosCoreAppContent(runtime: CoreRuntime, uiLanguage: String) {
         runtime = runtime,
         chat = chat,
         onTab = onTab,
-        onExtension = { extensionScreen = it },
+        onExtension = {
+            configuring = false
+            returnToTool = false
+            extensionScreen = it
+        },
         onNewSession = home::newSession,
     ) {
         val screen = tools.firstOrNull { it.id == extensionScreen }
         if (screen != null) {
-            key(screen.id) { screen.content(ExtensionNavigation(onTab = onTab, close = { extensionScreen = null })) }
-        } else when (tab) {
-            JsosTab.Home -> {
-                val state by home.state.collectAsStateWithLifecycle()
-                HomeScreen(
-                    state = state,
-                    onTab = onTab,
-                    extraActions = quickActions,
-                    actions =
-                        HomeActions(
+            key(screen.id, configuring) {
+                screen.content(
+                    ExtensionNavigation(
+                        settings = configuring,
+                        onTab = onTab,
+                        openSettings = {
+                            returnToTool = true
+                            configuring = true
+                        },
+                        close = {
+                            if (configuring && returnToTool) {
+                                configuring = false
+                                returnToTool = false
+                            } else {
+                                extensionScreen = null
+                            }
+                        },
+                    ),
+                )
+            }
+        } else {
+            when (tab) {
+                JsosTab.Home -> {
+                    val state by home.state.collectAsStateWithLifecycle()
+                    HomeScreen(
+                        state = state,
+                        onTab = onTab,
+                        actions =
+                            HomeActions(
+                                onDisconnect = home::disconnect,
+                                onGlassesMode = home::setGlassesMode,
+                                onQuickAction = { id ->
+                                    when (id) {
+                                        HomeActions.CHAT -> onTab(JsosTab.Chat)
+                                        HomeActions.HUD -> openSettings(PhoneSettingsPage.Hud)
+                                        HomeActions.GATEWAY -> openSettings(PhoneSettingsPage.Gateway)
+                                        else -> Unit
+                                    }
+                                },
+                                onSelectSession = home::selectSession,
+                                onNewSession = home::newSession,
+                            ),
+                    )
+                }
+                JsosTab.Chat ->
+                    key(chatEntry) {
+                        LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { runtime.client.chatVisible() }
+                    val state by chat.state.collectAsStateWithLifecycle()
+                        val route = state.gatewayFingerprint
+                        val session = state.sessionKey
+                        val connection by runtime.hudLink.collectAsStateWithLifecycle()
+                        val quietUntil by runtime.hud.quietUntil.collectAsStateWithLifecycle()
+                        ChatScreen(
+                            quietUntil = quietUntil,
+                            onQuiet = runtime.hud::setQuiet,
+                            hudOnline = connection is com.jsos.transport.rokid.HudLinkState.Ready,
+                            openHud = { openSettings(PhoneSettingsPage.Hud) },
+                            state = state,
                             onTalk = startLiveTalk,
-                            onCamera = {
-                                onTab(JsosTab.Chat)
-                                chat.takePhoto()
-                            },
-                            onDisconnect = home::disconnect,
-                            onGlassesMode = home::setGlassesMode,
-                            onQuickAction = { id ->
-                                when (id) {
-                                    HomeActions.CHAT -> onTab(JsosTab.Chat)
-                                    HomeActions.HUD -> openSettings(PhoneSettingsPage.Hud)
-                                    HomeActions.GATEWAY -> openSettings(PhoneSettingsPage.Gateway)
-                                    else ->
-                                        tools.firstOrNull { it.showInTools && "extension:${it.id}" == id }?.let {
-                                            extensionScreen = it.id
-                                        }
+                            onRefresh = chat::refreshConversation,
+                            onContext = chat::refreshContext,
+                            activityRow = { messageId -> ToolActivityRow(runtime.client, route, session, messageId) },
+                            replyImages = { id ->
+                                if (route != null && session != null) {
+                                    com.jsos.phone.ui.ReplyImageStrip(runtime.client, route, session, id)
                                 }
                             },
-                            onSelectSession = home::selectSession,
-                            onNewSession = home::newSession,
-                            onOpenLatest = { tab = JsosTab.Chat },
-                        ),
-                )
-            }
-            JsosTab.Chat -> key(chatEntry) {
-                val state by chat.state.collectAsStateWithLifecycle()
-                val route = state.gatewayFingerprint
-                val session = state.sessionKey
-                ChatScreen(
-                    state = state,
-                    onTalk = startLiveTalk,
-                    onRefresh = chat::refreshConversation,
-                    onContext = chat::refreshContext,
-                    activityRow = { messageId -> ToolActivityRow(runtime.client, route, session, messageId) },
-                    workPanel = { page, dismiss, insert ->
-                        if (session == null || route == null) {
-                            androidx.compose.material3.AlertDialog(
-                                onDismissRequest = dismiss,
-                                title = { androidx.compose.material3.Text(uiString(R.string.jsos_core_shell_no_active_session)) },
-                                text = { androidx.compose.material3.Text(uiString(R.string.jsos_core_shell_connect_and_open)) },
-                                confirmButton = { androidx.compose.material3.TextButton(onClick = dismiss) { androidx.compose.material3.Text(uiString(R.string.jsos_core_shell_close)) } },
-                            )
-                        } else {
-                            val insertForOwner: (String) -> Unit = {
-                                if (runtime.client.currentGatewayFingerprint == route && runtime.client.currentSessionKey.value == session) insert(it)
-                            }
-                            when (page) {
-                                ChatWorkPage.Diff -> SessionDiffPanel(runtime.client, route, session, state.agents.firstOrNull { it.selected }?.id, dismiss, insertForOwner)
-                                ChatWorkPage.Browser -> SharedBrowserDialog(runtime.client, session, insertForOwner, dismiss)
-                            }
-                        }
-                    },
-                    attachments = { dismiss ->
-                        val choices = listOf(
-                            uiString(R.string.jsos_core_shell_phone_camera) to phoneAttachments.camera,
-                            uiString(R.string.jsos_core_shell_gallery) to phoneAttachments.gallery,
-                            uiString(R.string.jsos_core_shell_insert_file) to phoneAttachments.textFile,
-                            uiString(R.string.jsos_core_shell_insert_location) to phoneAttachments.location,
+                            workPanel = { page, dismiss, insert ->
+                                if (session == null || route == null) {
+                                    androidx.compose.material3.AlertDialog(
+                                        onDismissRequest = dismiss,
+                                        title = {
+                                            androidx.compose.material3.Text(
+                                                uiString(R.string.jsos_core_shell_no_active_session),
+                                            )
+                                        },
+                                        text = {
+                                            androidx.compose.material3.Text(
+                                                uiString(R.string.jsos_core_shell_connect_and_open),
+                                            )
+                                        },
+                                        confirmButton = {
+                                            androidx.compose.material3.TextButton(onClick = dismiss) {
+                                                androidx.compose.material3.Text(
+                                                    uiString(R.string.jsos_core_shell_close),
+                                                )
+                                            }
+                                        },
+                                    )
+                                } else {
+                                    val insertForOwner: (String) -> Unit = {
+                                        if (runtime.client.currentGatewayFingerprint == route &&
+                                            runtime.client.currentSessionKey.value == session
+                                        ) {
+                                            insert(it)
+                                        }
+                                    }
+                                    when (page) {
+                                        ChatWorkPage.Diff ->
+                                            SessionDiffPanel(
+                                                runtime.client,
+                                                route,
+                                                session,
+                                                state.agents
+                                                    .firstOrNull {
+                                                        it.selected
+                                                    }?.id,
+                                                dismiss,
+                                                insertForOwner,
+                                            )
+                                        ChatWorkPage.Browser ->
+                                            SharedBrowserDialog(
+                                                runtime.client,
+                                                session,
+                                                insertForOwner,
+                                                dismiss,
+                                            )
+                                    }
+                                }
+                            },
+                            attachments = { dismiss ->
+                                val choices =
+                                    listOf(
+                                        Triple(
+                                            uiString(R.string.jsos_core_shell_phone_camera),
+                                            JsosIcons.Camera,
+                                            phoneAttachments.camera,
+                                        ),
+                                        Triple(
+                                            uiString(R.string.jsos_core_shell_gallery),
+                                            JsosIcons.Photo,
+                                            phoneAttachments.gallery,
+                                        ),
+                                        Triple(
+                                            uiString(R.string.jsos_core_shell_insert_file),
+                                            JsosIcons.Layers,
+                                            phoneAttachments.textFile,
+                                        ),
+                                        Triple(
+                                            uiString(R.string.jsos_core_shell_insert_location),
+                                            JsosIcons.Spark,
+                                            phoneAttachments.location,
+                                        ),
+                                    )
+                                choices.forEach { (label, icon, action) ->
+                                    androidx.compose.material3
+                                        .DropdownMenuItem(leadingIcon = {
+                                            androidx.compose.material3.Icon(
+                                                icon,
+                                                null,
+                                            )
+                                        }, text = {
+                                            androidx.compose.material3.Text(
+                                                label,
+                                            )
+                                        }, onClick = {
+                                            dismiss()
+                                            action()
+                                        })
+                                }
+                            },
+                            onTab = onTab,
+                            actions =
+                                ChatActions(
+                                    onComposerChange = { chat.setComposer(it, route, session) },
+                                    latestComposerText = { chat.composerText(route, session) },
+                                    onSend = { chat.send(route, session) },
+                                    onSteer = { chat.send(route, session, steer = true) },
+                                    onStopReply = { chat.stopReply(route, session) },
+                                    onLoadOlder = chat::loadOlder,
+                                    onCamera = chat::takePhoto,
+                                    onToggleSpeak = chat::toggleSpeak,
+                                    onSelectModel = chat::selectModel,
+                                    onHideModel = chat::hideModel,
+                                    onShowModel = chat::showModel,
+                                    onOpenModels = chat::refreshModels,
+                                    onOpenAgents = chat::refreshAgents,
+                                    onSelectAgent = chat::selectAgent,
+                                    onSelectThinking = chat::selectThinking,
+                                    onSelectFastMode = chat::selectFastMode,
+                                    onOpenAccess = { chat.openAccess(route, session) },
+                                    onSelectAccess = { shown, mode -> chat.selectAccess(route, session, shown, mode) },
+                                    onSelectSession = chat::selectSession,
+                                    onHideSession = chat::hideSession,
+                                    onShowSession = chat::showSession,
+                                    onDropPhoto = chat::dropPhoto,
+                                    onMic = { withMicrophone(PhoneMicAction.Dictate) },
+                                ),
                         )
-                        choices.forEach { (label, action) ->
-                            androidx.compose.material3.DropdownMenuItem(text = { androidx.compose.material3.Text(label) }, onClick = { dismiss(); action() })
-                        }
-                    },
-                    onTab = onTab,
-                    actions =
-                        ChatActions(
-                            onComposerChange = { chat.setComposer(it, route, session) },
-                            latestComposerText = { chat.composerText(route, session) },
-                            onSend = { chat.send(route, session) },
-                            onLoadOlder = chat::loadOlder,
-                            onCamera = chat::takePhoto,
-                            onToggleSpeak = chat::toggleSpeak,
-                            onSelectModel = chat::selectModel,
-                            onHideModel = chat::hideModel,
-                            onShowModel = chat::showModel,
-                            onOpenModels = chat::refreshModels,
-                            onOpenAgents = chat::refreshAgents,
-                            onSelectAgent = chat::selectAgent,
-                            onSelectThinking = chat::selectThinking,
-                            onSelectFastMode = chat::selectFastMode,
-                            onOpenAccess = { chat.openAccess(route, session) },
-                            onSelectAccess = { shown, mode -> chat.selectAccess(route, session, shown, mode) },
-                            onSelectSession = chat::selectSession,
-                            onHideSession = chat::hideSession,
-                            onShowSession = chat::showSession,
-                            onDropPhoto = chat::dropPhoto,
-                            onMic = { withMicrophone(PhoneMicAction.Dictate) },
-                        ),
-                )
-            }
-            JsosTab.Voice -> {
-                val state by voice.state.collectAsStateWithLifecycle()
-                val visualLink by runtime.hudLink.collectAsStateWithLifecycle()
-                val visualEnabled by runtime.hud.talkVisualEnabled.collectAsStateWithLifecycle(initialValue = false)
-                VoiceScreen(
-                    state = state,
-                    visualLabel = (visualLink as? com.jsos.transport.rokid.HudLinkState.Ready)?.talkVisual,
-                    visualEnabled = visualEnabled,
-                    onVisualChange = runtime.hud::setTalkVisualEnabled,
-                    onTab = onTab,
-                    actions =
-                        VoiceActions(
-                            onOpenPlayback = { openSettings(PhoneSettingsPage.Tts) },
-                            onOpenRecognition = { openSettings(PhoneSettingsPage.Recognition) },
-                            onListenOnce = { withMicrophone(PhoneMicAction.Listen) },
-                            onStartLive = startLiveTalk,
-                            onStopLive = voice::stopLiveTalk,
-                            onGlassesMode = voice::setGlassesMode,
-                            onStartWake = { withMicrophone(PhoneMicAction.Wake) },
-                            onStopWake = voice::stopWake,
-                            onToggleTts = voice::toggleTts,
-                        ),
-                )
-            }
-            JsosTab.Settings -> key(settingsPage) {
-                val state by settings.state.collectAsStateWithLifecycle()
-                val voiceForm by voiceSettings.state.collectAsStateWithLifecycle()
-                val recognitionForm by recognitionSettings.state.collectAsStateWithLifecycle()
-                val weatherEnabled by runtime.hud.weatherEnabled.collectAsStateWithLifecycle()
-                val hudLayout by runtime.hud.hudLayout.collectAsStateWithLifecycle()
-                val hudMenuStyle by runtime.hud.hudMenuStyle.collectAsStateWithLifecycle()
-                SettingsScreen(
-                    state = state,
-                    uiLanguageTag = uiLanguage,
-                    onUiLanguageChange = runtime::setUiLanguage,
-                    hudLayout = hudLayout,
-                    onHudLayoutChange = runtime.hud::setHudLayout,
-                    weatherEnabled = weatherEnabled,
-                    onWeatherChange = { on ->
-                        if (!on || hasApproximateLocation(context)) runtime.hud.setWeatherEnabled(on)
-                        else weatherPermission.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
-                    },
-                    hudMenuStyle = hudMenuStyle,
-                    onHudMenuStyleChange = runtime.hud::setHudMenuStyle,
-                    mapsAccess = { NotificationAccessRow(forMaps = true) },
-                    measurementAccess = { com.jsos.phone.ui.MeasurementPermissions() },
-                    hudNotifications = { HudNotificationPreferences { NotificationAccessRow(forMaps = false) } },
-                    diagnostics = {
-                        CoreDiagnostics(
-                            runtime = runtime,
-                            onOpenGateway = { openDiagnosticsTarget(PhoneSettingsPage.Gateway) },
-                            onOpenHud = { openDiagnosticsTarget(PhoneSettingsPage.Hud) },
-                            notificationAccess = { NotificationAccessRow(forMaps = false) },
-                        )
-                    },
-                    toolSettings =
-                        if (settingsPage == PhoneSettingsPage.Overview) {
-                            tools.mapNotNull { tool ->
-                                val label = tool.settingsLabel ?: return@mapNotNull null
-                                PhoneSettingsLink(title = label(), onOpen = { extensionScreen = tool.id })
-                            }
-                        } else emptyList(),
-                    page = settingsPage,
-                    onPage = { if (it == PhoneSettingsPage.Overview) settingsBack() else settingsPage = it },
-                    onTab = onTab,
-                    actions =
-                        SettingsActions(
-                            onRow = settings::onRow,
-                            onLanguage = settings::setLanguage,
-                            onRetryNow = settings::retryNow,
-                            onWakeOnStream = settings::setWakeOnStream,
-                            onDarkHudVoice = settings::setDarkHudVoice,
-                            onBrightness = settings::setBrightness,
-                            onForget = settings::forget,
-                            onHostChange = settings::editHost,
-                            onChatAlias = settings::setChatAlias,
-                            onTokenChange = settings::editToken,
-                            onSave = settings::save,
-                            onDisconnect = settings::disconnect,
-                            onReplyMode = settings::setReplyMode,
-                            onAccessKeyChange = settings::editAccessKey,
-                            onClientSecretChange = settings::editClientSecret,
-                            onSaveCredentials = settings::saveKeys,
-                            onEditKeys = settings::editKeys,
-                            onCancelKeys = settings::cancelKeys,
-                            onToggleKeysVisible = settings::toggleKeysVisible,
-                            onCarrier = settings::chooseCarrier,
-                            onScan = {
-                                if (!settings.scan()) {
-                                    blePermissions.launch(
-                                        runtime.hud.scanPermissions.toTypedArray(),
+                    }
+                JsosTab.Voice -> {
+                    val state by voice.state.collectAsStateWithLifecycle()
+                    val visualLink by runtime.hudLink.collectAsStateWithLifecycle()
+                    val visualEnabled by runtime.hud.talkVisualEnabled.collectAsStateWithLifecycle(initialValue = false)
+                    VoiceScreen(
+                        muted =
+                            runtime.talk.inputMuted
+                                .collectAsStateWithLifecycle()
+                                .value,
+                        onMute = runtime.talk::setInputMuted,
+                        stopPlayback = runtime.talk::stopSpeaking,
+                        state = state,
+                        visualLabel = (visualLink as? com.jsos.transport.rokid.HudLinkState.Ready)?.talkVisual,
+                        visualEnabled = visualEnabled,
+                        onVisualChange = runtime.hud::setTalkVisualEnabled,
+                        onTab = onTab,
+                        actions =
+                            VoiceActions(
+                                onOpenPlayback = { openSettings(PhoneSettingsPage.Tts) },
+                                onOpenRecognition = { openSettings(PhoneSettingsPage.Recognition) },
+                                onListenOnce = { withMicrophone(PhoneMicAction.Listen) },
+                                onStartLive = startLiveTalk,
+                                onStopLive = voice::stopLiveTalk,
+                                onGlassesMode = voice::setGlassesMode,
+                                onStartWake = { withMicrophone(PhoneMicAction.Wake) },
+                                onStopWake = voice::stopWake,
+                                onToggleTts = voice::toggleTts,
+                            ),
+                    )
+                }
+                JsosTab.Settings ->
+                    key(settingsPage) {
+                        val state by settings.state.collectAsStateWithLifecycle()
+                        val voiceForm by voiceSettings.state.collectAsStateWithLifecycle()
+                        val recognitionForm by recognitionSettings.state.collectAsStateWithLifecycle()
+                        val weatherEnabled by runtime.hud.weatherEnabled.collectAsStateWithLifecycle()
+                        val hudLayout by runtime.hud.hudLayout.collectAsStateWithLifecycle()
+                        val hudMenuStyle by runtime.hud.hudMenuStyle.collectAsStateWithLifecycle()
+                        SettingsScreen(
+                            state = state,
+                            uiLanguageTag = uiLanguage,
+                            onUiLanguageChange = runtime::setUiLanguage,
+                            hudLayout = hudLayout,
+                            onHudLayoutChange = runtime.hud::setHudLayout,
+                            weatherEnabled = weatherEnabled,
+                            onWeatherChange = { on ->
+                                if (!on || hasApproximateLocation(context)) {
+                                    runtime.hud.setWeatherEnabled(on)
+                                } else {
+                                    weatherPermission.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                                }
+                            },
+                            hudMenuStyle = hudMenuStyle,
+                            onHudMenuStyleChange = runtime.hud::setHudMenuStyle,
+                            mapsAccess = { NotificationAccessRow(forMaps = true) },
+                            measurementAccess = {
+                                com.jsos.phone.ui
+                                    .MeasurementPermissions()
+                            },
+                            hudNotifications = {
+                                HudNotificationPreferences {
+                                    NotificationAccessRow(
+                                        forMaps = false,
                                     )
                                 }
                             },
-                            onStopScan = settings::stopScan,
-                            onPair = settings::pair,
-                            onReconnect = settings::reconnect,
-                            onHiRokid = { hiRokid.launch(HiRokidAuthorization.intent()) },
-                            onHudDisconnect = settings::hudDisconnect,
-                            onStartHud = settings::startHud,
-                            onInstallHud = { pickApk.launch(APK_MIME) },
-                            onCancelInstallHud = settings::cancelInstallHud,
-                        ),
-                    voice = voiceForm,
-                    voiceActions =
-                        VoiceCardActions(
-                            onProvider = voiceSettings::selectProvider,
-                            onKeyChange = voiceSettings::editKey,
-                            onModel = voiceSettings::selectModel,
-                            onVoice = voiceSettings::selectVoice,
-                            onLoadVoices = voiceSettings::loadVoices,
-                            onSave = voiceSettings::save,
-                            onOutput = voiceSettings::selectOutput,
-                            onSpeed = voiceSettings::selectSpeed,
-                        ),
-                    recognition = recognitionForm,
-                    recognitionActions =
-                        RecognitionCardActions(
-                            onChoice = recognitionSettings::choose,
-                            onKeyChange = recognitionSettings::editKey,
-                            onWordsChange = recognitionSettings::editWords,
-                            onSave = recognitionSettings::save,
-                        ),
-                )
+                            diagnostics = {
+                                CoreDiagnostics(
+                                    runtime = runtime,
+                                    onOpenGateway = { openDiagnosticsTarget(PhoneSettingsPage.Gateway) },
+                                    onOpenHud = { openDiagnosticsTarget(PhoneSettingsPage.Hud) },
+                                    notificationAccess = { NotificationAccessRow(forMaps = false) },
+                                )
+                            },
+                            audioOptions = { query ->
+                                val term = query.trim()
+                                val audio by voice.state.collectAsStateWithLifecycle()
+                                if ("Agent Wake".contains(term, true)) {
+                                    com.jsos.design.phone.components.OptionRow(
+                                        "Agent Wake",
+                                        JsosIcons.Voice,
+                                        checked = audio.wakeOn,
+                                    ) {
+                                        if (audio.wakeOn) voice.stopWake() else withMicrophone(PhoneMicAction.Wake)
+                                    }
+                                }
+                            },
+                            readingOptions =
+                                if (settingsPage == PhoneSettingsPage.Overview) {
+                                    runtime.voiceOptions.map { option ->
+                                        val enabled by option.enabled.collectAsStateWithLifecycle()
+                                        PhoneSettingsLink(option.title, icon = JsosIcons.Wave, checked = enabled) {
+                                            option.update(!enabled)
+                                        }
+                                    }
+                                } else {
+                                    emptyList()
+                                },
+                            toolSettings =
+                                if (settingsPage == PhoneSettingsPage.Overview) {
+                                    tools.sortedBy { it.priority }.mapNotNull { tool ->
+                                        if (tool.settingsLabel == null && !tool.showInTools) return@mapNotNull null
+                                        PhoneSettingsLink(
+                                            title = tool.settingsLabel?.invoke() ?: tool.label,
+                                            detail = tool.summary?.invoke(),
+                                            icon = tool.icon,
+                                        ) {
+                                            returnToTool = false
+                                            configuring = true
+                                            extensionScreen = tool.id
+                                        }
+                                    }
+                                } else {
+                                    emptyList()
+                                },
+                            page = settingsPage,
+                            onPage = { if (it == PhoneSettingsPage.Overview) settingsBack() else settingsPage = it },
+                            onTab = onTab,
+                            actions =
+                                SettingsActions(
+                                    onRow = settings::onRow,
+                                    onLanguage = settings::setLanguage,
+                                    onRetryNow = settings::retryNow,
+                                    onRecoverDevice = settings::recoverDevice,
+                                    onWakeOnStream = settings::setWakeOnStream,
+                                onQuiet = runtime.hud::setQuiet,
+                                    onDarkHudVoice = settings::setDarkHudVoice,
+                                    onBrightness = settings::setBrightness,
+                                    onForget = settings::forget,
+                                    onHostChange = settings::editHost,
+                                    onChatAlias = settings::setChatAlias,
+                                    onTokenChange = settings::editToken,
+                                    onSave = settings::save,
+                                    onDisconnect = settings::disconnect,
+                                    onReplyMode = settings::setReplyMode,
+                                    onAccessKeyChange = settings::editAccessKey,
+                                    onClientSecretChange = settings::editClientSecret,
+                                    onSaveCredentials = settings::saveKeys,
+                                    onEditKeys = settings::editKeys,
+                                    onCancelKeys = settings::cancelKeys,
+                                    onToggleKeysVisible = settings::toggleKeysVisible,
+                                    onCarrier = settings::chooseCarrier,
+                                    onScan = {
+                                        if (!settings.scan()) {
+                                            blePermissions.launch(
+                                                runtime.hud.scanPermissions.toTypedArray(),
+                                            )
+                                        }
+                                    },
+                                    onStopScan = settings::stopScan,
+                                    onPair = settings::pair,
+                                    onReconnect = settings::reconnect,
+                                    onHiRokid = { hiRokid.launch(HiRokidAuthorization.intent()) },
+                                    onHudDisconnect = settings::hudDisconnect,
+                                    onStartHud = settings::startHud,
+                                    onInstallHud = { pickApk.launch(APK_MIME) },
+                                    onCancelInstallHud = settings::cancelInstallHud,
+                                ),
+                            voice = voiceForm,
+                            voiceActions =
+                                VoiceCardActions(
+                                    onProvider = voiceSettings::selectProvider,
+                                    onKeyChange = voiceSettings::editKey,
+                                    onModel = voiceSettings::selectModel,
+                                    onVoice = voiceSettings::selectVoice,
+                                    onLoadVoices = voiceSettings::loadVoices,
+                                    onSave = voiceSettings::save,
+                                    onOutput = voiceSettings::selectOutput,
+                                    onSpeed = voiceSettings::selectSpeed,
+                                ),
+                            recognition = recognitionForm,
+                            recognitionActions =
+                                RecognitionCardActions(
+                                    onChoice = recognitionSettings::choose,
+                                    onKeyChange = recognitionSettings::editKey,
+                                    onWordsChange = recognitionSettings::editWords,
+                                    onSave = recognitionSettings::save,
+                                ),
+                        )
+                    }
             }
         }
     }
@@ -456,19 +622,30 @@ private fun NotificationAccessRow(forMaps: Boolean) {
     SettingsRow(
         SettingsRowState(
             section = if (forMaps) uiString(R.string.jsos_core_shell_navigation) else "Android",
-            title = if (forMaps) uiString(R.string.jsos_core_shell_maps_on_hud) else uiString(R.string.jsos_core_shell_notification_access),
-            detail = when {
-                !granted && !forMaps -> uiString(R.string.jsos_core_shell_allow_conversations)
-                !granted -> uiString(R.string.jsos_core_shell_allow_notifications)
-                forMaps -> uiString(R.string.jsos_core_shell_allowed_manage_android)
-                else -> uiString(R.string.jsos_core_shell_allowed_messenger)
-            },
+            title =
+                if (forMaps) {
+                    uiString(
+                        R.string.jsos_core_shell_maps_on_hud,
+                    )
+                } else {
+                    uiString(R.string.jsos_core_shell_notification_access)
+                },
+            detail =
+                when {
+                    !granted && !forMaps -> uiString(R.string.jsos_core_shell_allow_conversations)
+                    !granted -> uiString(R.string.jsos_core_shell_allow_notifications)
+                    forMaps -> uiString(R.string.jsos_core_shell_allowed_manage_android)
+                    else -> uiString(R.string.jsos_core_shell_allowed_messenger)
+                },
         ),
     ) {
-        val settings = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
-                .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, service.flattenToString())
-        } else Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+        val settings =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+                    .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, service.flattenToString())
+            } else {
+                Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+            }
         try {
             context.startActivity(settings)
         } catch (_: ActivityNotFoundException) {

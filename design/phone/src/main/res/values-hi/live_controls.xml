@@ -1,0 +1,4 @@
+<resources>
+    <string name="pause_input">ऑडियो भेजना रोकें</string>
+    <string name="resume_input">ऑडियो भेजना फिर शुरू करें</string>
+</resources>

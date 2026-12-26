@@ -1,0 +1,11 @@
+<resources>
+    <string name="hud_full_phone">省略あり・Coreで確認</string>
+    <string name="review_folder">作業フォルダ</string>
+    <string name="review_host">ホスト</string>
+    <string name="review_agent">エージェント</string>
+    <string name="review_until">有効期限</string>
+    <string name="review_title">リクエストを確認</string>
+    <string name="review_disabled">許可できません</string>
+    <string name="review_scroll">最後までスクロールしてください</string>
+    <string name="review_error">決定を確認できません</string>
+</resources>

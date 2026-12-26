@@ -18,6 +18,13 @@ class RokidReplyIndicatorTest {
     private val note = Message("JSOS", "Notice", MessageKind.RECENT)
 
     @Test
+    fun newestLongReplyKeepsAllItsContinuationBlocks() {
+        val first = Message("Agent", "First part", MessageKind.RECENT)
+        val last = first.copy(text = "Last part")
+        assertEquals(listOf(first, last), newestHudReply(listOf(olderReply, user, first, last), waiting = false))
+    }
+
+    @Test
     fun firstImageIsAnAnswerEvenWithoutAccompanyingText() {
         val history = listOf(user, wait.copy(text = "", thumbnails = listOf("preview")))
         val state = rokidReplyPresentation(Pulse.THINK, history)
@@ -72,5 +79,15 @@ class RokidReplyIndicatorTest {
         assertFalse(rokidReplyPresentation(Pulse.THINK, listOf(user.copy(tier = MessageKind.STREAMING))).thinking)
         val empty = listOf<HudNode>(TextBlock("Open", Emphasis.MUTED))
         assertFalse(rokidReplyPresentation(Pulse.THINK, empty).thinking)
+    }
+    @Test fun activityMinimumAndTimerAreLocal() {
+        val frame = IndicatorFrame(com.jsos.core.hud.document.HudWork.SEARCH, 300L)
+        assertEquals(750L, frame.delayFor(com.jsos.core.hud.document.HudWork.READ, 550L))
+        assertEquals(0L, frame.delayFor(com.jsos.core.hud.document.HudWork.SEARCH, 400L))
+        assertEquals("", frame.elapsed(10_299L))
+        assertEquals(" 0:10", frame.elapsed(10_300L))
+        assertEquals(" 0:42", frame.elapsed(42_300L))
+        assertEquals(" 1:00", frame.elapsed(60_300L))
+        assertFalse(rokidReplyPresentation(Pulse.READY, listOf(user, wait), awaitingReply = true).thinking)
     }
 }

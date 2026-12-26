@@ -26,6 +26,9 @@ data class HudInputBody(
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
     val photoTarget: HudPhotoTarget? = null,
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val darkChoice: DarkChoice? = null,
 )
 
 @Serializable
@@ -34,8 +37,34 @@ data class HudPromptTarget(val coreSession: String, val windowId: Long, val row:
 @Serializable
 data class HudPhotoTarget(val coreSession: String, val windowId: Long)
 
+@Serializable
+enum class DarkAction { LIGHT, LISTEN, READ, STOP, QUIET }
+
+@Serializable
+data class DarkChoice(val token: String, val action: DarkAction)
+
+@Serializable
+data class DarkControls(
+    val token: String,
+    val peer: String,
+    val listening: Boolean,
+    val reading: Boolean,
+    val stopping: Boolean,
+    val quiet: Boolean,
+    val mic: Boolean,
+) {
+    fun permits(choice: DarkChoice): Boolean =
+        choice.token == token && token.isNotBlank() && choice.action != DarkAction.LIGHT &&
+            (choice.action != DarkAction.STOP || stopping)
+}
+
 object HudInputKinds {
+    const val DARK_CHOICE = "dark.choice"
     /** The HUD is hidden locally and cannot offer STOP for an open microphone. */
+    // Only the process on the glasses knows if the wearer is using another app.
+    const val REPLY_OPEN = "reply.open"
+    const val REPLY_STAY = "reply.stay"
+
     const val HUD_HIDDEN = "hud-hidden"
 
     const val APP_NOTICE_OPEN = "app-notice.open"
@@ -137,6 +166,34 @@ data class HudChatPinCommand(val owner: String, val peer: String, val windowId: 
             windowId > 0L && windowId == visibleWindow
 }
 
+/** Core owns the deadline. The HUD receives remaining time, never an assumed shared wall clock. */
+object HudQuiet {
+    const val OFF = 0L
+    const val ALWAYS = Long.MAX_VALUE
+    const val FOREVER = -1
+    val choices = listOf(0, 30, 60, 120, FOREVER)
+
+    fun deadline(minutes: Int, now: Long): Long = when (minutes) {
+        FOREVER -> ALWAYS
+        30, 60, 120 -> now + minutes * 60_000L
+        else -> OFF
+    }
+
+    fun active(until: Long, now: Long): Boolean = until == ALWAYS || until > now
+
+    fun encode(until: Long, now: Long): String = when {
+        until == ALWAYS -> "on"
+        until <= now -> "off"
+        else -> (until - now).coerceAtMost(7_200_000L).toString()
+    }
+
+    fun decode(value: String, now: Long): Long? = when (value) {
+        "on" -> ALWAYS
+        "off" -> OFF
+        else -> value.toLongOrNull()?.takeIf { it in 1L..7_200_000L }?.let { now + it }
+    }
+}
+
 object HudCommandKinds {
     const val CHAT_PIN_SET = "chat.pin.set"
 
@@ -165,6 +222,7 @@ object HudCommandKinds {
     /** Switch the ring bridge on (or open the accessibility settings where JSOS may not). */
     const val RING_SETUP = "ring.setup"
 
+    const val DARK_CONTROLS = "dark.controls"
     /** 2.x "Wake on Stream": value `on` or `off`; new documents light the display only when on. */
     const val WAKE_ON_STREAM = "wake.stream"
 
@@ -175,8 +233,24 @@ object HudCommandKinds {
     /** Idempotent request; the HUD reports its actual state back with MANUAL_DARK_ON/OFF. */
     const val MANUAL_DARK_SET = "display.manualDark"
 
+    /** Temporary voice-controlled display blank. Never changes the ring sleep preference. */
+    const val VOICE_DARK_SET = "display.voiceDark"
+
+    fun voiceDisplayValue(dark: Boolean, owner: String, peer: String): String =
+        (if (dark) "on:" else "off:") + owner.length + ":" + owner + peer
+
+    fun voiceDisplayTarget(value: String, owner: String, peer: String): Boolean? =
+        if (owner.isBlank() || peer.isBlank()) null else when (value) {
+            voiceDisplayValue(true, owner, peer) -> true
+            voiceDisplayValue(false, owner, peer) -> false
+            else -> null
+        }
+
     /** A transient completed-reply notice. The value is its display label. */
     const val REPLY_NOTICE = "wake.reply"
+    const val QUIET_UNTIL = "quiet.until"
+    const val REPLY_CHECK = "wake.check"
+    const val REPLY_ROUTED = "wake.routed"
 
     /** Close JSOS on the glasses; the wearer confirmed with a second double tap (2.x exit). */
     const val EXIT = "exit"

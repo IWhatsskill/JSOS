@@ -10,7 +10,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 
 /** Stable ids are stored on the phone; the HUD and Watch use their own palettes. */
-enum class PhoneColorWorld(val id: String, val label: String) {
+enum class PhoneColorWorld(
+    val id: String,
+    val label: String,
+) {
     Aurora("aurora", "Polarlicht"),
     Apricot("apricot", "Aprikose"),
     Cobalt("cobalt", "Kobalt"),
@@ -121,25 +124,25 @@ private val CobaltColors =
         ok = Color(0xFF92F2AF),
     )
 
-// The dark Absolutely family from the OpenClaw phone app.
+// Warm charcoal with terracotta controls and lighter ink for small labels.
 private val AbsolutelyColors =
     JsosPhoneLightColors.copy(
-        screenTop = Color(0xFF1C1C1A),
-        screenMid = Color(0xFF1C1C1A),
-        screenBottom = Color(0xFF1C1C1A),
-        card = Color(0xFF232320),
-        cardAlt = Color(0xFF292825),
-        cardDark = Color(0xFF302F2B),
-        text = Color(0xFFE4DFD4),
-        mutedStrong = Color(0xFFCEC7B9),
-        muted = Color(0xFFABA498),
-        disabled = Color(0xFF938D82),
+        screenTop = Color(0xFF30302E),
+        screenMid = Color(0xFF30302E),
+        screenBottom = Color(0xFF30302E),
+        card = Color(0xFF272725),
+        cardAlt = Color(0xFF3D3C39),
+        cardDark = Color(0xFF232321),
+        text = Color(0xFFF5F2ED),
+        mutedStrong = Color(0xFFDFDAD1),
+        muted = Color(0xFFC6C1B8),
+        disabled = Color(0xFFA19C94),
         accent = Color(0xFFD97757),
-        onAccent = Color(0xFF241F1B),
-        accentInk = Color(0xFFD97757),
-        accentSoft = Color(0xFF332721),
-        border = Color(0xFF3D3A33),
-        borderSubtle = Color(0xFF2E2C27),
+        onAccent = Color(0xFF211B18),
+        accentInk = Color(0xFFF4A486),
+        accentSoft = Color(0xFF52382F),
+        border = Color(0xFF66625C),
+        borderSubtle = Color(0xFF494743),
         ok = Color(0xFF22C55E),
         okInk = Color(0xFF54D881),
         okSoft = Color(0xFF213326),
@@ -151,7 +154,7 @@ private val AbsolutelyColors =
         error = Color(0xFFF87171),
         errorInk = Color(0xFFFF9992),
         errorSoft = Color(0xFF3A2725),
-        scrim = Color(0xAD121210),
+        scrim = Color(0xAD191815),
     )
 
 /** Brushes and path geometry are cached by size; scrolling the content leaves the scene fixed. */
@@ -173,7 +176,16 @@ fun Modifier.phoneScene(): Modifier {
         val light = Brush.radialGradient(listOf(flare, Color.Transparent), Offset(w, 0f), w.coerceAtLeast(1f))
         val side =
             Brush.radialGradient(
-                listOf(if (world == PhoneColorWorld.Apricot) Color(0x68FFB6A5) else Color(0x66673AB0), Color.Transparent),
+                listOf(
+                    if (world ==
+                        PhoneColorWorld.Apricot
+                    ) {
+                        Color(0x68FFB6A5)
+                    } else {
+                        Color(0x66673AB0)
+                    },
+                    Color.Transparent,
+                ),
                 Offset(-0.15f * w, h * if (world == PhoneColorWorld.Apricot) 0.58f else 0.14f),
                 w.coerceAtLeast(1f),
             )

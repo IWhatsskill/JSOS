@@ -1,0 +1,11 @@
+<resources>
+    <string name="hud_full_phone">Abrégé · voir Core</string>
+    <string name="review_folder">Dossier</string>
+    <string name="review_host">Hôte</string>
+    <string name="review_agent">Agent</string>
+    <string name="review_until">Expiration</string>
+    <string name="review_title">Vérifier la demande</string>
+    <string name="review_disabled">Autorisation indisponible</string>
+    <string name="review_scroll">Faites défiler jusqu’en bas</string>
+    <string name="review_error">Décision non confirmée</string>
+</resources>

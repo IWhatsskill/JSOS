@@ -1,0 +1,29 @@
+<resources>
+    <string name="tool_activity">Werkzeugaktivität</string>
+    <string name="tool_all">Alle %1$d Aufrufe anzeigen</string>
+    <string name="tool_input">Eingabe</string>
+    <string name="tool_output">Ergebnis</string>
+    <string name="tool_no_output">Keine Ausgabe erhalten</string>
+    <string name="tool_running">Läuft</string>
+    <string name="tool_finished">Beendet</string>
+    <string name="tool_failed">Fehlgeschlagen</string>
+    <string name="tool_skipped">Übersprungen</string>
+    <string name="tool_blocked">Blockiert</string>
+    <string name="tool_stopped">Abgebrochen</string>
+    <string name="tool_unknown">Ergebnis offen</string>
+    <string name="tool_history">Arbeitsverlauf</string>
+    <string name="tool_none">Keine Aufrufe zur Antwort</string>
+    <string name="tool_off">Aus</string>
+    <string name="tool_icons">Nur Symbole</string>
+    <string name="tool_brief">Kurzinfo</string>
+    <string name="tool_detailed">Detailliert</string>
+    <string name="tool_command">Befehl</string>
+    <string name="tool_read">Datei lesen</string>
+    <string name="tool_edit">Datei ändern</string>
+    <string name="tool_search">Suche</string>
+    <string name="tool_fetch">Abruf</string>
+    <string name="tool_task">Aufgabe</string>
+    <string name="tool_wait">Warten</string>
+    <string name="tool_elapsed">Arbeitszeit</string>
+    <string name="tool_span">Werkzeuge</string>
+</resources>

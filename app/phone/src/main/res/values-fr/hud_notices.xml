@@ -1,0 +1,22 @@
+<resources>
+    <string name="hint_queue">File illisible. Vérifiez le chat avant tout renvoi.</string>
+    <string name="hint_phone_voice">Voix du téléphone</string>
+    <string name="hint_ring_search">Recherche R08. Gardez-le à proximité.</string>
+    <string name="hint_ring_drop">Déconnexion R08…</string>
+    <string name="hint_ring_fail">Dissociation non confirmée</string>
+    <string name="hint_ring_done">R08 dissocié</string>
+    <string name="hint_dark_need">Activez la commande vocale</string>
+    <string name="hint_dark_ack">Vérifiez avec la bague</string>
+    <string name="hint_mic_check">Voix en pause. Vérifiez le micro.</string>
+    <string name="hint_unavailable">Indisponible ici</string>
+    <string name="hint_connect">Connectez le chat</string>
+    <string name="hint_mic_busy">Arrêtez le micro actif</string>
+    <string name="hint_draft">Envoyez ou videz le brouillon</string>
+    <string name="hint_stop_menu">Écoute active. Arrêt dans le menu.</string>
+    <string name="hint_allow_mic">Autorisez le micro dans Core</string>
+    <string name="hint_speech_missing">Reconnaissance indisponible</string>
+    <string name="hint_speech_fail">Échec de la dictée</string>
+    <string name="hint_send_retry">Échec de l’envoi. Vérifiez le chat.</string>
+    <string name="hint_live_fail">Échec de Live Talk</string>
+    <string name="hint_audio_link">Vérifiez le son des lunettes</string>
+</resources>

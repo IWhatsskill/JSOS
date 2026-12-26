@@ -1,8 +1,16 @@
 package com.jsos.phone.ui
 
 import android.app.Application
-import androidx.compose.ui.test.*
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.jsos.core.openclaw.ConnectionState
 import com.jsos.core.openclaw.FakeGateway
@@ -44,13 +52,19 @@ class PublicFirstStartTest {
 
     @Test fun ownGatewayAndFirstAnswerThroughTheVisiblePublicApp() {
         val key = "agent:main:webchat:setup-test"
-        gateway.sessions = listOf(
-            FakeGateway.sessionRow(gateway.mainSessionKey, "Home", agentId = "main"),
-            FakeGateway.sessionRow(key, "Erststart-Probe", agentId = "main"),
-        )
+        gateway.sessions =
+            listOf(
+                FakeGateway.sessionRow(gateway.mainSessionKey, "Home", agentId = "main"),
+                FakeGateway.sessionRow(key, "Erststart-Probe", agentId = "main"),
+            )
         val target = gateway.start()
         val runtime = TestRuntime(client)
-        assertTrue(runtime.settings.value.host.isEmpty() && runtime.settings.value.token.isEmpty())
+        assertTrue(
+            runtime.settings.value.host
+                .isEmpty() &&
+                runtime.settings.value.token
+                    .isEmpty(),
+        )
         compose.setContent { JsosPhoneTheme { JsosCoreApp(runtime) } }
         compose.onNodeWithText("Set up gateway").performScrollTo().performClick()
         val fields = compose.onAllNodes(hasSetTextAction()).assertCountEquals(2)
@@ -59,7 +73,7 @@ class PublicFirstStartTest {
         compose.onNodeWithText("Save and connect").performScrollTo().performClick()
         compose.waitUntil(8_000) { client.connectionState.value is ConnectionState.Connected }
         assertEquals(target.host, runtime.settings.value.host)
-        compose.onNodeWithText("Home").performClick()
+        compose.onNodeWithText("Back").performClick()
         compose.onNodeWithText("Open chat").performScrollTo().performClick()
         compose.onNodeWithContentDescription("Session").performClick()
         compose.onNodeWithText("Erststart-Probe").performScrollTo().performClick()
@@ -77,4 +91,3 @@ class PublicFirstStartTest {
         compose.onNodeWithText(reply).assertIsDisplayed()
     }
 }
-

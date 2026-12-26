@@ -1,0 +1,7 @@
+<resources>
+    <string name="storage_unreadable">Datos ilegibles</string>
+    <string name="storage_start">Empezar de nuevo</string>
+    <string name="storage_keep">¿Guardar los datos aparte y empezar de cero? Se conservan las imágenes.</string>
+    <string name="storage_confirm">Guardar y empezar</string>
+    <string name="storage_retry">Datos cambiados o no disponibles. Vuelve a abrir la vista.</string>
+</resources>
