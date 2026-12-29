@@ -242,7 +242,17 @@ class OpenClawClient(
     private val streaming = StringBuilder()
     private var assistantStreamRunId: String? = null
 
-    @Volatile private var historyLimit = HISTORY_PAGE
+    private val olderRead = Mutex()
+    private var historyEdge = HistoryEdge()
+    private val _hasOlderHistory = MutableStateFlow(false)
+    val hasOlderHistory: StateFlow<Boolean> = _hasOlderHistory.asStateFlow()
+    private val historyLimit: Int get() = historyEdge.legacyLimit
+
+    /** Owned by catalogLock, shared by phone and glasses. */
+    private fun rememberEdge(edge: HistoryEdge) {
+        historyEdge = edge
+        _hasOlderHistory.value = edge.more
+    }
 
     /** Opens the gateway connection (closing any current one) and keeps it alive until [disconnect]. */
     fun connect(config: GatewayConfig) {
@@ -265,7 +275,7 @@ class OpenClawClient(
             this.config = config
             if (changedGateway) {
                 sessionRevision++
-                historyLimit = HISTORY_PAGE
+                rememberEdge(HistoryEdge())
                 _currentSessionKey.value = null
                 _sessions.value = emptyList()
                 _unreadSessions.value = emptyMap()
@@ -893,7 +903,7 @@ class OpenClawClient(
             synchronized(catalogLock) {
                 if (!isCurrent(read) || sessionRevision != revision) return false
                 selectSessionKey(newKey, remember = true)
-                historyLimit = HISTORY_PAGE
+                rememberEdge(HistoryEdge())
                 _messages.value = emptyList()
                 if (_sessions.value.none { it.key == newKey }) {
                     val session = SessionInfo(newKey, updatedAt = clock(), agentId = agentIdFromSessionKey(newKey) ?: agentId)
@@ -1006,7 +1016,7 @@ class OpenClawClient(
             selectSessionKey(sessionKey, remember = true)
             if (was != sessionKey) {
                 _messages.value = emptyList()
-                historyLimit = HISTORY_PAGE
+                rememberEdge(HistoryEdge())
             }
             was
         }
@@ -1057,7 +1067,28 @@ class OpenClawClient(
     ): List<ChatMessage>? {
         val (key, revision, before, limit) = cursor
         val response = readHistory(read, key, limit) ?: return null
-        val parsed = parseHistory(response.payload)
+        val payload = response.payload ?: return null
+        var parsed = parseHistory(payload)
+        var tailEdge = payload.historyEdge(limit)
+        // After a burst or a reconnect, the new tail may be entirely newer than the
+        // loaded window. Join only within the same transcript, with stable server IDs.
+        val prior = synchronized(catalogLock) { historyEdge }
+        if (prior.transcript != null && prior.transcript == tailEdge.transcript && !prior.changed(payload) &&
+            tailEdge.anchored && before.isNotEmpty() && parsed.all { it.gatewayMessageId != null }
+        ) {
+            val known = before.mapNotNullTo(HashSet()) { it.gatewayMessageId }
+            val fetched = parsed.mapNotNullTo(HashSet()) { it.gatewayMessageId }
+            val seen = mutableSetOf<Pair<String?, Int?>>()
+            while (known.isNotEmpty() && tailEdge.anchored && fetched.none { it in known }) {
+                if (!synchronized(catalogLock) { isCurrent(read) && revision == historyRevision }) return null
+                if (!seen.add(tailEdge.cursor to tailEdge.offset) || seen.size > 20) break
+                val extra = readHistory(read, key, limit, page = tailEdge)?.payload ?: return null
+                if (prior.changed(extra) || extra.arrayOrNull("messages") == null) return null
+                val older = parseHistory(extra).filter { row -> row.gatewayMessageId?.let(fetched::add) != false }
+                parsed = older + parsed
+                tailEdge = extra.historyEdge(limit, tailEdge)
+            }
+        }
         if (live != null) {
             val tail = before.lastOrNull { it.followUp == null }
             val last = parsed.lastOrNull()
@@ -1083,11 +1114,13 @@ class OpenClawClient(
                     !synchronized(runLock) { followUps.needsCheck(owner) })) return emptyList()
             if (live != null && synchronized(runLock) { activeMessageId != null }) return null
             val previous = before.associateBy { it.id }
+            val reset = historyEdge.changed(payload)
+            var preserve = false
             var loaded = emptyList<ChatMessage>()
             _messages.update { current ->
                 val latest = current.associateBy { it.id }
                 val modified = before.filter { old -> latest[old.id]?.let { it != old } == true }
-                loaded = reuseHistoryIds(parsed, current + modified, gatewayFingerprint(read.webSocketUrl), key, clock).map { row ->
+                loaded = reuseHistoryIds(parsed, if (reset) emptyList() else current + modified, gatewayFingerprint(read.webSocketUrl), key, clock).map { row ->
                     latest[row.id]?.let {
                         val resolved = it.truncated && !row.truncated ||
                             (live != null && !row.truncated && it.gatewayMessageId != null && it.gatewayMessageId == row.gatewayMessageId)
@@ -1100,6 +1133,9 @@ class OpenClawClient(
                         )
                     } ?: row
                 }
+                val prefix = if (!reset && (historyEdge.paged || tailEdge.more)) retainedPrefix(current, loaded) else emptyList()
+                preserve = prefix.isNotEmpty()
+                if (preserve) loaded = prefix + loaded
                 synchronized(runLock) {
                     val liveId = activeMessageId
                     // A lagging history must not erase the first reply while polling for the next one.
@@ -1116,24 +1152,26 @@ class OpenClawClient(
                     loaded + current.filter { (it.id == liveId || it != previous[it.id]) && it.id !in published }
                 }
             }
+            rememberEdge(if (preserve) historyEdge.refreshCount(tailEdge) else tailEdge)
             _chatEvents.tryEmit(ChatEvent.History(loaded))
             loaded
         }
-        recoverHistoryText(read, key, revision, limit, publishedPage)
+        recoverHistoryText(read, key, selectionStamp, limit, publishedPage)
         return publishedPage
     }
 
     private fun recoverHistoryText(
         read: GatewayRead,
         key: String,
-        revision: Long,
+        stamp: String,
         limit: Int,
         rows: List<ChatMessage>,
+        page: HistoryEdge? = null,
     ) {
         val clipped = rows.asReversed().filter { it.role == Role.Assistant && it.truncated }.take(HISTORY_PAGE)
         if (clipped.isEmpty()) return
         fun current(): Boolean = synchronized(catalogLock) {
-            isCurrent(read) && key == (_currentSessionKey.value ?: MAIN_SESSION) && revision == historyRevision
+            isCurrent(read) && key == (_currentSessionKey.value ?: MAIN_SESSION) && stamp == selectionStamp
         }
         fun applyContent(row: ChatMessage, content: String) {
             synchronized(catalogLock) {
@@ -1164,7 +1202,7 @@ class OpenClawClient(
                 }
             }
             if (unresolved.isEmpty() || !current()) return@launch
-            val expanded = parseHistory(readHistory(read, key, limit, EXPANDED_HISTORY_CHARS)?.payload)
+            val expanded = parseHistory(readHistory(read, key, limit, EXPANDED_HISTORY_CHARS, page)?.payload)
             for (row in unresolved) {
                 val prefix = row.content.substringBefore("...(truncated)...").trimEnd()
                 val match = expanded.singleOrNull { candidate ->
@@ -1206,16 +1244,20 @@ class OpenClawClient(
         return chatContentText(message["content"])?.takeIf { it.isNotBlank() && !message.historyTextTruncated(it) }
     }
 
-    private suspend fun readHistory(read: GatewayRead, key: String, limit: Int, maxChars: Int? = null): GatewayFrame.Response? {
+    private suspend fun readHistory(
+        read: GatewayRead, key: String, limit: Int, maxChars: Int? = null, page: HistoryEdge? = null,
+    ): GatewayFrame.Response? {
         val scopeKey = FollowUps.Owner(gatewayFingerprint(read.webSocketUrl), key)
         val ids = synchronized(runLock) {
-            if (maxChars == null && receiptUnsupportedGeneration != read.generation) followUps.ids(scopeKey)
+            if (page == null && maxChars == null && receiptUnsupportedGeneration != read.generation) followUps.ids(scopeKey)
             else emptyList()
         }
         suspend fun history(withReceipts: Boolean): GatewayFrame.Response {
             val params = buildJsonObject {
                 put("sessionKey", key)
                 put("limit", limit)
+                if (page?.cursor != null) put("cursor", page.cursor)
+                else page?.offset?.let { put("offset", it) }
                 maxChars?.let { put("maxChars", it) }
                 if (withReceipts) putJsonArray("inputRunIds") { ids.forEach { add(JsonPrimitive(it)) } }
             }
@@ -1240,48 +1282,65 @@ class OpenClawClient(
         }
     }
 
-    /** Request a larger server window and prepend only rows before the current history anchor. */
+    /** Load only the page above the current oldest row. Never issue two reads for the same edge. */
     suspend fun loadMoreHistory(): MoreHistory {
-        val read = gatewayRead() ?: return MoreHistory(0, true)
-        val key: String
-        val revision: Long
-        val limit: Int
-        synchronized(catalogLock) {
-            if (!isCurrent(read)) return MoreHistory(0, true)
-            key = _currentSessionKey.value ?: MAIN_SESSION
-            revision = historyRevision
-            limit = (historyLimit + HISTORY_PAGE).coerceAtMost(HISTORY_MAX)
+        if (!olderRead.tryLock()) return MoreHistory(0, true)
+        return try {
+            readOlderPages()
+        } finally {
+            olderRead.unlock()
         }
-        val response = readHistory(read, key, limit) ?: return MoreHistory(0, true)
-        val parsed = parseHistory(response.payload)
-        val result = synchronized(catalogLock) {
-            if (!isCurrent(read) || revision != historyRevision || key != (_currentSessionKey.value ?: MAIN_SESSION)) {
+    }
+
+    private suspend fun readOlderPages(): MoreHistory {
+        val read = gatewayRead() ?: return MoreHistory(0, true)
+        val stamp = selectionStamp
+        val key = currentSessionKey.value ?: MAIN_SESSION
+        fun valid() = isCurrent(read) && selectionStamp == stamp && (currentSessionKey.value ?: MAIN_SESSION) == key
+        val seen = mutableSetOf<Pair<String?, Int?>>()
+        // A page of tool events may have no chat bubbles. Keep advancing, but bound a single gesture.
+        repeat(12) {
+            val edge = synchronized(catalogLock) {
+                if (!valid()) return MoreHistory(0, true)
+                historyEdge
+            }
+            if (!edge.more && (edge.paged || edge.transcript != null)) return MoreHistory(0, false)
+            if (!seen.add(edge.cursor to edge.offset)) return MoreHistory(0, true)
+            val limit = if (edge.anchored) HISTORY_PAGE else (historyLimit + HISTORY_PAGE).coerceAtMost(HISTORY_MAX)
+            val payload = readHistory(read, key, limit, page = edge)?.payload ?: return MoreHistory(0, true)
+            if (edge.changed(payload)) {
+                if (valid()) refreshLiveHistory(read.generation, key, expectChange = false)
                 return MoreHistory(0, true)
             }
-            historyRevision++
-            historyLimit = limit
-            var prepended = 0
-            _messages.update { current ->
-                // This window grows at the beginning. Match repeated untimed rows from its tail.
-                val loaded = reuseHistoryIds(parsed.asReversed(), current.asReversed(), gatewayFingerprint(read.webSocketUrl), key, clock).asReversed()
-                // An older local question can precede the first server row. It is not a page anchor.
-                val remoteIds = loaded.mapTo(hashSetOf()) { it.id }
-                val first = current.indexOfFirst { it.id in remoteIds || it.followUp == null }
-                val anchor = if (first < 0) loaded.size else loaded.indexOfFirst { it.id == current[first].id }
-                prepended = anchor.coerceAtLeast(0)
-                if (first == 0 || prepended == 0) {
-                    loaded.take(prepended) + current
-                } else {
-                    val prefix = loaded.take(prepended).toMutableList()
-                    current.take(if (first < 0) current.size else first).forEach { prefix.insertByTime(it) }
-                    prefix + if (first < 0) emptyList() else current.drop(first)
+            if (payload.arrayOrNull("messages") == null) return MoreHistory(0, true)
+            val parsed = parseHistory(payload)
+            val older = payload.historyEdge(limit, edge)
+            var additions = emptyList<ChatMessage>()
+            val outcome = synchronized(catalogLock) {
+                if (!valid() || historyEdge.cursor != edge.cursor || historyEdge.transcript != edge.transcript ||
+                    (edge.cursor == null && historyEdge.offset != edge.offset)
+                ) return MoreHistory(0, true)
+                _messages.update { current ->
+                    val rows = if (edge.anchored) {
+                        reuseHistoryIds(parsed, emptyList(), gatewayFingerprint(read.webSocketUrl), key, clock)
+                    } else {
+                        // Only legacy servers return the current tail again. Match its occurrences from the end.
+                        reuseHistoryIds(parsed.asReversed(), current.asReversed(), gatewayFingerprint(read.webSocketUrl), key, clock).asReversed()
+                    }
+                    val combined = prependHistory(rows, current, edge.anchored)
+                    additions = combined.take(combined.size - current.size)
+                    combined
                 }
+                rememberEdge(older.refreshCount(historyEdge))
+                MoreHistory(additions.size, older.more)
             }
-            val rawSize = response.payload.arrayOrNull("messages").orEmpty().size
-            MoreHistory(prepended, limit < HISTORY_MAX && rawSize >= limit)
+            if (outcome.prepended > 0) {
+                recoverHistoryText(read, key, stamp, limit, additions, edge)
+                return outcome
+            }
+            if (!outcome.hasMore || !older.anchored) return outcome
         }
-        recoverHistoryText(read, key, revision + 1, limit, _messages.value)
-        return result
+        return MoreHistory(0, true)
     }
 
     suspend fun refreshModels(view: String = "default") {
@@ -1925,6 +1984,7 @@ class OpenClawClient(
                 if (gen != generation.get()) return
                 if (restore) synchronized(runLock) {
                     if (followUpBucket != null) {
+                        rememberEdge(HistoryEdge())
                         _messages.value = emptyList()
                         _currentSessionKey.value = null
                         _sessions.value = emptyList()
@@ -2848,7 +2908,8 @@ class OpenClawClient(
         val SCOPES = listOf("operator.admin", "operator.read", "operator.write")
         const val MAIN_SESSION = "main"
         const val HISTORY_PAGE = 50
-        const val HISTORY_MAX = 500
+        // Compatibility only for servers which omit both paging signals.
+        const val HISTORY_MAX = 1_000
         private const val EXPANDED_HISTORY_CHARS = 32_000
         private const val MAX_QUEUED_LOCAL_REPLIES = 32
 

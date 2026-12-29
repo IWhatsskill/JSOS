@@ -706,9 +706,15 @@ class HudActivity : ComponentActivity() {
         val owner = (link.state.value as? LinkState.Ready)?.peer?.session ?: return false
         val previous = base
         // Approvals temporarily take the whole field. A changed chat opens on its own newest reply.
-        if (previous?.view?.focusLatestReply == true && incoming.card == null &&
-            (!incoming.view.focusLatestReply || incoming.view.windowId != previous.view.windowId || owner != baseOwner)
-        ) chatConversation.followOnOpen()
+        if (incoming.card == null && previous != null) {
+            val sameChat = owner == baseOwner && incoming.view.windowId == previous.view.windowId
+            if (sameChat && (previous.view.historyDepth > 0 || incoming.view.historyDepth > 0)) {
+                chatConversation.changeHistoryPage(previous.view.historyDepth, incoming.view.historyDepth)
+            } else if (previous.view.historyDepth > 0 || (previous.view.focusLatestReply &&
+                (!incoming.view.focusLatestReply || !sameChat))) {
+                chatConversation.followOnOpen()
+            }
+        }
         if (incoming.view.noticeApp != null && (owner != baseOwner || incoming.view.noticeApp != base?.view?.noticeApp)) {
             noticeConversation = HudConversationScroll()
         }
@@ -769,12 +775,14 @@ class HudActivity : ComponentActivity() {
             }
             HudInputKinds.NEWER -> {
                 if (scroll.atEnd) {
+                    if (shown.view.historyDepth > 0) return false
                     if (!shown.view.focusLatestReply || !scroll.historyOpen) return false
                     scroll.followOnOpen()
                     scope.launch { scroll.toEnd() }
                 } else scope.launch { scroll.newer() }
             }
             HudInputKinds.NEWEST -> {
+                if (shown.view.historyDepth > 0) return false
                 if (shown.view.focusLatestReply && scroll.historyOpen) scroll.followOnOpen()
                 scope.launch { scroll.toEnd() }
             }

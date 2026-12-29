@@ -297,11 +297,10 @@ class HudProjection(
                     }
                     if (link.sessionKey != backlogSession || link.gatewayFingerprint != replyGateway || peerSession != lastPeer) {
                         replyGateway = link.gatewayFingerprint
-                        replyPage = 0
-                        olderReplyPage = false
+                        resetHistoryWindow()
                         backlogSession = link.sessionKey
-                        backlog = 0
-                        historyStart = false
+                    } else if (historyTail != null && feed.messages.none { it.id == historyTail }) {
+                        resetHistoryWindow()
                     }
                     if (peerSession == null) {
                         liveInputMeter.bind(null)
@@ -629,24 +628,89 @@ class HudProjection(
     private var backlog = 0
     private var backlogSession: String? = null
 
+    // Freeze the visible tail while browsing. Only IDs for earlier wire windows survive a page turn.
+    private data class HistoryBlock(val tail: String, val extra: Int, val part: Int, val depth: Int)
+    private val returnBlocks = ArrayDeque<HistoryBlock>()
+    private var historyTail: String? = null
+    private var blockDepth = 0
+    private var olderJob: Job? = null
+
+    private fun resetHistoryWindow() {
+        olderJob?.cancel()
+        olderJob = null
+        loading = false
+        historyStart = false
+        historyTail = null
+        returnBlocks.clear()
+        blockDepth = 0
+        replyPage = 0
+        olderReplyPage = false
+        backlog = 0
+    }
+
+    private fun expandHistory(all: List<ChatMessage>) {
+        val carried = conversation(all)
+        val first = carried.firstOrNull() ?: return
+        val index = all.indexOfFirst { it.id == first.id }
+        if (index <= 0) return
+        if (backlog < MAX_BACKLOG) {
+            backlog += BACKLOG_STEP
+        } else {
+            // Keep each HUD document bounded. A previous block ends just before this one.
+            returnBlocks.addLast(HistoryBlock(carried.last().id, backlog, replyPage, blockDepth))
+            blockDepth += replyPage + 1
+            replyPage = 0
+            olderReplyPage = false
+            backlog = 0
+            historyTail = all[index - 1].id
+        }
+    }
+
     private fun moreConversation(): Boolean {
         val (link, feed) = latest ?: return false
-        if (olderReplyPage && fullConversation) {
-            replyPage++
-            publish(link, feed)
-            return true
-        }
+        if (loading) return true
         val all = shown(feed)
-        backlog += BACKLOG_STEP
-        if (conversation(all).size + BACKLOG_STEP > all.size && !loading && !historyStart) {
-            // 2.x LOAD while the gateway sends older history; its end is marked at the top.
+        if (historyTail == null) historyTail = all.lastOrNull()?.id
+        if (olderReplyPage) {
+            replyPage++
+        } else if (conversation(all).firstOrNull()?.id != all.firstOrNull()?.id) {
+            expandHistory(all)
+        } else if (!client.hasOlderHistory.value) {
+            historyStart = true
+        } else {
             loading = true
-            scope.launch {
-                val more = runCatching { client.loadMoreHistory() }.getOrNull()
-                loading = false
-                if (more != null && !more.hasMore) historyStart = true
-                republish()
+            val selection = client.selectionStamp
+            val peer = lastPeer
+            val anchor = all.firstOrNull()?.id
+            olderJob = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+                try {
+                    // Hidden user turns and tool-only pages must not strand the ring at a false start.
+                    for (attempt in 1..12) {
+                        val more = client.loadMoreHistory()
+                        if (selection != client.selectionStamp || peer != lastPeer) return@launch
+                        val fresh = latest?.second?.copy(messages = client.messages.value) ?: return@launch
+                        val visible = shown(fresh)
+                        historyStart = !more.hasMore
+                        if (visible.firstOrNull()?.id != anchor) {
+                            if (historyTail == null) historyTail = visible.lastOrNull()?.id
+                            // A partial block can grow just by loading. Never skip its new prefix.
+                            if (conversation(visible).firstOrNull()?.id == anchor) expandHistory(visible)
+                            latest = (latest?.first ?: link) to fresh
+                            break
+                        }
+                        if (!more.hasMore || more.prepended == 0) break
+                    }
+                } finally {
+                    if (olderJob === kotlin.coroutines.coroutineContext[Job]) {
+                        loading = false
+                        olderJob = null
+                        republish()
+                    }
+                }
             }
+            publish(link, feed)
+            olderJob?.start()
+            return true
         }
         publish(link, feed)
         return true
@@ -691,21 +755,38 @@ class HudProjection(
         }.asReversed()
     }
 
-    private fun conversation(feed: List<ChatMessage>): List<ChatMessage> =
-        recentEntries(feed, CONVERSATION_ENTRIES + backlog, CONVERSATION_CHARS + backlog * BACKLOG_CHARS_PER_ENTRY) {
+    private fun conversation(feed: List<ChatMessage>): List<ChatMessage> {
+        val tail = historyTail
+        val end = if (tail == null) feed.lastIndex else feed.indexOfLast { it.id == tail }
+        val bounded = if (end < 0 || end == feed.lastIndex) feed else feed.subList(0, end + 1)
+        return recentEntries(bounded, CONVERSATION_ENTRIES + backlog, CONVERSATION_CHARS + backlog * BACKLOG_CHARS_PER_ENTRY) {
             it.content.length
         }
+    }
 
-    /** One entry forward; false at the newest entry already. */
-    fun newer(): Boolean = if (replyPage > 0 && fullConversation && openApp == null) {
-        replyPage--
+    /** Return across the exact windows previously shown, then rejoin the live reply. */
+    fun newer(): Boolean {
+        if (openApp != null || historyTail == null) return moveTo(offset - 1)
+        if (replyPage > 0) {
+            replyPage--
+        } else {
+            val block = returnBlocks.removeLastOrNull()
+            if (block == null) {
+                resetHistoryWindow()
+            } else {
+                historyTail = block.tail
+                backlog = block.extra
+                replyPage = block.part
+                blockDepth = block.depth
+            }
+        }
         republish()
-        true
-    } else moveTo(offset - 1)
+        return true
+    }
 
     fun newest(): Boolean {
-        if (replyPage == 0 || openApp != null) return moveTo(0)
-        replyPage = 0
+        if (historyTail == null || openApp != null) return moveTo(0)
+        resetHistoryWindow()
         republish()
         return true
     }
@@ -738,7 +819,7 @@ class HudProjection(
     fun revealChatPanel() {
         if (showingPrompt()) return
         voiceOnlySelection = null
-        replyPage = 0
+        resetHistoryWindow()
         offset = 0
         if (focus == HudFocus.Content) republish() else toContent()
     }
@@ -774,7 +855,7 @@ class HudProjection(
 
     /** Bind an automatic return to one view. A tap, app switch or draft revokes it. */
     internal fun replyWindow(peer: String, targetApp: String?): Pair<Long, Long>? {
-        if (!hasMenu || lastPeer != peer || showingPrompt() || liveCall || hasInputRow || voiceOnly ||
+        if (!hasMenu || lastPeer != peer || showingPrompt() || liveCall || hasInputRow || voiceOnly || historyTail != null ||
             (focus != HudFocus.Home && focus != HudFocus.Content) ||
             (openApp != null && openApp?.id != targetApp) || openApp?.hasPhoneDraft == true
         ) return null
@@ -814,8 +895,7 @@ class HudProjection(
             }
             selectGatewayChat()
         }
-        replyPage = 0
-        olderReplyPage = false
+        resetHistoryWindow()
         offset = 0
         lastDocument = null
         lastRoot = null
@@ -853,6 +933,7 @@ class HudProjection(
     }
 
     private fun selectGatewayChat() {
+        resetHistoryWindow()
         detachApp()
         lastLauncher = HudFocus.Apps()
         offset = 0
@@ -1477,7 +1558,7 @@ class HudProjection(
         val appLevel = app?.microphoneLevel?.takeIf { monitorInput }
         val readLevel = if (monitorInput && live != null) liveInputLevel else appLevel?.let { level -> { level.value } }
         val liveTurn = liveInputMeter.bind(owner, appLevel, read = readLevel)
-        val work = if (conversation && offset == 0 && live == null && workSupported()) {
+        val work = if (conversation && historyTail == null && offset == 0 && live == null && workSupported()) {
             when {
                 app != null -> if (appView?.awaitingReply == true) HudWork.THINK else null
                 feed.activity == AgentActivity.Thinking -> when (feed.work) {
@@ -1515,7 +1596,8 @@ class HudProjection(
                 val run = client.toolRun.value
                 if (run != null && run.gateway == link.gatewayFingerprint && run.session == link.sessionKey) run.calls.size else 0
             } else 0,
-            focusLatestReply = chatCard && app == null,
+            focusLatestReply = chatCard && app == null && historyTail == null,
+            historyDepth = if (conversation && app == null && historyTail != null) blockDepth + 1 else 0,
             chatTools = menuState?.takeIf { chatCard && chatToolsSelection != null }?.let {
                 val tools = chatTools(it)
                 MenuBar(tools.map(::menuItem), selected = chatToolsStart(tools))
@@ -1660,7 +1742,7 @@ class HudProjection(
                 recent.forEachIndexed { index, message ->
                     val own = message.role == Role.User
                     val latest = if (own) index == recent.lastIndex else index == answer
-                    val streaming = !own && latest && feed.activity == AgentActivity.Writing
+                    val streaming = !own && latest && historyTail == null && feed.activity == AgentActivity.Writing
                     val thumbs = if (hasMenu) photosOnMessages[message.id].orEmpty() else emptyList()
                     val text = message.presentedText(missingImage, streaming)
                     val visibleText = when {
@@ -1671,10 +1753,10 @@ class HudProjection(
                         text.isBlank() -> ui(R.string.reply_picture_on_phone, "Image · Core")
                         else -> text
                     }
-                    if (hasMenu && fullConversation && !own && !streaming) {
+                    if (hasMenu && fullConversation && !streaming) {
                         val parts = splitLongHudReply(MarkdownLite.render(visibleText).text)
                         parts.forEachIndexed { part, text ->
-                            add(Message(session, text, if (latest) MessageKind.RECENT else MessageKind.OLDER,
+                            add(Message(if (own) "YOU" else session, text, if (latest) MessageKind.RECENT else MessageKind.OLDER, own = own,
                                 thumbnails = if (part == 0) thumbs else emptyList()))
                         }
                         return@forEachIndexed
@@ -1903,7 +1985,7 @@ class HudProjection(
         all: List<ChatMessage>,
         carried: List<ChatMessage>,
     ): List<HudNode> =
-        if (hasMenu && historyStart && carried.size == all.size && all.isNotEmpty()) {
+        if (hasMenu && historyStart && all.isNotEmpty() && carried.firstOrNull()?.id == all.first().id) {
             listOf(TextBlock(ui(R.string.hint_begin, BEGINNING), Emphasis.MUTED))
         } else {
             emptyList()
@@ -1941,6 +2023,7 @@ class HudProjection(
          */
         const val CONVERSATION_ENTRIES = 10
         const val CONVERSATION_CHARS = 8_000
+        const val MAX_BACKLOG = 20
         const val BACKLOG_STEP = 5
         const val BACKLOG_CHARS_PER_ENTRY = 1_000
         const val STREAMING_TAIL_CHARS = 600

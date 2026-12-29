@@ -35,6 +35,14 @@ After reconnecting, Core checks the conversation for outstanding questions. If y
 
 Core checks the open chat again when you return to it. If your connection drops, it tries to catch up once you reconnect. While you’re reading older replies, tap **New messages** to go straight to the latest one. If a reply still seems to be missing, use **Refresh chat**. You don’t need to send your question again.
 
+## Read earlier messages
+
+This change is in the source after Beta 3. The Beta 3 downloads still use the earlier history view.
+
+In an OpenClaw chat, scroll up in Core. When you reach the oldest message on screen, Core asks your gateway for the previous page. If the connection drops, tap the older messages control to retry. Tap **New messages** to return to the latest reply.
+
+On your glasses, swipe back through the conversation with the ring. Keep going at the top to load earlier messages. Swipe forward to retrace your steps. The first message you can reach depends on what the gateway retained and whether it supports paging.
+
 ## Inspect a reply
 
 Tap **Tool activity** above a reply to see its steps. If there are more than five, tap **Show all calls**. Choose a step for **Input** and **Output**. An empty result can mean that the gateway didn’t send the output. Core shows the elapsed time when the gateway supplied enough timing data. Overlapping tool calls count once toward the total interval.

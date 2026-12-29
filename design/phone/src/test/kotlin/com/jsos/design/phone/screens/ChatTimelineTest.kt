@@ -111,6 +111,29 @@ class ChatTimelineTest {
         assertEquals(readingBottom, older.fetchSemanticsNode().boundsInRoot.bottom, 1f)
     }
 
+    @Test
+    fun loadsOnceAtTheEdgeAndKeepsTheSameRowWhenOlderAndNewerRowsArrive() {
+        val ui = mutableStateOf(session("first", messages(51..100)))
+        var requests = 0
+        compose.setContent {
+            JsosPhoneTheme { ChatScreen(ui.value, actions = ChatActions(onLoadOlder = { requests++ })) }
+        }
+        compose.runOnIdle { assertEquals(0, requests) }
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(51)
+        compose.waitForIdle()
+        compose.runOnIdle { assertEquals(1, requests) }
+        val anchor = compose.onNodeWithText("Line 53").assertIsDisplayed()
+        val top = anchor.fetchSemanticsNode().boundsInRoot.top
+        compose.runOnIdle { ui.value = session("first", messages(1..101)) }
+        anchor.assertIsDisplayed()
+        assertEquals(top, anchor.fetchSemanticsNode().boundsInRoot.top, 1f)
+        compose.runOnIdle { assertEquals(1, requests) }
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(102)
+        compose.runOnIdle { assertEquals(2, requests) }
+        compose.runOnIdle { ui.value = ui.value.copy(hasOlder = false) }
+        compose.onNodeWithText("Line 1").assertIsDisplayed()
+    }
+
     private fun session(
         key: String,
         rows: List<ChatMessage>,

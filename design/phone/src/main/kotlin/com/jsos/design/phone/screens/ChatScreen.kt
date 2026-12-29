@@ -29,6 +29,8 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -118,6 +120,20 @@ fun ChatScreen(
     val sessionDescription = uiString(R.string.jsos_phone_session)
     val timeline = remember(state.gatewayFingerprint, state.sessionKey) { LazyListState() }
     val scope = rememberCoroutineScope()
+    val requestOlder by rememberUpdatedState(actions.onLoadOlder)
+    val oldest = state.messages.firstOrNull()?.id
+    if (state.hasOlder) {
+        // React only when the older edge is visible, not during lazy precomposition.
+        // On a failed read keep the tap target as a manual retry instead of spinning.
+        val messages by rememberUpdatedState(state.messages)
+        LaunchedEffect(timeline, oldest) {
+            snapshotFlow {
+                val layout = timeline.layoutInfo
+                layout.totalItemsCount == messages.size + 2 && layout.visibleItemsInfo.any { it.key == "older" }
+            }
+                .collect { visible -> if (visible) requestOlder() }
+        }
+    }
     var picker by remember(state.gatewayFingerprint, state.sessionKey) { mutableStateOf<ChatPicker?>(null) }
 
     fun open(value: ChatPicker) {

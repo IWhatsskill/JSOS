@@ -62,6 +62,8 @@ While your agent is planning a walk, you remember you need to be back by noon. T
 
 Core keeps your place while you read older replies. Tap **New messages** to jump to the latest one. When you return to the chat or reconnect, Core checks for messages you missed.
 
+**In the source since Beta 3** · Scroll up in Core or swipe back through the chat on your glasses to [read earlier messages](docs/GETTING_STARTED.md#read-earlier-messages). JSOS loads more as you go, as far back as your gateway keeps them.
+
 For a quiet hour, tap the moon in Core or choose **Settings → Chat & notifications → Do not disturb** on the glasses. You can still open the conversation yourself.
 
 [Controls](docs/SHOWCASE.md#change-a-plan-mid-reply) · [Steer a reply](docs/GETTING_STARTED.md#while-an-answer-is-coming-in) · [Beta 3 notes](docs/BETA_3.md)

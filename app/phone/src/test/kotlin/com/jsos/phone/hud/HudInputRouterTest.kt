@@ -2356,7 +2356,7 @@ class HudInputRouterTest {
         }
 
     @Test
-    fun `at the top the glasses load older history, LOAD shows, the start of the conversation is marked`() =
+    fun `the known start of the conversation appears without a redundant LOAD`() =
         runBlocking<Unit> {
             linkedGlasses()
             client.appendLocalMessage(Role.Assistant, "Hallo", voice = false)
@@ -2368,7 +2368,7 @@ class HudInputRouterTest {
                     (doc.root as Panel).children.any { it is TextBlock && it.text == HudProjection.BEGINNING }
                 }
             assertEquals(Pulse.READY, ((marked.root as Panel).children.first() as TopStrip).pulse)
-            assertTrue(sent.any { ((it.root as? Panel)?.children?.firstOrNull() as? TopStrip)?.pulse == Pulse.LOAD })
+            assertFalse(sent.any { ((it.root as? Panel)?.children?.firstOrNull() as? TopStrip)?.pulse == Pulse.LOAD })
         }
 
     @Test

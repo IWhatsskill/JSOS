@@ -54,6 +54,8 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -1476,6 +1478,79 @@ class HudProjectionTest {
                 body,
                 messagesOf(free).filter { !it.own && it.tier == MessageKind.RECENT }.joinToString("") { it.text },
             )
+        }
+
+    @Test fun ringReadsEveryBlockIncludingPartialGatewayPagesAndReturnsToLive() =
+        runBlocking<Unit>(scope.coroutineContext.minusKey(kotlinx.coroutines.Job)) {
+            var total = 217
+            gateway.historyOverride = { args ->
+                val end = args?.get("cursor")?.jsonPrimitive?.content?.toInt() ?: total
+                val first = (end - 47).coerceAtLeast(0)
+                FakeGateway.PluginAnswer.Ok(buildJsonObject {
+                    put("sessionId", "history-test")
+                    put("messages", JsonArray((first until end).map { n ->
+                        buildJsonObject {
+                            put("id", "entry-$n")
+                            put("role", "assistant")
+                            put("content", "line-$n")
+                            put("timestamp", 1_700_000_000_000L + n)
+                        }
+                    }))
+                    if (first > 0) put("olderCursor", first.toString())
+                })
+            }
+            runtime.saveSettings(GatewaySettings.forGateway(gateway))
+            runtime.connect()
+            withTimeout(5_000) { client.connectionState.first { it is ConnectionState.Connected } }
+            client.loadHistory()
+            val surface =
+                HudProjection(
+                    client,
+                    flowOf("glasses"),
+                    menu = flowOf(HudMenuState()),
+                    display = flowOf(HudDisplay(layout = HudLayouts.GLANCE)),
+                    send = sent::add,
+                    scope = scope,
+                    debounceMs = 10,
+                )
+            surface.start()
+            fun ids(doc: HudDocument) = messagesOf(doc).map { it.text.removePrefix("line-").toInt() }
+            awaitDocument { messagesOf(it).lastOrNull()?.text == "line-216" }
+            val covered = mutableSetOf<Int>()
+            var current = ids(sent.last())
+            covered.addAll(current)
+            for (step in 1..70) {
+                if (current.first() == 0) break
+                val previousEnd = current.last()
+                val edge = current.first()
+                assertTrue(surface.older())
+                withTimeout(3_000) {
+                    while (ids(sent.last()).firstOrNull()?.let { it >= edge } != false) delay(10)
+                }
+                current = ids(sent.last())
+                assertEquals((current.first()..current.last()).toList(), current)
+                assertTrue(current.last() == edge - 1 || current.last() == previousEnd)
+                covered.addAll(current)
+                if (step == 6) {
+                    total++
+                    client.loadHistory()
+                    delay(70)
+                    assertEquals(current, ids(sent.last()))
+                }
+            }
+            assertEquals((0..216).toSet(), covered)
+            assertTrue(sent.any { stripOf(it).pulse == Pulse.LOAD })
+            assertTrue(surface.older())
+            awaitDocument { doc -> (doc.root as Panel).children.any { it is com.jsos.core.hud.document.TextBlock && it.text == HudProjection.BEGINNING } }
+            for (step in 1..40) {
+                if (sent.last().view.historyDepth == 0) break
+                val end = ids(sent.last()).last()
+                assertTrue(surface.newer())
+                if (sent.last().view.historyDepth > 0) assertEquals(end + 1, ids(sent.last()).first())
+            }
+            assertEquals(0, sent.last().view.historyDepth)
+            assertEquals(217, ids(sent.last()).last())
+            assertTrue(gateway.chatSends.isEmpty())
         }
 
     // Match Core's single dispatcher. A sender can expose the document before publish()

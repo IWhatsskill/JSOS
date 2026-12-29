@@ -37,6 +37,27 @@ class HudConversationScroll {
         prepended = false
     }
 
+    internal var pageChange by mutableStateOf(0)
+        private set
+    internal var startAtTop = false
+        private set
+
+    /** Disjoint pages meet at their edges. Adding lines to the same page keeps the current anchor. */
+    fun changeHistoryPage(previous: Int, next: Int) {
+        if (previous == next) return
+        if (next == 0) {
+            followOnOpen()
+            pageChange++
+            return
+        }
+        if (previous == 0 && next == 1 && historyOpen) return
+        historyOpen = true
+        following = next > previous
+        startAtTop = !following
+        prepended = false
+        pageChange++
+    }
+
     /** Where the running swipes are headed; several quick ones add up. */
     private var target by mutableStateOf<Int?>(null)
     internal val ringMoving: Boolean get() = target != null
@@ -68,6 +89,7 @@ class HudConversationScroll {
 
     /** The next conversation opened from the launcher starts at its newest entry. */
     fun followOnOpen() {
+        startAtTop = false
         historyOpen = false
         following = true
         prepended = false

@@ -367,11 +367,15 @@ internal fun FollowNewest(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val ends = entries.firstOrNull() to entries.lastOrNull()
-    val previous = remember { mutableStateOf(ends) }
+    val previous = remember(scroll, scroll.pageChange) { mutableStateOf(ends) }
+    val lastCount = remember(scroll, scroll.pageChange) { mutableStateOf(entries.size) }
     val growth = if (smoothStreaming) remember(scroll) { mutableStateOf(false) } else null
     SideEffect {
         val (first, last) = previous.value
-        if (first != null && ends.first != first && ends.second == last) scroll.prepended = true
+        if (first != null && ends.second == last && (ends.first != first || entries.size > lastCount.value)) {
+            scroll.prepended = true
+        }
+        lastCount.value = entries.size
         if (growth != null && ends.second != last) {
             val next = ends.second
             growth.value = last is Message && next is Message && !next.own && !last.own &&
@@ -381,7 +385,8 @@ internal fun FollowNewest(
         }
         previous.value = ends
     }
-    LaunchedEffect(scroll, smoothStreaming, scroll.historyOpen) {
+    LaunchedEffect(scroll, smoothStreaming, scroll.pageChange) {
+        if (scroll.startAtTop) scroll.state.scrollTo(0)
         if (growth != null) {
             followRokidTail(scroll) { growth.value }
             return@LaunchedEffect

@@ -106,7 +106,6 @@ class ChatViewModel(
         return true
     }
 
-    private val exhausted = MutableStateFlow(false)
     private val modePattern = Regex("[a-z0-9_-]{1,32}")
 
     /** What the last photo attempt did; shown once the design has a place for it. */
@@ -117,7 +116,7 @@ class ChatViewModel(
             combine(client.linkSnapshots(runtime.displayedSessions), runtime.hiddenSessions, runtime.hiddenModels, roster, access, ::Pickers),
             client.feedSnapshots(),
             combine(drafts, pendingSends, sendProblems, ::ComposerState),
-            exhausted,
+            client.hasOlderHistory,
             combine(runtime.tts.enabled, runtime.stagedPhotos, runtime.phonePhotoDrafts.photos) { speak, photos, phone ->
                 PhotoState(speak, photos, phone)
             },
@@ -129,7 +128,7 @@ class ChatViewModel(
                 Pickers(client.linkNow(runtime.displayedSessions), runtime.hiddenSessions.value, runtime.hiddenModels.value, roster.value, access.value),
                 client.feedNow(),
                 ComposerState(drafts.value, pendingSends.value, sendProblems.value),
-                exhausted.value,
+                client.hasOlderHistory.value,
                 PhotoState(runtime.tts.enabled.value, runtime.stagedPhotos.value, runtime.phonePhotoDrafts.photos.value),
             ),
         )
@@ -145,7 +144,6 @@ class ChatViewModel(
             client.currentSessionKey.collect { key ->
                 if (capture?.owner != client.currentChatOwner()) endCapture()
                 if (access.value?.owner != currentConversation()) access.value = null
-                exhausted.value = false
                 val gateway = client.currentGatewayFingerprint
                 if (key != null && gateway != null) {
                     val catalog = roster.value?.takeIf { it.gateway == gateway }?.catalog
@@ -546,8 +544,7 @@ class ChatViewModel(
 
     fun loadOlder() {
         viewModelScope.launch {
-            val more = runCatching { client.loadMoreHistory() }.getOrNull() ?: return@launch
-            if (!more.hasMore) exhausted.value = true
+            client.loadMoreHistory()
         }
     }
 
@@ -555,7 +552,7 @@ class ChatViewModel(
         pickers: Pickers,
         feed: FeedSnapshot,
         composer: ComposerState,
-        noMore: Boolean,
+        hasOlder: Boolean,
         speakAndPhotos: PhotoState,
     ): ChatUiState {
         val (speak, glasses, phoneDrafts) = speakAndPhotos
@@ -636,7 +633,7 @@ class ChatViewModel(
             sendProblem = composer.problems[Conversation(link.gatewayFingerprint, link.sessionKey)],
             offline = !connected,
             speakReplies = speak,
-            hasOlder = connected && !noMore && feed.messages.size >= OpenClawClient.HISTORY_PAGE,
+            hasOlder = connected && hasOlder,
             thinkingLevel = modeToken(feed.models.thinkingLevel),
             fastMode = modeToken(feed.models.fastMode),
             thinkingLevels = thinkingChoices(feed.models.thinkingLevels),

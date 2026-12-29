@@ -489,6 +489,35 @@ class HudDocumentRendererTest {
     }
 
     @Test
+    fun changingHistoryBlocksEntersAtTheAdjacentEdge() {
+        val scroll = HudConversationScroll()
+        val depth = mutableStateOf(1)
+        scroll.openHistory()
+        compose.setContent {
+            val words = (1..55).joinToString("\n") { "Block ${depth.value} line $it" }
+            val root = Panel(listOf(TopStrip(Pulse.READY, "CONNECTED"), Message("Agent", words)), outlined = false)
+            HudDocumentScreen(HudDocument(1, root, view = HudView(layout = HudLayouts.ROKID_CHAT,
+                historyDepth = depth.value)), scroll = scroll)
+        }
+        compose.runOnIdle {
+            assertTrue(scroll.state.maxValue > scroll.viewport)
+            scroll.changeHistoryPage(1, 2)
+            depth.value = 2
+        }
+        compose.runOnIdle {
+            assertTrue(scroll.atEnd)
+            scroll.changeHistoryPage(2, 1)
+            depth.value = 1
+        }
+        compose.runOnIdle {
+            assertTrue(scroll.atTop)
+            scroll.changeHistoryPage(1, 0)
+            depth.value = 0
+        }
+        compose.runOnIdle { assertTrue(scroll.atEnd && !scroll.historyOpen) }
+    }
+
+    @Test
     fun theRingCanScrollAWholeLongReplyAndReturnToItsStreamingTailInEveryStyle() {
         val pick = mutableStateOf(HudLayouts.FOCUS)
         val scroll = HudConversationScroll()

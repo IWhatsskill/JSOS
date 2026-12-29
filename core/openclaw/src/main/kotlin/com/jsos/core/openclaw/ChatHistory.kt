@@ -30,6 +30,7 @@ internal fun JsonObject.historyTextTruncated(text: String): Boolean {
 internal fun parseHistory(payload: JsonObject?): List<HistoryRow> {
     val rows = payload.arrayOrNull("messages").orEmpty()
     val work = historicalToolOwners(rows, payload.arrayOrNull("activity").orEmpty())
+    val ids = HashSet<String>()
     return rows.mapIndexedNotNull { index, element ->
         val obj = element as? JsonObject ?: return@mapIndexedNotNull null
         val role = when (obj.string("role")) {
@@ -40,7 +41,9 @@ internal fun parseHistory(payload: JsonObject?): List<HistoryRow> {
         val images = if (role == Role.Assistant) replyImages(obj) else emptyList()
         val text = chatContentText(obj["content"]).orEmpty()
         if (text.isEmpty() && images.isEmpty()) return@mapIndexedNotNull null
-        HistoryRow(role, text, obj.long("timestamp"), work[index].orEmpty(), obj.historyMessageId(), obj.historyTextTruncated(text),
+        val id = obj.historyMessageId()
+        if (id != null && !ids.add(id)) return@mapIndexedNotNull null
+        HistoryRow(role, text, obj.long("timestamp"), work[index].orEmpty(), id, obj.historyTextTruncated(text),
             obj.string("runId") ?: obj.objectOrNull("__openclaw").string("runId"), images)
     }
 }
@@ -68,9 +71,10 @@ internal fun reuseHistoryIds(
     val timed = previous.groupBy { Triple(it.role, it.content, it.timestamp) }.mapValues { ArrayDeque(it.value) }
     val byText = previous.groupBy { it.role to it.content }.mapValues { ArrayDeque(it.value) }
     val used = mutableSetOf<String>()
-    fun match(queue: ArrayDeque<ChatMessage>?): ChatMessage? {
+    fun match(queue: ArrayDeque<ChatMessage>?, remoteId: String?): ChatMessage? {
         while (true) {
             val row = queue?.removeFirstOrNull() ?: return null
+            if (remoteId != null && row.gatewayMessageId != null && remoteId != row.gatewayMessageId) continue
             if (used.add(row.id)) return row
         }
     }
@@ -80,19 +84,20 @@ internal fun reuseHistoryIds(
         row.gatewayMessageId?.let(byGatewayId::get)?.takeIf { it.role == row.role && used.add(it.id) }
     }
     val exact = parsed.mapIndexed { i, row ->
-        identified[i] ?: row.timestamp?.let { match(timed[Triple(row.role, row.content, it)]) }
+        identified[i] ?: row.timestamp?.let { match(timed[Triple(row.role, row.content, it)], row.gatewayMessageId) }
     }
     val previews = parsed.mapIndexed { i, row ->
         if (exact[i] != null || !row.truncated || row.timestamp == null) null else {
             val prefix = row.content.substringBefore("...(truncated)...").trimEnd()
             previous.singleOrNull {
-                it.role == row.role && !it.truncated && it.timestampKnown && it.timestamp == row.timestamp &&
+                (row.gatewayMessageId == null || it.gatewayMessageId == null || it.gatewayMessageId == row.gatewayMessageId) &&
+                    it.role == row.role && !it.truncated && it.timestampKnown && it.timestamp == row.timestamp &&
                     prefix.isNotEmpty() && it.content.startsWith(prefix)
             }?.takeIf { used.add(it.id) }
         }
     }
     return parsed.mapIndexed { i, row ->
-        val same = exact[i] ?: previews[i] ?: if (row.timestamp == null) match(byText[row.role to row.content]) else null
+        val same = exact[i] ?: previews[i] ?: if (row.timestamp == null) match(byText[row.role to row.content], row.gatewayMessageId) else null
         // Never borrow a picture from an unrelated answer with identical text.
         val images = when {
             row.images.isNotEmpty() -> row.images
