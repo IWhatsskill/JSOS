@@ -570,7 +570,13 @@ class ChatViewModelTest {
         withTimeout(5_000) { vm.state.first { !it.offline && it.sessionReady } }
         vm.setComposer("First")
         vm.send()
-        withTimeout(5_000) { vm.state.first { it.composerText.isEmpty() && !it.sendPending } }
+        gateway.awaitRequest(Methods.CHAT_SEND)
+        withTimeout(5_000) {
+            vm.state.first { ui ->
+                !ui.sessionReady && !ui.sendPending && ui.composerText.isEmpty() &&
+                    ui.messages.any { it.author == Author.You && it.text == "First" }
+            }
+        }
         gateway.pushChatEvent("run-1", "delta", "Working")
         withTimeout(5_000) { vm.state.first { state -> state.messages.any { it.text == "Working" && it.streaming } } }
         vm.setComposer("Another question")

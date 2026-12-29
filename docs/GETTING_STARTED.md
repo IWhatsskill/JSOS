@@ -31,6 +31,8 @@ Your gateway needs to support steering and queued input.
 - Tap the send arrow to ask a separate question after the current reply. **Queued** means the question is waiting. **Unconfirmed** means Core still needs a result from the gateway. Check the conversation before sending it again.
 - Use the square **Stop reply** button or type `/stop` on its own to interrupt the current reply. A separate queued question can still receive an answer.
 
+**In the source since Beta 3** · If the first words arrive before your gateway confirms the send, your question stays above the answer. You can steer the reply or queue another question while the text keeps coming in.
+
 After reconnecting, Core checks the conversation for outstanding questions. If you scroll back, a question already in the chat should appear once, where you originally sent it.
 
 Core checks the open chat again when you return to it. If your connection drops, it tries to catch up once you reconnect. While you’re reading older replies, tap **New messages** to go straight to the latest one. If a reply still seems to be missing, use **Refresh chat**. You don’t need to send your question again.

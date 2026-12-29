@@ -44,11 +44,13 @@ data class ChatMessage(
     val followUp: FollowUpState? = null,
     val replyRunId: String? = null,
     val images: List<ReplyImage> = emptyList(),
+    /** Local adjustment to a running answer, not the start of a new turn. */
+    val steering: Boolean = false,
 )
 
-/** A pending user echo does not take the streaming cursor away from the answering agent. */
+/** Only a new turn takes the streaming cursor away from the answering agent. */
 fun List<ChatMessage>.answerIndex(): Int = indexOfLast {
-    it.role == Role.Assistant || it.followUp == null
+    it.role == Role.Assistant || (it.followUp == null && !it.steering)
 }.takeIf { it >= 0 && this[it].role == Role.Assistant } ?: -1
 
 data class SessionInfo(

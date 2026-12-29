@@ -517,13 +517,20 @@ class OpenClawClient(
             }
             val displayText = if (text.isEmpty() && images.isNotEmpty()) "Foto" else text
             val userMessage = ChatMessage(localMessageId ?: UUID.randomUUID().toString(), Role.User, displayText, clock(), voice = voice)
-            _messages.update { it + userMessage }
+            // The socket may have delivered part or all of this answer before the
+            // send coroutine resumed. Keep the question before its own answer.
+            _messages.update { rows ->
+                val answer = rows.indexOfLast { it.id == assistantMessageId }
+                if (answer < 0) rows + userMessage else rows.toMutableList().apply { add(answer, userMessage) }
+            }
             _chatEvents.tryEmit(ChatEvent.Message(userMessage, sessionKey = ownerKey))
             synchronized(runLock) {
                 if (activeMessageId == assistantMessageId) {
                     activeRunId = response.payload.string("runId")
-                    _agentActivity.value = AgentActivity.Thinking
-                    _chatEvents.tryEmit(ChatEvent.Thinking(assistantMessageId))
+                    // Bind the run for STOP even when its stream is already writing.
+                    if (streaming.isEmpty() && _agentActivity.compareAndSet(AgentActivity.Ready, AgentActivity.Thinking)) {
+                        _chatEvents.tryEmit(ChatEvent.Thinking(assistantMessageId))
+                    }
                 }
             }
             true
@@ -554,7 +561,8 @@ class OpenClawClient(
         val owner = _currentSessionKey.value ?: MAIN_SESSION
         val destination = FollowUps.Owner(gateway, owner)
         val display = if (text.isEmpty() && images.isNotEmpty()) "Foto" else text
-        val row = ChatMessage(localMessageId ?: id, Role.User, display, clock(), voice = voice)
+        val row = ChatMessage(localMessageId ?: id, Role.User, display, clock(), voice = voice,
+            steering = queueMode == ChatQueueMode.Steer)
         var entry: FollowUps.Entry? = null
         var preparation: kotlinx.coroutines.Deferred<Boolean?>? = null
         var settlement: kotlinx.coroutines.Deferred<Boolean?>? = null

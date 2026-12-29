@@ -282,11 +282,17 @@ class FakeGateway : AutoCloseable {
                 text: String,
             ) {
                 val obj = runCatching { GatewayFrames.json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return
-                requests.trySend(obj)
-                val id = obj.string("id") ?: return
+                val id = obj.string("id")
                 val params = obj.objectOrNull("params")
-                if (obj.string("method") == Methods.CHAT_ABORT && params != null) chatAborts.add(params)
-                if (obj.string("method") == Methods.CHAT_SEND && params != null) chatSends.add(params)
+                if (id != null && params != null) {
+                    when (obj.string("method")) {
+                        Methods.CHAT_ABORT -> chatAborts.add(params)
+                        Methods.CHAT_SEND -> chatSends.add(params)
+                    }
+                }
+                // A waiting test may resume immediately and inspect the recorded calls.
+                requests.trySend(obj)
+                if (id == null) return
                 when (obj.string("method")) {
                     Methods.CONNECT -> webSocket.send(connectResponse(id, params))
                     Methods.CHAT_HISTORY ->
